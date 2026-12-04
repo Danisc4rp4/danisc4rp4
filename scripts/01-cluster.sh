@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
 CLUSTER_NAME="${CLUSTER_NAME:-danisc4rp4}"
 ACTION="${1:-up}"
 

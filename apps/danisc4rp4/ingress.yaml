@@ -3,9 +3,8 @@ kind: Ingress
 metadata:
   name: danisc4rp4-public
   namespace: danisc4rp4-apps
-  annotations:
-    kubernetes.io/ingress.class: traefik
 spec:
+  ingressClassName: traefik
   rules:
     # Apex & app subdomain (update host if you pick a different DigitalPlat suffix)
     - host: danisc4rp4.dpdns.org

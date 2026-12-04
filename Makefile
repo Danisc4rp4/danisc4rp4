@@ -1,4 +1,5 @@
 SHELL := /usr/bin/env bash
+export PATH := /opt/homebrew/bin:/usr/local/bin:$(PATH)
 CLUSTER_NAME ?= danisc4rp4
 TF_DIR := terraform
 
