@@ -1,0 +1,58 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: danisc4rp4-public
+  namespace: danisc4rp4-apps
+  annotations:
+    kubernetes.io/ingress.class: traefik
+spec:
+  rules:
+    # Apex & app subdomain (update host if you pick a different DigitalPlat suffix)
+    - host: danisc4rp4.dpdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: landing
+                port:
+                  number: 80
+    - host: app.danisc4rp4.dpdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: landing
+                port:
+                  number: 80
+    # Diagnostic service showing live Pod IP, Node, and Cloudflare headers
+    - host: whoami.danisc4rp4.dpdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80
+    # Local/Quick-Tunnel fallback (matches localhost:8080 and *.trycloudflare.com)
+    - http:
+        paths:
+          - path: /whoami
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: landing
+                port:
+                  number: 80
