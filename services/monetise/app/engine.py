@@ -10,6 +10,7 @@ import asyncpg
 import httpx
 
 from .multihop import compute_cross_z_score, scan_multihop_cycles
+from .planner import build_guided_plan
 
 logger = logging.getLogger("monetise.engine")
 
@@ -109,6 +110,21 @@ CREATE TABLE IF NOT EXISTS monetise_equity (
     net_pnl_eur DOUBLE PRECISION NOT NULL,
     fees_paid_eur DOUBLE PRECISION NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS monetise_mission (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    status TEXT NOT NULL DEFAULT 'IDLE',
+    initial_eur DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+    current_currency TEXT NOT NULL DEFAULT 'EUR',
+    current_amount DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    entry_rate DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+    completed_steps JSONB NOT NULL DEFAULT '[]'::jsonb,
+    last_wise_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+    last_event_message TEXT NOT NULL DEFAULT '',
+    completed_missions_count INTEGER NOT NULL DEFAULT 0,
+    total_realized_gain_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 """
 
 
@@ -152,12 +168,16 @@ async def init_db() -> asyncpg.Pool:
                 INSERT INTO monetise_config (
                     id, auto_pilot, fee_profile, initial_capital_eur,
                     trade_amount_eur, z_entry_threshold, min_net_profit_pct, seeded_from_wise
-                ) VALUES (1, TRUE, 'wise', 4.0, 4.0, 1.25, 0.45, FALSE)
+                ) VALUES (1, TRUE, 'wise', 4.0, 1.0, 1.25, 1.0, FALSE)
                 """
             )
+        m_exists = await conn.fetchval("SELECT COUNT(*) FROM monetise_mission WHERE id = 1")
+        if not m_exists:
+            await conn.execute("INSERT INTO monetise_mission (id) VALUES (1)")
 
     await refresh_market_rates(include_history=True)
     await poll_wise_live_balances()
+    await detect_wise_real_changes()
 
     async with pool.acquire() as conn:
         cfg = await conn.fetchrow("SELECT * FROM monetise_config WHERE id = 1")
@@ -482,6 +502,191 @@ def convert_to_eur_gross(currency: str, amount: float) -> float:
     return amount / rate if rate > 0 else 0.0
 
 
+async def detect_wise_real_changes() -> Dict[str, Any]:
+    """Compare current real Wise balances against last snapshot and auto-advance active guided mission."""
+    if pool is None or not market_state.get("wise_connected"):
+        return {"detected": False}
+
+    curr_map = {
+        j["currency"]: round(float(j["amount"]), 4)
+        for j in market_state.get("wise_live_balances", [])
+    }
+
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT * FROM monetise_mission WHERE id = 1")
+        if not row:
+            return {"detected": False}
+
+        prev_raw = row["last_wise_snapshot"]
+        prev_map = json.loads(prev_raw) if isinstance(prev_raw, str) else dict(prev_raw or {})
+        steps_raw = row["completed_steps"]
+        completed_steps = json.loads(steps_raw) if isinstance(steps_raw, str) else list(steps_raw or [])
+
+        if not prev_map:
+            await conn.execute(
+                "UPDATE monetise_mission SET last_wise_snapshot = $1::jsonb, updated_at = NOW() WHERE id = 1",
+                json.dumps(curr_map),
+            )
+            return {"detected": False, "initialized": True}
+
+        # Compute deltas across all currencies
+        all_ccys = set(prev_map.keys()) | set(curr_map.keys())
+        dropped = []
+        gained = []
+        for c in all_ccys:
+            delta = round(curr_map.get(c, 0.0) - prev_map.get(c, 0.0), 4)
+            if delta <= -0.05:
+                dropped.append((c, -delta))
+            elif delta >= 0.05:
+                gained.append((c, delta))
+
+        detected_msg = ""
+        status_now = row["status"]
+        init_eur = float(row["initial_eur"])
+        cur_ccy = row["current_currency"]
+        cur_amt = float(row["current_amount"])
+        entry_rate = float(row["entry_rate"])
+        done_cnt = int(row["completed_missions_count"])
+        tot_gain = float(row["total_realized_gain_eur"])
+
+        if dropped and gained:
+            from_c, amt_out = sorted(dropped, key=lambda x: x[1], reverse=True)[0]
+            to_c, amt_in = sorted(gained, key=lambda x: x[1], reverse=True)[0]
+            now_str = dt.datetime.now(dt.timezone.utc).strftime("%d/%m %H:%M UTC")
+
+            if from_c == "EUR" and to_c != "EUR":
+                # Started a new real Wise mission EUR -> to_c!
+                init_eur = round(amt_out, 2)
+                cur_ccy = to_c
+                cur_amt = round(amt_in, 4)
+                entry_rate = float(market_state["rates"].get(to_c, 1.0))
+                status_now = "ACTIVE"
+                completed_steps = [
+                    {
+                        "step_num": 1,
+                        "status": "DONE",
+                        "from_currency": "EUR",
+                        "to_currency": to_c,
+                        "amount_in": init_eur,
+                        "expected_out": round(amt_in, 2),
+                        "instruction": f"Cambiato €{init_eur:.2f} EUR → {amt_in:.2f} {to_c}",
+                        "detail": f"Rilevato automaticamente sul tuo conto Wise ({now_str})",
+                        "progress_pct": 100,
+                    }
+                ]
+                detected_msg = f"✓ Cambio rilevato su Wise: €{init_eur:.2f} EUR → {amt_in:.2f} {to_c}! Passo 1 completato."
+
+            elif from_c != "EUR" and to_c == "EUR" and status_now == "ACTIVE":
+                # Closed mission back to EUR!
+                real_gain = round(amt_in - init_eur, 2)
+                done_cnt += 1
+                tot_gain = round(tot_gain + real_gain, 2)
+                status_now = "IDLE"
+                cur_ccy = "EUR"
+                cur_amt = 0.0
+                completed_steps = []
+                sign = "+" if real_gain >= 0 else ""
+                detected_msg = f"🎉 Ciclo chiuso su Wise! Ricevuti €{amt_in:.2f} ({sign}€{real_gain:.2f} netti). Pronto per il prossimo piano!"
+
+            elif from_c != "EUR" and to_c != "EUR":
+                # Cross-currency relay hop detected on Wise!
+                cur_ccy = to_c
+                cur_amt = round(amt_in, 4)
+                entry_rate = float(market_state["rates"].get(to_c, 1.0))
+                status_now = "ACTIVE"
+                completed_steps.append(
+                    {
+                        "step_num": len(completed_steps) + 1,
+                        "status": "DONE",
+                        "from_currency": from_c,
+                        "to_currency": to_c,
+                        "amount_in": round(amt_out, 2),
+                        "expected_out": round(amt_in, 2),
+                        "instruction": f"Salto rilevato: {amt_out:.2f} {from_c} → {amt_in:.2f} {to_c}",
+                        "detail": f"Rilevato automaticamente sul tuo conto Wise ({now_str})",
+                        "progress_pct": 100,
+                    }
+                )
+                detected_msg = f"✓ Salto rilevato su Wise: {amt_out:.2f} {from_c} → {amt_in:.2f} {to_c}!"
+
+            await conn.execute(
+                """
+                UPDATE monetise_mission SET
+                    status = $1,
+                    initial_eur = $2,
+                    current_currency = $3,
+                    current_amount = $4,
+                    entry_rate = $5,
+                    completed_steps = $6::jsonb,
+                    last_wise_snapshot = $7::jsonb,
+                    last_event_message = $8,
+                    completed_missions_count = $9,
+                    total_realized_gain_eur = $10,
+                    updated_at = NOW()
+                WHERE id = 1
+                """,
+                status_now,
+                init_eur,
+                cur_ccy,
+                cur_amt,
+                entry_rate,
+                json.dumps(completed_steps),
+                json.dumps(curr_map),
+                detected_msg,
+                done_cnt,
+                tot_gain,
+            )
+            return {"detected": True, "message": detected_msg}
+
+        # No swap, just refresh snapshot if balances drifted slightly
+        if curr_map != prev_map:
+            await conn.execute(
+                "UPDATE monetise_mission SET last_wise_snapshot = $1::jsonb, updated_at = NOW() WHERE id = 1",
+                json.dumps(curr_map),
+            )
+        return {"detected": False}
+
+
+async def get_guided_plan_snapshot() -> Dict[str, Any]:
+    assert pool is not None
+    cfg = await get_config()
+    lot_eur = max(1.00, float(cfg.get("trade_amount_eur", 1.00)))
+    async with pool.acquire() as conn:
+        m = await conn.fetchrow("SELECT * FROM monetise_mission WHERE id = 1")
+    active_mission = None
+    last_msg = ""
+    completed_cnt = 0
+    total_gain = 0.0
+    if m:
+        last_msg = m["last_event_message"] or ""
+        completed_cnt = int(m["completed_missions_count"] or 0)
+        total_gain = float(m["total_realized_gain_eur"] or 0.0)
+        if m["status"] == "ACTIVE" and m["current_currency"] != "EUR":
+            steps_raw = m["completed_steps"]
+            active_mission = {
+                "initial_eur": float(m["initial_eur"]),
+                "current_currency": m["current_currency"],
+                "current_amount": float(m["current_amount"]),
+                "entry_rate": float(m["entry_rate"]),
+                "completed_steps": json.loads(steps_raw) if isinstance(steps_raw, str) else list(steps_raw or []),
+            }
+
+    plan = build_guided_plan(
+        lot_eur=lot_eur,
+        currencies=CURRENCIES,
+        live_rates=market_state["rates"],
+        history=market_state["history"],
+        fee_fn=compute_exact_fee_eur,
+        active_mission=active_mission,
+    )
+    plan["wise_connected"] = market_state["wise_connected"]
+    plan["last_event_message"] = last_msg
+    plan["completed_missions_count"] = completed_cnt
+    plan["total_realized_gain_eur"] = round(total_gain, 2)
+    plan["updated_at"] = market_state["updated_at"]
+    return plan
+
+
 async def get_portfolio_snapshot() -> Dict[str, Any]:
     assert pool is not None
     cfg = await get_config()
@@ -598,6 +803,7 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         "trades": trades,
         "equity_curve": equity_curve,
         "multihop": multihop_report,
+        "guided_plan": await get_guided_plan_snapshot(),
     }
 
 
@@ -1069,13 +1275,13 @@ async def background_fx_worker(stop_event: asyncio.Event) -> None:
     tick = 0
     while not stop_event.is_set():
         try:
-            await asyncio.sleep(30)
+            await asyncio.sleep(20)
             tick += 1
-            await refresh_market_rates(include_history=(tick % 60 == 0))
-            if tick % 2 == 0:
-                await poll_wise_live_balances()
+            await refresh_market_rates(include_history=(tick % 90 == 0))
+            await poll_wise_live_balances()
+            await detect_wise_real_changes()
             await evaluate_autopilot_cycle()
-            if tick % 10 == 0:
+            if tick % 15 == 0:
                 await record_equity_snapshot()
             await broadcast_snapshot()
         except asyncio.CancelledError:

@@ -137,6 +137,41 @@ async def sync_from_real_wise():
     return await engine.get_portfolio_snapshot()
 
 
+@app.post("/api/monetise/wise/check-now")
+async def check_wise_now():
+    """Poll Wise live balances immediately so user doesn't wait 20s after making a swap on the Wise app."""
+    await engine.refresh_market_rates(include_history=False)
+    await engine.poll_wise_live_balances()
+    det = await engine.detect_wise_real_changes()
+    await engine.broadcast_snapshot()
+    snap = await engine.get_portfolio_snapshot()
+    return {"detection": det, "state": snap}
+
+
+@app.post("/api/monetise/mission/reset", dependencies=[Depends(verify_admin)])
+async def reset_guided_mission():
+    assert engine.pool is not None
+    await engine.poll_wise_live_balances()
+    curr_map = {
+        j["currency"]: round(float(j["amount"]), 4)
+        for j in engine.market_state.get("wise_live_balances", [])
+    }
+    async with engine.pool.acquire() as conn:
+        await conn.execute(
+            """
+            UPDATE monetise_mission
+            SET status = 'IDLE', current_currency = 'EUR', current_amount = 0.0,
+                completed_steps = '[]'::jsonb, last_wise_snapshot = $1::jsonb,
+                last_event_message = 'Missione azzerata — pronto per un nuovo piano.',
+                updated_at = NOW()
+            WHERE id = 1
+            """,
+            json.dumps(curr_map),
+        )
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
 @app.get("/api/monetise/state")
 async def get_state():
     return await engine.get_portfolio_snapshot()
