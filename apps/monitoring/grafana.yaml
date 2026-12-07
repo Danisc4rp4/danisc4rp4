@@ -69,6 +69,28 @@ spec:
       labels:
         app: grafana
     spec:
+      initContainers:
+        - name: geomap-nowrap-patch
+          image: grafana/grafana:11.4.0
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              SRC="/usr/share/grafana/public/build"
+              sed \
+                -e 's/wrapX:e\.wrapX!==void 0?e\.wrapX:!0/wrapX:e.wrapX!==void 0?e.wrapX:!1/g' \
+                -e 's/showFullExtent:!0/multiWorld:!1,extent:[-20037508.34,-20037508.34,20037508.34,20037508.34]/g' \
+                "$SRC/9654.48d695aca138fe70b75b.js" > /patched/9654.48d695aca138fe70b75c.js
+              sed 's/48d695aca138fe70b75b/48d695aca138fe70b75c/g' \
+                "$SRC/runtime.4cca0eee7c58070d5f08.js" > /patched/runtime.4cca0eee7c58070d5f09.js
+              sed \
+                -e 's/48d695aca138fe70b75b/48d695aca138fe70b75c/g' \
+                -e 's/4cca0eee7c58070d5f08/4cca0eee7c58070d5f09/g' \
+                "$SRC/assets-manifest.json" > /patched/assets-manifest.json
+          volumeMounts:
+            - name: patched-geomap
+              mountPath: /patched
       containers:
         - name: grafana
           image: grafana/grafana:11.4.0
@@ -105,6 +127,15 @@ spec:
               mountPath: /etc/grafana/dashboards
             - name: storage
               mountPath: /var/lib/grafana
+            - name: patched-geomap
+              mountPath: /usr/share/grafana/public/build/assets-manifest.json
+              subPath: assets-manifest.json
+            - name: patched-geomap
+              mountPath: /usr/share/grafana/public/build/runtime.4cca0eee7c58070d5f09.js
+              subPath: runtime.4cca0eee7c58070d5f09.js
+            - name: patched-geomap
+              mountPath: /usr/share/grafana/public/build/9654.48d695aca138fe70b75c.js
+              subPath: 9654.48d695aca138fe70b75c.js
           readinessProbe:
             httpGet:
               path: /api/health
@@ -139,6 +170,8 @@ spec:
               - configMap:
                   name: grafana-visitors-dashboard-json
         - name: storage
+          emptyDir: {}
+        - name: patched-geomap
           emptyDir: {}
 ---
 apiVersion: networking.k8s.io/v1

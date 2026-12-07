@@ -292,9 +292,9 @@ data:
             "view": {
               "allLayers": false,
               "id": "coords",
-              "lat": 43.0,
+              "lat": 34.0,
               "lon": 12.5,
-              "zoom": 4.5
+              "zoom": 2.4
             }
           },
           "targets": [
