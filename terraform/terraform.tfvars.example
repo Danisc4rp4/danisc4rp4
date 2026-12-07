@@ -1,14 +1,12 @@
-# Copy to terraform.tfvars and fill in your values (never commit terraform.tfvars!)
+# Non-sensitive configuration only!
+# Store your Cloudflare API Token securely in macOS Keychain with: make secret-set
 cluster_name          = "danisc4rp4"
 domain_name           = "danisc4rp4.com"
 public_subdomains     = ["@", "www", "app", "whoami"]
 
 cloudflare_account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
 cloudflare_zone_id    = "YOUR_CLOUDFLARE_ZONE_ID"
-cloudflare_api_token  = "YOUR_CLOUDFLARE_API_TOKEN"
 
-# Set enable_flux_bootstrap = true once the GitHub repo 'Danisc4rp4/danisc4rp4' exists
 enable_flux_bootstrap = true
 github_owner          = "Danisc4rp4"
 github_repository     = "danisc4rp4"
-github_token          = "YOUR_GITHUB_PAT"

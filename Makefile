@@ -5,7 +5,7 @@ TF_DIR := terraform
 API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
 WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
 
-.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel tf-init tf-plan tf-apply tf-destroy status
+.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel secret-set tf-init tf-plan tf-apply tf-destroy status
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -34,17 +34,28 @@ deploy-portfolio: build-images apply-local ## Build, import images into K3s, and
 quick-tunnel: apply-local ## Expose local K3s cluster immediately via free *.trycloudflare.com URL
 	cloudflared tunnel --url http://localhost:8080
 
+secret-set: ## Store Cloudflare API Token securely in macOS Encrypted Keychain (never on disk/Git)
+	@read -r -s -p "Paste Cloudflare API Token: " tok && echo "" && \
+	security add-generic-password -a "$$USER" -s "danisc4rp4-cloudflare-api-token" -w "$$tok" -U && \
+	echo "✓ Saved in macOS Keychain (service: danisc4rp4-cloudflare-api-token)"
+
 tf-init: ## Initialize Terraform / OpenTofu providers
 	terraform -chdir=$(TF_DIR) init
 
-tf-plan: cluster-up ## Preview Cloudflare Tunnel, DNS, K8s, and Flux changes
-	GITHUB_TOKEN="$$(gh auth token)" terraform -chdir=$(TF_DIR) plan
+tf-plan: cluster-up ## Preview Cloudflare Tunnel, DNS, K8s, and Flux changes (reads secrets from macOS Keychain)
+	TF_VAR_cloudflare_api_token="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-cloudflare-api-token" -w)" \
+	GITHUB_TOKEN="$$(gh auth token)" \
+	terraform -chdir=$(TF_DIR) plan
 
 tf-apply: cluster-up ## Provision Cloudflare Tunnel, DNS records, cloudflared pods, and Flux CD
-	GITHUB_TOKEN="$$(gh auth token)" terraform -chdir=$(TF_DIR) apply
+	TF_VAR_cloudflare_api_token="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-cloudflare-api-token" -w)" \
+	GITHUB_TOKEN="$$(gh auth token)" \
+	terraform -chdir=$(TF_DIR) apply
 
 tf-destroy: cluster-up ## Tear down Terraform-managed Cloudflare & K8s resources
-	GITHUB_TOKEN="$$(gh auth token)" terraform -chdir=$(TF_DIR) destroy
+	TF_VAR_cloudflare_api_token="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-cloudflare-api-token" -w)" \
+	GITHUB_TOKEN="$$(gh auth token)" \
+	terraform -chdir=$(TF_DIR) destroy
 
 status: ## Check cluster nodes, tunnel pods, Flux sync, and Portfolio Pods/DB/Ingress
 	@echo "=== Nodes ==="
