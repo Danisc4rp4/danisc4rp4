@@ -40,30 +40,6 @@ spec:
                   name: wise-local-secret
                   key: WISE_API_TOKEN
                   optional: true
-            - name: WHATSAPP_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: whatsapp-local-secret
-                  key: WHATSAPP_TOKEN
-                  optional: true
-            - name: WHATSAPP_PHONE_NUMBER_ID
-              valueFrom:
-                secretKeyRef:
-                  name: whatsapp-local-secret
-                  key: WHATSAPP_PHONE_NUMBER_ID
-                  optional: true
-            - name: WHATSAPP_TO_PHONE
-              valueFrom:
-                secretKeyRef:
-                  name: whatsapp-local-secret
-                  key: WHATSAPP_TO_PHONE
-                  optional: true
-            - name: WHATSAPP_TEMPLATE_NAME
-              valueFrom:
-                secretKeyRef:
-                  name: whatsapp-local-secret
-                  key: WHATSAPP_TEMPLATE_NAME
-                  optional: true
           readinessProbe:
             httpGet:
               path: /api/monetise/health

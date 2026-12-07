@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
 from pydantic import BaseModel, Field
 
-from . import engine, notifier
+from . import engine
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
@@ -44,19 +44,15 @@ FX_RATE_GAUGE = Gauge(
 class ConfigUpdate(BaseModel):
     auto_pilot: bool = True
     fee_profile: str = Field(default="wise", pattern="^(broker|wise)$")
-    trade_amount_eur: float = Field(default=0.50, ge=0.50, le=100000.0)
+    trade_amount_eur: float = Field(default=1.00, ge=0.50, le=100000.0)
     z_entry_threshold: float = Field(default=1.25, ge=0.4, le=4.0)
-    min_net_profit_pct: float = Field(default=0.45, ge=0.05, le=10.0)
+    min_net_profit_pct: float = Field(default=1.00, ge=0.05, le=10.0)
 
 
 class SwapRequest(BaseModel):
     from_currency: str
     to_currency: str
     amount_in: float = Field(..., gt=0)
-
-
-class AlertTestRequest(BaseModel):
-    use_template: bool = False
 
 
 @asynccontextmanager
@@ -139,30 +135,6 @@ async def sync_from_real_wise():
     await engine.record_equity_snapshot()
     await engine.broadcast_snapshot()
     return await engine.get_portfolio_snapshot()
-
-
-@app.get("/api/monetise/alerts/status", dependencies=[Depends(verify_admin)])
-async def get_alerts_status():
-    return notifier.get_status()
-
-
-@app.post("/api/monetise/alerts/test", dependencies=[Depends(verify_admin)])
-async def send_test_whatsapp(body: AlertTestRequest):
-    snap = await engine.get_portfolio_snapshot()
-    top_chain = (snap.get("multihop", {}).get("top_multihop_relays") or [None])[0]
-    chain_line = (
-        f"\nTop cycle: {top_chain['path_label']} ({top_chain['net_pnl_pct']:+.2f}%)"
-        if top_chain
-        else ""
-    )
-    msg = (
-        f"💱 MONETISE FX LAB — Test Alert\n"
-        f"Cluster K3s online ✓\n"
-        f"Lotto attivo: €{snap['config']['trade_amount_eur']:.2f}"
-        f"{chain_line}\n"
-        f"https://monetise.danisc4rp4.com"
-    )
-    return await notifier.send_whatsapp_message(msg, use_template=body.use_template)
 
 
 @app.get("/api/monetise/state")

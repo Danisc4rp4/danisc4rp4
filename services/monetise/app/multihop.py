@@ -236,8 +236,8 @@ def scan_multihop_cycles(
             "unit_1eur_projected": round(unit_1eur_out, 4),
             "total_fees_eur": round(total_fees, 4),
             "fee_legs_saved": legs_saved,
-            "profitable": net_pnl > 0,
-            "ready_now": cstats[c1]["z"] >= 0.9 and net_pnl > 0,
+            "profitable": round(net_pnl, 2) >= 0.01,
+            "ready_now": cstats[c1]["z"] >= 0.9 and round(net_pnl, 2) >= 0.01,
             "steps": steps_detail,
         }
 

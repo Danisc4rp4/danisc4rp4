@@ -395,7 +395,6 @@
         <h2>⚡ Operator Command Deck (Authenticated)</h2>
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
           <button type="button" class="btn" onclick="loadWiseAccount()">↻ Refresh Wise API</button>
-          <button type="button" class="btn" onclick="sendTestWhatsApp(false)">📲 Test WhatsApp</button>
           <button type="button" class="btn btn-cyan" onclick="syncFromRealWise()">⇄ Re-Sync Engine from Wise Budget</button>
           <button id="toggle-auto-btn" class="btn btn-primary" onclick="toggleAutopilot()">Toggle Auto-Pilot</button>
           <button class="btn" onclick="lockOperator()">Lock</button>
@@ -994,19 +993,6 @@
         renderState(snap);
         showToast("Market conversion executed!");
       } catch (err) { showToast(err.message, false); }
-    }
-
-    async function sendTestWhatsApp(useTemplate) {
-      try {
-        const res = await apiAdmin("/api/monetise/alerts/test", "POST", { use_template: !!useTemplate });
-        if (res.sent) {
-          showToast(`✓ WhatsApp inviato (${res.mode})!`);
-        } else {
-          showToast(res.reason || res.detail || "WhatsApp non inviato", false);
-        }
-      } catch (err) {
-        showToast(err.message, false);
-      }
     }
 
     async function syncFromRealWise() {

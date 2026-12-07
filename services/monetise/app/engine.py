@@ -10,7 +10,6 @@ import asyncpg
 import httpx
 
 from .multihop import compute_cross_z_score, scan_multihop_cycles
-from . import notifier
 
 logger = logging.getLogger("monetise.engine")
 
@@ -347,12 +346,17 @@ def recompute_signals(cfg: Dict[str, Any]) -> None:
         rsi = _compute_rsi(series)
         net_expected_edge = round(dev_pct - roundtrip_pct, 2)
 
-        # Micro-lot (€4.00) concrete conversion preview
+        # Micro-lot (€1.00) concrete conversion preview with strict +€0.01 minimum net profit guard
         net_eur_in = max(0.01, lot_eur - leg1_fee_eur)
         lot_ccy_out = round(net_eur_in * rate, 2 if ccy != "JPY" else 0)
-        # Rate needed on exit (CCY -> EUR) to beat both fees + min_profit
-        target_eur_gross_back = lot_eur * (1.0 + (roundtrip_pct + min_profit) / 100.0)
-        target_exit_rate = round((lot_eur * rate) / target_eur_gross_back, 4)
+        # Require BOTH min_profit% AND at least +€0.01 real net cent gain after exit Wise fee
+        target_net_eur_back = max(
+            round(lot_eur + 0.01, 2),
+            round(lot_eur * (1.0 + min_profit / 100.0), 2),
+        )
+        exit_fee_est = compute_exact_fee_eur(target_net_eur_back, fee_key)
+        target_eur_gross_back = target_net_eur_back + exit_fee_est
+        target_exit_rate = round((lot_ccy_out) / target_eur_gross_back, 4) if target_eur_gross_back > 0 else rate
         expected_net_eur_profit = round(lot_eur * (net_expected_edge / 100.0), 2)
 
         if z_score >= z_thresh and dev_pct >= required_move_pct:
@@ -772,37 +776,23 @@ async def evaluate_autopilot_cycle() -> None:
                     f"+{best_relay['dev_pct']:.2f}% cross edge, saved EUR fee leg)"
                 ),
             )
-            await notifier.send_whatsapp_message(
-                f"💱 MONETISE RELAY-HOP ALERT\n"
-                f"Salto diretto: {ccy} → {nxt}\n"
-                f"Importo: {amt:.2f} {ccy}\n"
-                f"Cross Z-Score: +{best_relay['z_cross']:.2f}σ (+{best_relay['dev_pct']:.2f}%)\n"
-                f"https://monetise.danisc4rp4.com",
-                cooldown_key=f"relay:{ccy}:{nxt}",
-            )
             return
 
-        # Otherwise check profitable cycle closure back to EUR
-        net_eur_after_exit = gross_eur_now - hop_fee
+        # Strict €0.01 minimum real net-cent profit guard before closing back to EUR!
+        net_eur_after_exit = round(gross_eur_now - hop_fee, 2)
+        real_net_gain_eur = round(net_eur_after_exit - cost_eur, 2)
         net_gain_pct = ((net_eur_after_exit - cost_eur) / cost_eur) * 100.0
-        if net_gain_pct >= min_profit_pct:
+        if real_net_gain_eur >= 0.01 and net_gain_pct >= min_profit_pct:
             await execute_swap(
                 from_ccy=ccy,
                 to_ccy="EUR",
                 amount_in=amt,
                 mode="CYCLE-CLOSE",
-                reason=f"Cycle closed → EUR +{net_gain_pct:.2f}% (+€{net_eur_after_exit - cost_eur:.3f} net)",
-            )
-            await notifier.send_whatsapp_message(
-                f"✅ MONETISE TAKE-PROFIT ALERT\n"
-                f"Chiudi ciclo: {ccy} → EUR\n"
-                f"Guadagno netto: +{net_gain_pct:.2f}% (+€{net_eur_after_exit - cost_eur:.2f})\n"
-                f"https://monetise.danisc4rp4.com",
-                cooldown_key=f"close:{ccy}",
+                reason=f"Cycle closed → EUR +€{real_net_gain_eur:.2f} (+{net_gain_pct:.2f}% net after €{hop_fee:.2f} fee)",
             )
             return
 
-    # 2. Check €0.50 / €1.00 micro-lot cycle start (EUR -> CCY_1)
+    # 2. Check €1.00 micro-lot cycle start (EUR -> CCY_1)
     if eur_avail >= 0.50:
         trade_eur = round(min(eur_avail, lot_eur), 2)
         candidates = [
@@ -820,15 +810,7 @@ async def evaluate_autopilot_cycle() -> None:
                 to_ccy=ccy,
                 amount_in=trade_eur,
                 mode="HOP-1",
-                reason=f"Cycle start €{trade_eur:.2f} EUR → {ccy} (Z={best['z_score']}σ, exit <= {best['target_exit_rate']})",
-            )
-            await notifier.send_whatsapp_message(
-                f"🚀 MONETISE ENTRY SIGNAL\n"
-                f"Apri ciclo: €{trade_eur:.2f} EUR → {ccy}\n"
-                f"Tasso Wise live: {best['rate']:.4f} (Z={best['z_score']:+.2f}σ)\n"
-                f"Target uscita EUR/{ccy} ≤ {best['target_exit_rate']:.4f}\n"
-                f"https://monetise.danisc4rp4.com",
-                cooldown_key=f"entry:{ccy}",
+                reason=f"Cycle start €{trade_eur:.2f} EUR → {ccy} (target ≥ €{trade_eur + 0.01:.2f} @ exit ≤ {best['target_exit_rate']})",
             )
 
 
