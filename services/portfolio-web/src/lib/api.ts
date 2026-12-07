@@ -17,7 +17,7 @@ export const FALLBACK_CV: CVPayload = {
     email: "daniscarpa8593@gmail.com",
     github_url: "https://github.com/Danisc4rp4",
     linkedin_url: "",
-    website_url: "https://danisc4rp4.dpdns.org",
+    website_url: "https://danisc4rp4.com",
     available_for_hire: true,
     avatar_initials: "DS",
     years_experience: "5+",

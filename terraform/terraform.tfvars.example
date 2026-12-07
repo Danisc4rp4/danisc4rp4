@@ -1,7 +1,7 @@
 # Copy to terraform.tfvars and fill in your values (never commit terraform.tfvars!)
 cluster_name          = "danisc4rp4"
-domain_name           = "danisc4rp4.dpdns.org"
-public_subdomains     = ["@", "app", "whoami"]
+domain_name           = "danisc4rp4.com"
+public_subdomains     = ["@", "www", "app", "whoami"]
 
 cloudflare_account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
 cloudflare_zone_id    = "YOUR_CLOUDFLARE_ZONE_ID"

@@ -12,20 +12,21 @@ variable "kubeconfig_path" {
 
 variable "domain_name" {
   type        = string
-  description = "Free DigitalPlat domain delegated to Cloudflare (e.g. danisc4rp4.dpdns.org)"
-  default     = "danisc4rp4.dpdns.org"
+  description = "Cloudflare Registrar domain name"
+  default     = "danisc4rp4.com"
 }
 
 variable "public_subdomains" {
   type        = list(string)
   description = "Subdomains routed through Cloudflare Tunnel into K3s Traefik Ingress ('@' = apex domain)"
-  default     = ["@", "app", "whoami"]
+  default     = ["@", "www", "app", "whoami"]
 }
 
 variable "cloudflare_api_token" {
   type        = string
-  description = "Cloudflare API Token with Zone:DNS:Edit and Account:Cloudflare Tunnel:Edit permissions"
+  description = "Cloudflare API Token with Zone:DNS:Edit and Account:Cloudflare Tunnel:Edit permissions (or set CLOUDFLARE_API_TOKEN)"
   sensitive   = true
+  default     = null
 }
 
 variable "cloudflare_account_id" {
@@ -58,7 +59,7 @@ variable "github_repository" {
 
 variable "github_token" {
   type        = string
-  description = "GitHub Personal Access Token (repo admin/deploy keys) used by Flux bootstrap"
+  description = "GitHub Personal Access Token used by Flux bootstrap (defaults to GITHUB_TOKEN / gh auth token)"
   sensitive   = true
-  default     = ""
+  default     = null
 }

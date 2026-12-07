@@ -37,14 +37,14 @@ quick-tunnel: apply-local ## Expose local K3s cluster immediately via free *.try
 tf-init: ## Initialize Terraform / OpenTofu providers
 	terraform -chdir=$(TF_DIR) init
 
-tf-plan: ## Preview Cloudflare Tunnel, DNS, K8s, and Flux changes
-	terraform -chdir=$(TF_DIR) plan
+tf-plan: cluster-up ## Preview Cloudflare Tunnel, DNS, K8s, and Flux changes
+	GITHUB_TOKEN="$$(gh auth token)" terraform -chdir=$(TF_DIR) plan
 
-tf-apply: ## Provision Cloudflare Tunnel, DNS records, cloudflared pods, and Flux CD
-	terraform -chdir=$(TF_DIR) apply
+tf-apply: cluster-up ## Provision Cloudflare Tunnel, DNS records, cloudflared pods, and Flux CD
+	GITHUB_TOKEN="$$(gh auth token)" terraform -chdir=$(TF_DIR) apply
 
-tf-destroy: ## Tear down Terraform-managed Cloudflare & K8s resources
-	terraform -chdir=$(TF_DIR) destroy
+tf-destroy: cluster-up ## Tear down Terraform-managed Cloudflare & K8s resources
+	GITHUB_TOKEN="$$(gh auth token)" terraform -chdir=$(TF_DIR) destroy
 
 status: ## Check cluster nodes, tunnel pods, Flux sync, and Portfolio Pods/DB/Ingress
 	@echo "=== Nodes ==="

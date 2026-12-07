@@ -6,8 +6,8 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    # 1. Primary custom domain: direct L7 split without middleware bottleneck
-    - host: danisc4rp4.dpdns.org
+    # 1. Primary custom domain (danisc4rp4.com, www, app): direct L7 split without middleware bottleneck
+    - host: danisc4rp4.com
       http:
         paths:
           - path: /api/portfolio
@@ -31,7 +31,31 @@ spec:
                 name: portfolio-web
                 port:
                   number: 3000
-    - host: app.danisc4rp4.dpdns.org
+    - host: www.danisc4rp4.com
+      http:
+        paths:
+          - path: /api/portfolio
+            pathType: Prefix
+            backend:
+              service:
+                name: portfolio-api
+                port:
+                  number: 8000
+          - path: /whoami
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: portfolio-web
+                port:
+                  number: 3000
+    - host: app.danisc4rp4.com
       http:
         paths:
           - path: /api/portfolio
@@ -56,7 +80,7 @@ spec:
                 port:
                   number: 3000
     # 2. Dedicated diagnostic subdomain
-    - host: whoami.danisc4rp4.dpdns.org
+    - host: whoami.danisc4rp4.com
       http:
         paths:
           - path: /

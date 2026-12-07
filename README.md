@@ -66,9 +66,9 @@ make quick-tunnel
 
 ## Permanent €0 Domain + Cloudflare + Terraform + Flux CD Setup
 
-1. **Free Domain (`danisc4rp4.dpdns.org`)**:
-   - Add `danisc4rp4.dpdns.org` to your free **[Cloudflare](https://dash.cloudflare.com/)** account and copy the 2 assigned Cloudflare nameservers.
-   - Claim `danisc4rp4.dpdns.org` on **[DigitalPlat FreeDomain](https://dash.domain.digitalplat.org/)** and delegate those 2 nameservers.
+1. **Free Domain (`danisc4rp4.com`)**:
+   - Add `danisc4rp4.com` to your free **[Cloudflare](https://dash.cloudflare.com/)** account and copy the 2 assigned Cloudflare nameservers.
+   - Claim `danisc4rp4.com` on **[DigitalPlat FreeDomain](https://dash.domain.digitalplat.org/)** and delegate those 2 nameservers.
 2. **Cloudflare API Token**:
    - Create a custom token at **[Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens)** with `Account -> Cloudflare Tunnel -> Edit` and `Zone -> DNS -> Edit`.
 3. **Provision with Terraform**:
