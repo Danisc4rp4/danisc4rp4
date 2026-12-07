@@ -1,7 +1,6 @@
 "use client";
 
 import React, { memo, useEffect, useState } from "react";
-import Link from "next/link";
 import {
   educationSelectors,
   experienceSelectors,
@@ -93,9 +92,6 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
           >
             Print / PDF
           </button>
-          <Link href="/admin" className="btn-accent">
-            Admin Studio
-          </Link>
         </nav>
       </div>
     </header>

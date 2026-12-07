@@ -87,7 +87,7 @@ export function AdminStudio() {
             <input
               type="password"
               className="input"
-              placeholder="Es. danisc4rp4-admin"
+              placeholder="Paste SOPS / Keychain ADMIN_TOKEN"
               value={inputToken}
               onChange={(e) => setInputToken(e.target.value)}
               required

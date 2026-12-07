@@ -40,7 +40,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("portfolio-api")
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
-ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "danisc4rp4-admin")
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
 
 HTTP_REQUESTS_TOTAL = Counter(
     "portfolio_http_requests_total",
@@ -123,6 +123,11 @@ async def metrics():
 
 
 def verify_admin(authorization: str | None = Header(default=None)) -> None:
+    if not ADMIN_TOKEN:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ADMIN_TOKEN secret is not configured",
+        )
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

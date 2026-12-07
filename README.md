@@ -40,7 +40,7 @@ Cloudflare Edge (DNS + Free TLS + DDoS Protection)
   - FastAPI pushes `cv_patch` Server-Sent Events (`/api/portfolio/events`) directly to connected browsers.
   - **React + Redux Toolkit (`createEntityAdapter` + `React.memo`)** updates only the exact modified entity ID — re-rendering **only that single card/frame** with a live green sync pulse and zero page reload.
 - **Built-in Admin Studio (`/admin`)**:
-  - Protected by `ADMIN_TOKEN` (from Kubernetes Secret `portfolio-secrets`, default `danisc4rp4-admin`).
+  - Protected by a 256-bit `ADMIN_TOKEN` encrypted with **SOPS + `age`** in Kubernetes Secret `portfolio-secrets` and stored locally in **macOS Keychain** (`make admin-copy`).
   - Live CRUD editor for Profile, Experience Timeline, Projects, Skills Matrix, and Education.
 
 ---
@@ -59,7 +59,7 @@ make quick-tunnel
 ```
 
 - **Local Portfolio CV**: http://localhost:8080
-- **Local Admin Studio**: http://localhost:8080/admin *(default token: `danisc4rp4-admin` — change it in `apps/base/postgres.yaml` or via K8s Secret)*
+- **Local Admin Studio**: http://localhost:8080/admin *(retrieve token locally via `make admin-copy`)*
 - **FastAPI OpenAPI Docs**: http://localhost:8080/api/portfolio/docs
 
 ---

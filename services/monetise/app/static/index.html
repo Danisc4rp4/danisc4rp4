@@ -375,7 +375,6 @@
       <div class="nav-actions">
         <a href="https://danisc4rp4.com" class="btn">← Portfolio CV</a>
         <a href="https://grafana.danisc4rp4.com" target="_blank" rel="noreferrer" class="btn">📊 Grafana ↗</a>
-        <button id="unlock-btn" class="btn btn-cyan" onclick="openAuthModal()">🔐 Unlock Operator</button>
       </div>
     </div>
   </header>
@@ -599,13 +598,10 @@
 
     function syncOperatorUI() {
       const panel = document.getElementById("operator-panel");
-      const btn = document.getElementById("unlock-btn");
       if (adminToken) {
         panel.classList.add("unlocked");
-        btn.style.display = "none";
       } else {
         panel.classList.remove("unlocked");
-        btn.style.display = "inline-flex";
       }
     }
 
@@ -620,6 +616,9 @@
       sessionStorage.removeItem("monetise_admin_token");
       adminToken = "";
       syncOperatorUI();
+      if (window.location.pathname === "/admin") {
+        window.history.replaceState({}, "", "/");
+      }
     }
 
     async function submitAuth(e) {
@@ -860,6 +859,9 @@
 
     async function boot() {
       syncOperatorUI();
+      if (!adminToken && (window.location.pathname === "/admin" || window.location.hash === "#admin")) {
+        openAuthModal();
+      }
       const res = await fetch("/api/monetise/state");
       if (res.ok) renderState(await res.json());
       loadBacktest();

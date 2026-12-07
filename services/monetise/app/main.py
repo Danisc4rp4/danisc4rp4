@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from . import engine
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
-ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "danisc4rp4-admin")
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
 UI_HTML_PATH = pathlib.Path(__file__).parent / "static" / "index.html"
 
 EQUITY_GAUGE = Gauge(
@@ -82,6 +82,8 @@ app = FastAPI(
 
 
 def verify_admin(authorization: str | None = Header(default=None)) -> None:
+    if not ADMIN_TOKEN:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="ADMIN_TOKEN not configured")
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing Bearer token")
     token = authorization.removeprefix("Bearer ").strip()
@@ -90,6 +92,7 @@ def verify_admin(authorization: str | None = Header(default=None)) -> None:
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
 async def serve_terminal():
     return HTMLResponse(UI_HTML_PATH.read_text(encoding="utf-8"))
 

@@ -6,7 +6,7 @@ API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
 WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
 MONETISE_IMAGE := ghcr.io/danisc4rp4/monetise:latest
 
-.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
+.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -38,6 +38,13 @@ deploy-portfolio: build-images apply-local ## Build, import images into K3s, and
 
 quick-tunnel: apply-local ## Expose local K3s cluster immediately via free *.trycloudflare.com URL
 	cloudflared tunnel --url http://localhost:8080
+
+admin-copy: ## Copy your secret ADMIN_TOKEN from macOS Keychain directly to clipboard (hidden)
+	@security find-generic-password -a "$$USER" -s "danisc4rp4-admin-token" -w | tr -d '\n' | pbcopy && \
+	echo "✓ ADMIN_TOKEN copied to clipboard! Paste it at https://danisc4rp4.com/admin or https://monetise.danisc4rp4.com/admin"
+
+admin-token: ## Print your secret ADMIN_TOKEN from macOS Keychain in your local terminal
+	@security find-generic-password -a "$$USER" -s "danisc4rp4-admin-token" -w
 
 sops-edit: ## Edit encrypted Kubernetes Secrets (portfolio-secrets.sops.yaml) using age key from macOS Keychain
 	SOPS_AGE_KEY="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-sops-age-key" -w)" \
