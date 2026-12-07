@@ -17,7 +17,7 @@ cluster-up: ## Start Colima and create/start the local K3s multi-node cluster
 cluster-down: ## Destroy the local K3s cluster
 	CLUSTER_NAME=$(CLUSTER_NAME) ./scripts/01-cluster.sh down
 
-apply-local: ## Apply Kustomize apps directly (useful before Flux bootstrap)
+apply-local: cluster-up ## Ensure cluster is running and apply Kustomize apps
 	kubectl apply -k apps/danisc4rp4
 
 quick-tunnel: apply-local ## Expose local K3s cluster immediately via free *.trycloudflare.com URL (no account needed!)

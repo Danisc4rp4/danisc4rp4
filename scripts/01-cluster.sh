@@ -16,6 +16,7 @@ case "$ACTION" in
     if k3d cluster list | grep -q "^${CLUSTER_NAME} "; then
       echo "--- Cluster '${CLUSTER_NAME}' already exists, ensuring it is started ---"
       k3d cluster start "${CLUSTER_NAME}"
+      k3d kubeconfig merge "${CLUSTER_NAME}" --kubeconfig-switch-context >/dev/null
     else
       echo "--- Creating K3s cluster '${CLUSTER_NAME}' (1 server + 2 agents, Traefik Ingress on :8080/:8443) ---"
       k3d cluster create "${CLUSTER_NAME}" \
