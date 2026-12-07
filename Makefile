@@ -5,7 +5,7 @@ TF_DIR := terraform
 API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
 WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
 
-.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel secret-set tf-init tf-plan tf-apply tf-destroy status
+.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -24,8 +24,11 @@ build-images: cluster-up ## Build portfolio-api (FastAPI) & portfolio-web (Next.
 	docker build -t $(WEB_IMAGE) services/portfolio-web
 	k3d image import $(API_IMAGE) $(WEB_IMAGE) -c $(CLUSTER_NAME)
 
-apply-local: cluster-up ## Ensure cluster is running and apply Kustomize manifests
-	kubectl apply -k apps/danisc4rp4
+apply-local: cluster-up ## Ensure cluster is running, decrypt SOPS secrets in-memory, and apply manifests
+	kubectl apply -f apps/base/namespace.yaml
+	SOPS_AGE_KEY="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-sops-age-key" -w)" \
+	sops --decrypt apps/base/portfolio-secrets.sops.yaml | kubectl apply -f -
+	kubectl apply -f apps/base/postgres.yaml -f apps/base/portfolio-api.yaml -f apps/base/portfolio-web.yaml -f apps/base/whoami.yaml -f apps/danisc4rp4/ingress.yaml
 
 deploy-portfolio: build-images apply-local ## Build, import images into K3s, and roll out full CV workload
 	kubectl -n danisc4rp4-apps rollout restart deployment/portfolio-api deployment/portfolio-web
@@ -33,6 +36,10 @@ deploy-portfolio: build-images apply-local ## Build, import images into K3s, and
 
 quick-tunnel: apply-local ## Expose local K3s cluster immediately via free *.trycloudflare.com URL
 	cloudflared tunnel --url http://localhost:8080
+
+sops-edit: ## Edit encrypted Kubernetes Secrets (portfolio-secrets.sops.yaml) using age key from macOS Keychain
+	SOPS_AGE_KEY="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-sops-age-key" -w)" \
+	sops apps/base/portfolio-secrets.sops.yaml
 
 secret-set: ## Store Cloudflare API Token securely in macOS Encrypted Keychain (never on disk/Git)
 	@read -r -s -p "Paste Cloudflare API Token: " tok && echo "" && \
