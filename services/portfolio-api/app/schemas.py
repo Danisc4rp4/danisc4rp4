@@ -89,3 +89,8 @@ class CVPayload(BaseModel):
     skill_groups: List[SkillGroup]
     educations: List[Education]
     served_by_pod: Optional[str] = None
+
+
+class VisitBeacon(BaseModel):
+    path: str = Field(default="/", max_length=120)
+    referrer: str = Field(default="", max_length=200)

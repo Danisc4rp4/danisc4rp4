@@ -5,4 +5,5 @@ resources:
   - monitoring-secrets.sops.yaml
   - prometheus.yaml
   - grafana-dashboard.yaml
+  - grafana-visitors-dashboard.yaml
   - grafana.yaml

@@ -34,6 +34,11 @@ spec:
                 secretKeyRef:
                   name: portfolio-secrets
                   key: ADMIN_TOKEN
+            - name: GRAFANA_READER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: portfolio-secrets
+                  key: GRAFANA_READER_PASSWORD
           readinessProbe:
             httpGet:
               path: /api/portfolio/health

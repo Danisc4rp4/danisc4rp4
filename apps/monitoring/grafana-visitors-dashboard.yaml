@@ -1,0 +1,401 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-visitors-dashboard-json
+  namespace: monitoring
+data:
+  danisc4rp4-visitors.json: |
+    {
+      "annotations": { "list": [] },
+      "editable": false,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 1,
+      "links": [
+        {
+          "asDropdown": false,
+          "icon": "dashboard",
+          "includeVars": false,
+          "keepTime": false,
+          "tags": [],
+          "targetBlank": false,
+          "title": "⚡ K3s Cluster & Edge Telemetry",
+          "type": "link",
+          "url": "/d/danisc4rp4-live"
+        },
+        {
+          "asDropdown": false,
+          "icon": "external link",
+          "includeVars": false,
+          "keepTime": false,
+          "tags": [],
+          "targetBlank": true,
+          "title": "← Back to danisc4rp4.com Portfolio",
+          "type": "link",
+          "url": "https://danisc4rp4.com"
+        }
+      ],
+      "panels": [
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "thresholds" },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "blue", "value": null },
+                  { "color": "green", "value": 1 }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+          "id": 1,
+          "options": {
+            "colorMode": "background_solid",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "auto"
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT COUNT(*) AS \"Online Now\" FROM visitor_sessions WHERE is_online = TRUE AND last_seen_at > NOW() - INTERVAL '45 seconds';",
+              "refId": "A"
+            }
+          ],
+          "title": "🟢 Online Right Now",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "fixedColor": "light-blue", "mode": "fixed" },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+          "id": 2,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "auto"
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT COUNT(*) AS \"Unique Visitors\" FROM visitor_sessions;",
+              "refId": "A"
+            }
+          ],
+          "title": "👥 Unique Visitors",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "fixedColor": "purple", "mode": "fixed" },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+          "id": 3,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "auto"
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT COUNT(DISTINCT country) AS \"Countries\" FROM visitor_sessions WHERE country <> 'XX';",
+              "refId": "A"
+            }
+          ],
+          "title": "🌍 Countries Reached",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "fixedColor": "super-light-blue", "mode": "fixed" },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+          "id": 4,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "auto"
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT COUNT(DISTINCT city) AS \"Cities\" FROM visitor_sessions WHERE city <> 'Unknown';",
+              "refId": "A"
+            }
+          ],
+          "title": "🏙️ Cities Reached",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "fixedColor": "green", "mode": "fixed" },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+          "id": 5,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "auto"
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT COALESCE(SUM(hits), 0) AS \"Total Views\" FROM visitor_sessions;",
+              "refId": "A"
+            }
+          ],
+          "title": "📄 Total Page Views",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "fixedColor": "orange", "mode": "fixed" }
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
+          "id": 6,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/.*/", "values": false },
+            "textMode": "auto"
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT COALESCE((SELECT edge_colo FROM visitor_sessions GROUP BY edge_colo ORDER BY SUM(hits) DESC LIMIT 1), 'FCO') AS \"Top Edge PoP\";",
+              "refId": "A"
+            }
+          ],
+          "title": "📡 Top Cloudflare PoP",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "thresholds" },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "#38bdf8", "value": null },
+                  { "color": "#10b981", "value": 1 }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 13, "w": 16, "x": 0, "y": 4 },
+          "id": 7,
+          "options": {
+            "basemap": {
+              "config": { "server": "dark", "showLabels": true },
+              "name": "World Dark Map",
+              "type": "carto"
+            },
+            "controls": {
+              "mouseWheelZoom": true,
+              "showAttribution": false,
+              "showDebug": false,
+              "showMeasure": false,
+              "showScale": true,
+              "showZoom": true
+            },
+            "layers": [
+              {
+                "config": {
+                  "showLegend": true,
+                  "style": {
+                    "color": { "field": "online_now", "fixed": "dark-green" },
+                    "opacity": 0.88,
+                    "rotation": { "fixed": 0, "max": 360, "min": -360, "mode": "mod" },
+                    "size": { "field": "visitors", "fixed": 12, "max": 28, "min": 11 },
+                    "symbol": { "fixed": "img/icons/marker/circle.svg", "mode": "fixed" },
+                    "text": { "field": "location", "mode": "field" },
+                    "textConfig": {
+                      "fontSize": 12,
+                      "offsetX": 0,
+                      "offsetY": -15,
+                      "textAlign": "center",
+                      "textBaseline": "bottom"
+                    }
+                  }
+                },
+                "location": {
+                  "latitude": "latitude",
+                  "longitude": "longitude",
+                  "mode": "coords"
+                },
+                "name": "Visitors by City (Green = Online Now, Blue = Recent)",
+                "tooltip": true,
+                "type": "markers"
+              }
+            ],
+            "tooltip": { "mode": "details" },
+            "view": {
+              "allLayers": true,
+              "id": "coords",
+              "lat": 44.5,
+              "lon": 11.5,
+              "zoom": 3.8
+            }
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT city || ' (' || country || ')' AS location, latitude, longitude, COUNT(*) AS visitors, SUM(hits) AS page_views, SUM(CASE WHEN is_online AND last_seen_at > NOW() - INTERVAL '45 seconds' THEN 1 ELSE 0 END) AS online_now FROM visitor_sessions WHERE latitude IS NOT NULL AND longitude IS NOT NULL GROUP BY city, country, latitude, longitude;",
+              "refId": "A"
+            }
+          ],
+          "title": "🌍 Global Visitor Map (Real-Time Cloudflare Edge GeoIP)",
+          "type": "geomap"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "continuous-BlYlRd" },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 13, "w": 8, "x": 16, "y": 4 },
+          "id": 8,
+          "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 16,
+            "minVizWidth": 75,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/^Views$/", "values": true },
+            "showUnfilled": true,
+            "sizing": "auto",
+            "valueMode": "color"
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT city || ', ' || country AS \"City\", SUM(hits) AS \"Views\" FROM visitor_sessions GROUP BY city, country ORDER BY \"Views\" DESC LIMIT 12;",
+              "refId": "A"
+            }
+          ],
+          "title": "🏙️ Top Cities & Countries (Page Views)",
+          "type": "bargauge"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "postgres-visitors" },
+          "fieldConfig": {
+            "defaults": {
+              "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "inspect": false }
+            },
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "Status" },
+                "properties": [{ "id": "custom.width", "value": 120 }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "Masked IP (GDPR)" },
+                "properties": [{ "id": "custom.width", "value": 150 }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "Views" },
+                "properties": [{ "id": "custom.width", "value": 75 }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "Edge PoP" },
+                "properties": [{ "id": "custom.width", "value": 85 }]
+              }
+            ]
+          },
+          "gridPos": { "h": 10, "w": 24, "x": 0, "y": 17 },
+          "id": 9,
+          "options": {
+            "cellHeight": "sm",
+            "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false },
+            "showHeader": true,
+            "sortBy": [{ "desc": true, "displayName": "Last Seen" }]
+          },
+          "targets": [
+            {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT CASE WHEN is_online AND last_seen_at > NOW() - INTERVAL '45 seconds' THEN '🟢 ONLINE' ELSE '⚪ Recent' END AS \"Status\", masked_ip AS \"Masked IP (GDPR)\", city || CASE WHEN region <> '' THEN ', ' || region ELSE '' END || ' (' || country || ')' AS \"Location\", edge_colo AS \"Edge PoP\", browser || ' · ' || os_name || ' (' || device_type || ')' AS \"Client / Device\", current_path AS \"Page\", referrer AS \"Source\", hits AS \"Views\", last_seen_at AS \"Last Seen\" FROM visitor_sessions ORDER BY (is_online AND last_seen_at > NOW() - INTERVAL '45 seconds') DESC, last_seen_at DESC LIMIT 50;",
+              "refId": "A"
+            }
+          ],
+          "title": "🕵️ Live & Recent Visitors on danisc4rp4.com (GDPR-Masked IP)",
+          "type": "table"
+        }
+      ],
+      "refresh": "5s",
+      "schemaVersion": 39,
+      "tags": ["danisc4rp4", "visitors", "geoip", "map"],
+      "templating": { "list": [] },
+      "time": { "from": "now-24h", "to": "now" },
+      "timezone": "browser",
+      "title": "danisc4rp4.com — Live Visitors & World GeoIP Map",
+      "uid": "danisc4rp4-visitors",
+      "version": 1
+    }

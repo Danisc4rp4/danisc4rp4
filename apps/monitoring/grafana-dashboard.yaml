@@ -13,6 +13,17 @@ data:
       "links": [
         {
           "asDropdown": false,
+          "icon": "cloud",
+          "includeVars": false,
+          "keepTime": false,
+          "tags": [],
+          "targetBlank": false,
+          "title": "🌍 Live Visitors & World GeoIP Map →",
+          "type": "link",
+          "url": "/d/danisc4rp4-visitors"
+        },
+        {
+          "asDropdown": false,
           "icon": "external link",
           "includeVars": false,
           "keepTime": false,

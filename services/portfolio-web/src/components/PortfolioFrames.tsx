@@ -60,13 +60,22 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
           <a href="#experience">Experience</a>
           <a href="#education">Education</a>
           <a
-            href="https://grafana.danisc4rp4.com"
+            href="https://grafana.danisc4rp4.com/d/danisc4rp4-visitors"
             target="_blank"
             rel="noreferrer"
             className="btn-metrics"
-            title="Public real-time Prometheus & Grafana dashboards"
+            title="Live World Map & GDPR-masked Visitors"
           >
-            📊 Live Metrics ↗
+            🌍 Visitors Map ↗
+          </a>
+          <a
+            href="https://grafana.danisc4rp4.com"
+            target="_blank"
+            rel="noreferrer"
+            className="btn-ghost"
+            title="Public real-time Prometheus & K3s Cluster Metrics"
+          >
+            📊 K3s Metrics ↗
           </a>
           <button
             type="button"
@@ -133,12 +142,20 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
               </a>
             )}
             <a
-              href="https://grafana.danisc4rp4.com"
+              href="https://grafana.danisc4rp4.com/d/danisc4rp4-visitors"
               target="_blank"
               rel="noreferrer"
               className="btn-metrics"
             >
-              📊 Live Cluster Metrics (Grafana) ↗
+              🌍 Live Visitors Map ↗
+            </a>
+            <a
+              href="https://grafana.danisc4rp4.com"
+              target="_blank"
+              rel="noreferrer"
+              className="btn-secondary"
+            >
+              📊 K3s Metrics ↗
             </a>
             {profile.email && (
               <a href={`mailto:${profile.email}`} className="btn-secondary">

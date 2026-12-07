@@ -32,7 +32,9 @@ from .schemas import (
     ProjectIn,
     SkillGroup,
     SkillGroupIn,
+    VisitBeacon,
 )
+from .visitors import extract_visitor_context
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("portfolio-api")
@@ -55,6 +57,11 @@ SSE_ACTIVE_CLIENTS = Gauge(
     "portfolio_sse_active_clients",
     "Number of currently connected SSE live-sync browser streams",
     ["pod"],
+)
+VISITORS_BY_LOCATION = Counter(
+    "portfolio_page_visits_total",
+    "Total human page visits grouped by Cloudflare GeoIP country, city, and Edge PoP",
+    ["country", "city", "edge_colo", "device"],
 )
 
 
@@ -181,11 +188,30 @@ async def get_full_cv():
     )
 
 
+@app.post("/api/portfolio/visit", status_code=status.HTTP_202_ACCEPTED)
+async def track_visit(body: VisitBeacon, request: Request):
+    ctx = extract_visitor_context(request, page_path=body.path, referrer=body.referrer)
+    if ctx:
+        VISITORS_BY_LOCATION.labels(
+            country=ctx["country"],
+            city=ctx["city"],
+            edge_colo=ctx["edge_colo"],
+            device=ctx["device_type"],
+        ).inc()
+        await db.upsert_visitor_session(ctx, stream_delta=0, increment_hit=True)
+    return {"tracked": bool(ctx)}
+
+
 @app.get("/api/portfolio/events")
 async def stream_cv_events(request: Request):
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=128)
     db.sse_subscribers.add(queue)
     SSE_ACTIVE_CLIENTS.labels(pod=POD_NAME).set(len(db.sse_subscribers))
+
+    visitor_ctx = extract_visitor_context(request, page_path="/")
+    visitor_id = visitor_ctx["visitor_id"] if visitor_ctx else ""
+    if visitor_ctx:
+        await db.upsert_visitor_session(visitor_ctx, stream_delta=1, increment_hit=False)
 
     async def event_generator() -> AsyncGenerator[str, None]:
         try:
@@ -198,10 +224,14 @@ async def stream_cv_events(request: Request):
                     payload = await asyncio.wait_for(queue.get(), timeout=15.0)
                     yield f"event: cv_patch\ndata: {payload}\n\n"
                 except asyncio.TimeoutError:
+                    if visitor_id:
+                        await db.heartbeat_visitor_session(visitor_id)
                     yield f": keepalive {POD_NAME}\n\n"
         finally:
             db.sse_subscribers.discard(queue)
             SSE_ACTIVE_CLIENTS.labels(pod=POD_NAME).set(len(db.sse_subscribers))
+            if visitor_id:
+                await db.close_visitor_stream(visitor_id)
 
     return StreamingResponse(
         event_generator(),

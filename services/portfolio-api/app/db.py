@@ -12,6 +12,10 @@ DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://portfolio:portfolio@postgres.danisc4rp4-apps.svc.cluster.local:5432/portfolio",
 )
+GRAFANA_READER_PASSWORD = os.getenv(
+    "GRAFANA_READER_PASSWORD",
+    "danisc4rp4-pg-readonly-telemetry",
+)
 
 pool: asyncpg.Pool | None = None
 sse_subscribers: Set[asyncio.Queue] = set()
@@ -76,6 +80,32 @@ CREATE TABLE IF NOT EXISTS educations (
     badge TEXT NOT NULL DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS visitor_sessions (
+    visitor_id TEXT PRIMARY KEY,
+    masked_ip TEXT NOT NULL,
+    city TEXT NOT NULL DEFAULT 'Unknown',
+    region TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT 'XX',
+    continent TEXT NOT NULL DEFAULT '',
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    timezone TEXT NOT NULL DEFAULT '',
+    edge_colo TEXT NOT NULL DEFAULT 'CF',
+    browser TEXT NOT NULL DEFAULT 'Unknown',
+    os_name TEXT NOT NULL DEFAULT 'Unknown',
+    device_type TEXT NOT NULL DEFAULT 'Desktop',
+    current_path TEXT NOT NULL DEFAULT '/',
+    referrer TEXT NOT NULL DEFAULT 'direct',
+    hits INTEGER NOT NULL DEFAULT 1,
+    active_streams INTEGER NOT NULL DEFAULT 0,
+    is_online BOOLEAN NOT NULL DEFAULT FALSE,
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_visitor_sessions_last_seen
+    ON visitor_sessions (last_seen_at DESC);
 
 CREATE OR REPLACE FUNCTION notify_cv_change() RETURNS trigger AS $$
 DECLARE
@@ -163,9 +193,136 @@ async def init_db() -> asyncpg.Pool:
 
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA_SQL)
+        await configure_grafana_reader(conn)
         await seed_initial_data(conn)
 
     return pool
+
+
+async def configure_grafana_reader(conn: asyncpg.Connection) -> None:
+    """Ensure strictly read-only PostgreSQL user limited ONLY to visitor_sessions table."""
+    escaped_pw = GRAFANA_READER_PASSWORD.replace("'", "''")
+    await conn.execute(
+        f"""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'grafana_reader') THEN
+                CREATE ROLE grafana_reader LOGIN PASSWORD '{escaped_pw}';
+            ELSE
+                ALTER ROLE grafana_reader WITH LOGIN PASSWORD '{escaped_pw}';
+            END IF;
+        END
+        $$;
+        GRANT CONNECT ON DATABASE portfolio TO grafana_reader;
+        GRANT USAGE ON SCHEMA public TO grafana_reader;
+        REVOKE ALL ON ALL TABLES IN SCHEMA public FROM grafana_reader;
+        GRANT SELECT ON TABLE visitor_sessions TO grafana_reader;
+        ALTER ROLE grafana_reader SET default_transaction_read_only = on;
+        """
+    )
+
+
+async def upsert_visitor_session(
+    ctx: Dict[str, Any], stream_delta: int = 0, increment_hit: bool = True
+) -> None:
+    if pool is None:
+        return
+    hit_inc = 1 if increment_hit else 0
+    init_streams = max(0, stream_delta)
+    init_online = init_streams > 0
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO visitor_sessions (
+                    visitor_id, masked_ip, city, region, country, continent,
+                    latitude, longitude, timezone, edge_colo, browser, os_name,
+                    device_type, current_path, referrer, hits, active_streams,
+                    is_online, first_seen_at, last_seen_at
+                ) VALUES (
+                    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
+                    $16,$17,$18,NOW(),NOW()
+                )
+                ON CONFLICT (visitor_id) DO UPDATE SET
+                    masked_ip = EXCLUDED.masked_ip,
+                    city = CASE WHEN EXCLUDED.city <> 'Unknown' THEN EXCLUDED.city ELSE visitor_sessions.city END,
+                    region = CASE WHEN EXCLUDED.region <> '' THEN EXCLUDED.region ELSE visitor_sessions.region END,
+                    country = CASE WHEN EXCLUDED.country <> 'XX' THEN EXCLUDED.country ELSE visitor_sessions.country END,
+                    continent = CASE WHEN EXCLUDED.continent <> '' THEN EXCLUDED.continent ELSE visitor_sessions.continent END,
+                    latitude = COALESCE(EXCLUDED.latitude, visitor_sessions.latitude),
+                    longitude = COALESCE(EXCLUDED.longitude, visitor_sessions.longitude),
+                    timezone = CASE WHEN EXCLUDED.timezone <> '' THEN EXCLUDED.timezone ELSE visitor_sessions.timezone END,
+                    edge_colo = EXCLUDED.edge_colo,
+                    browser = EXCLUDED.browser,
+                    os_name = EXCLUDED.os_name,
+                    device_type = EXCLUDED.device_type,
+                    current_path = CASE WHEN $19::boolean THEN EXCLUDED.current_path ELSE visitor_sessions.current_path END,
+                    referrer = CASE WHEN EXCLUDED.referrer NOT IN ('direct', 'internal', '') THEN EXCLUDED.referrer ELSE visitor_sessions.referrer END,
+                    hits = visitor_sessions.hits + $20,
+                    active_streams = GREATEST(0, visitor_sessions.active_streams + $21),
+                    is_online = (GREATEST(0, visitor_sessions.active_streams + $21) > 0),
+                    last_seen_at = NOW()
+                """,
+                ctx["visitor_id"],
+                ctx["masked_ip"],
+                ctx["city"],
+                ctx["region"],
+                ctx["country"],
+                ctx["continent"],
+                ctx["latitude"],
+                ctx["longitude"],
+                ctx["timezone"],
+                ctx["edge_colo"],
+                ctx["browser"],
+                ctx["os_name"],
+                ctx["device_type"],
+                ctx["current_path"],
+                ctx["referrer"],
+                max(1, hit_inc),
+                init_streams,
+                init_online,
+                increment_hit,
+                hit_inc,
+                stream_delta,
+            )
+    except Exception as exc:
+        logger.warning("Failed to upsert visitor telemetry: %s", exc)
+
+
+async def heartbeat_visitor_session(visitor_id: str) -> None:
+    if pool is None or not visitor_id:
+        return
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE visitor_sessions
+                SET last_seen_at = NOW(), is_online = TRUE
+                WHERE visitor_id = $1
+                """,
+                visitor_id,
+            )
+    except Exception:
+        pass
+
+
+async def close_visitor_stream(visitor_id: str) -> None:
+    if pool is None or not visitor_id:
+        return
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE visitor_sessions
+                SET active_streams = GREATEST(0, active_streams - 1),
+                    is_online = (GREATEST(0, active_streams - 1) > 0),
+                    last_seen_at = NOW()
+                WHERE visitor_id = $1
+                """,
+                visitor_id,
+            )
+    except Exception:
+        pass
 
 
 async def close_db() -> None:

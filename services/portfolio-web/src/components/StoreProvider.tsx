@@ -16,6 +16,17 @@ function LiveStreamSubscriber() {
   const dispatch = useAppDispatch();
 
   useEffect(() => {
+    fetch(`${PUBLIC_API_BASE}/api/portfolio/visit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path: window.location.pathname || "/",
+        referrer: document.referrer || "",
+      }),
+    }).catch(() => {
+      // non-blocking telemetry beacon
+    });
+
     const url = `${PUBLIC_API_BASE}/api/portfolio/events`;
     let es: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;

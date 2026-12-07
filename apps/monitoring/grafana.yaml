@@ -14,6 +14,20 @@ data:
         url: http://prometheus.monitoring.svc.cluster.local:9090
         isDefault: true
         editable: false
+      - name: PostgreSQL-Visitors
+        uid: postgres-visitors
+        type: postgres
+        access: proxy
+        url: postgres.danisc4rp4-apps.svc.cluster.local:5432
+        database: portfolio
+        user: grafana_reader
+        editable: false
+        secureJsonData:
+          password: ${GF_PG_READER_PASSWORD}
+        jsonData:
+          database: portfolio
+          sslmode: disable
+          postgresVersion: 1600
   dashboards.yaml: |
     apiVersion: 1
     providers:
@@ -118,8 +132,12 @@ spec:
           configMap:
             name: grafana-provisioning
         - name: dashboards-json
-          configMap:
-            name: grafana-dashboards-json
+          projected:
+            sources:
+              - configMap:
+                  name: grafana-dashboards-json
+              - configMap:
+                  name: grafana-visitors-dashboard-json
         - name: storage
           emptyDir: {}
 ---
