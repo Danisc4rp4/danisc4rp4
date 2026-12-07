@@ -60,6 +60,15 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
           <a href="#experience">Experience</a>
           <a href="#education">Education</a>
           <a
+            href="https://monetise.danisc4rp4.com"
+            target="_blank"
+            rel="noreferrer"
+            className="btn-accent"
+            title="Live FX Multi-Currency Quant Engine"
+          >
+            💱 FX Lab ↗
+          </a>
+          <a
             href="https://grafana.danisc4rp4.com/d/danisc4rp4-visitors"
             target="_blank"
             rel="noreferrer"
@@ -141,6 +150,14 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
                 GitHub Profile ↗
               </a>
             )}
+            <a
+              href="https://monetise.danisc4rp4.com"
+              target="_blank"
+              rel="noreferrer"
+              className="btn-metrics"
+            >
+              💱 Monetise FX Lab ↗
+            </a>
             <a
               href="https://grafana.danisc4rp4.com/d/danisc4rp4-visitors"
               target="_blank"

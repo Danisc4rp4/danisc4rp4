@@ -79,7 +79,28 @@ spec:
                 name: portfolio-web
                 port:
                   number: 3000
-    # 2. Dedicated diagnostic subdomain
+    # 2. Monetise FX Quant Lab dedicated subdomain
+    - host: monetise.danisc4rp4.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: monetise
+                port:
+                  number: 8010
+    - host: monetise.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: monetise
+                port:
+                  number: 8010
+    # 3. Dedicated diagnostic subdomain
     - host: whoami.danisc4rp4.com
       http:
         paths:

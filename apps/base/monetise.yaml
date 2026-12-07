@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monetise
+  namespace: danisc4rp4-apps
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: monetise
+  template:
+    metadata:
+      labels:
+        app: monetise
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8010"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: monetise
+          image: ghcr.io/danisc4rp4/monetise:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8010
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: portfolio-secrets
+                  key: DATABASE_URL
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: portfolio-secrets
+                  key: ADMIN_TOKEN
+          readinessProbe:
+            httpGet:
+              path: /api/monetise/health
+              port: 8010
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/monetise/health
+              port: 8010
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 400m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monetise
+  namespace: danisc4rp4-apps
+spec:
+  selector:
+    app: monetise
+  ports:
+    - name: http
+      port: 8010
+      targetPort: 8010

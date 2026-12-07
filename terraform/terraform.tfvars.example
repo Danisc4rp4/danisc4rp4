@@ -2,7 +2,7 @@
 # Store your Cloudflare API Token securely in macOS Keychain with: make secret-set
 cluster_name          = "danisc4rp4"
 domain_name           = "danisc4rp4.com"
-public_subdomains     = ["@", "www", "app", "whoami", "grafana"]
+public_subdomains     = ["@", "www", "app", "whoami", "grafana", "monetise"]
 
 cloudflare_account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
 cloudflare_zone_id    = "YOUR_CLOUDFLARE_ZONE_ID"

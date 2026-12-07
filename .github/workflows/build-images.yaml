@@ -22,6 +22,8 @@ jobs:
             context: services/portfolio-api
           - name: portfolio-web
             context: services/portfolio-web
+          - name: monetise
+            context: services/monetise
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

@@ -6,4 +6,5 @@ resources:
   - postgres.yaml
   - portfolio-api.yaml
   - portfolio-web.yaml
+  - monetise.yaml
   - whoami.yaml

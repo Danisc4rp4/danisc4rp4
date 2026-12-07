@@ -4,6 +4,7 @@ CLUSTER_NAME ?= danisc4rp4
 TF_DIR := terraform
 API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
 WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
+MONETISE_IMAGE := ghcr.io/danisc4rp4/monetise:latest
 
 .PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
 
@@ -19,10 +20,11 @@ cluster-up: ## Start Colima and create/start the local K3s multi-node cluster
 cluster-down: ## Destroy the local K3s cluster
 	CLUSTER_NAME=$(CLUSTER_NAME) ./scripts/01-cluster.sh down
 
-build-images: cluster-up ## Build portfolio-api (FastAPI) & portfolio-web (Next.js SSR) and import into K3s
+build-images: cluster-up ## Build portfolio-api, portfolio-web & monetise and import into K3s
 	docker build -t $(API_IMAGE) services/portfolio-api
 	docker build -t $(WEB_IMAGE) services/portfolio-web
-	k3d image import $(API_IMAGE) $(WEB_IMAGE) -c $(CLUSTER_NAME)
+	docker build -t $(MONETISE_IMAGE) services/monetise
+	k3d image import $(API_IMAGE) $(WEB_IMAGE) $(MONETISE_IMAGE) -c $(CLUSTER_NAME)
 
 apply-local: cluster-up ## Ensure cluster is running, decrypt SOPS secrets in-memory, and apply manifests
 	kubectl apply -f apps/base/namespace.yaml

@@ -1,0 +1,227 @@
+import asyncio
+import hmac
+import json
+import os
+import pathlib
+import socket
+from contextlib import asynccontextmanager
+from typing import AsyncGenerator
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse, StreamingResponse
+from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
+from pydantic import BaseModel, Field
+
+from . import engine
+
+POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "danisc4rp4-admin")
+UI_HTML_PATH = pathlib.Path(__file__).parent / "static" / "index.html"
+
+EQUITY_GAUGE = Gauge(
+    "monetise_portfolio_equity_eur",
+    "Current total EUR value of the Monetise multi-currency paper portfolio",
+)
+PNL_GAUGE = Gauge(
+    "monetise_net_pnl_eur",
+    "Current net profit/loss in EUR after conversion fees",
+)
+FEES_GAUGE = Gauge(
+    "monetise_fees_paid_total_eur",
+    "Total conversion fees paid in EUR",
+)
+TRADES_GAUGE = Gauge(
+    "monetise_trades_total",
+    "Total FX conversions executed",
+)
+FX_RATE_GAUGE = Gauge(
+    "monetise_fx_rate",
+    "Live EUR mid-market exchange rate",
+    ["currency"],
+)
+
+
+class ConfigUpdate(BaseModel):
+    auto_pilot: bool = True
+    fee_profile: str = Field(default="broker", pattern="^(broker|wise)$")
+    trade_allocation_pct: float = Field(default=20.0, ge=5.0, le=95.0)
+    z_entry_threshold: float = Field(default=1.25, ge=0.4, le=4.0)
+    min_net_profit_pct: float = Field(default=0.45, ge=0.05, le=10.0)
+
+
+class SwapRequest(BaseModel):
+    from_currency: str
+    to_currency: str
+    amount_in: float = Field(..., gt=0)
+
+
+class ResetRequest(BaseModel):
+    initial_capital_eur: float = Field(default=1000.0, ge=100.0, le=1000000.0)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await engine.init_db()
+    stop_event = asyncio.Event()
+    worker = asyncio.create_task(engine.background_fx_worker(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        worker.cancel()
+        await engine.close_db()
+
+
+app = FastAPI(
+    title="Monetise FX Quant Lab",
+    version="1.0.0",
+    docs_url="/api/monetise/docs",
+    openapi_url="/api/monetise/openapi.json",
+    lifespan=lifespan,
+)
+
+
+def verify_admin(authorization: str | None = Header(default=None)) -> None:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing Bearer token")
+    token = authorization.removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(token, ADMIN_TOKEN):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid ADMIN_TOKEN")
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+async def serve_terminal():
+    return HTMLResponse(UI_HTML_PATH.read_text(encoding="utf-8"))
+
+
+@app.get("/api/monetise/health")
+async def health():
+    return {
+        "status": "ok",
+        "service": "monetise",
+        "pod": POD_NAME,
+        "rates_updated_at": engine.market_state["updated_at"],
+    }
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics():
+    if engine.pool is not None:
+        snap = await engine.get_portfolio_snapshot()
+        EQUITY_GAUGE.set(snap["summary"]["total_equity_eur"])
+        PNL_GAUGE.set(snap["summary"]["net_pnl_eur"])
+        FEES_GAUGE.set(snap["summary"]["total_fees_paid_eur"])
+        TRADES_GAUGE.set(snap["summary"]["trades_count"])
+        for ccy, rate in engine.market_state["rates"].items():
+            FX_RATE_GAUGE.labels(currency=ccy).set(rate)
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.post("/api/monetise/auth/verify", dependencies=[Depends(verify_admin)])
+async def verify_auth():
+    return {"authenticated": True, "pod": POD_NAME}
+
+
+@app.get("/api/monetise/state")
+async def get_state():
+    return await engine.get_portfolio_snapshot()
+
+
+@app.get("/api/monetise/backtest")
+async def get_backtest(
+    z_threshold: float = 1.15,
+    min_net_profit_pct: float = 0.35,
+    allocation_pct: float = 25.0,
+):
+    return await engine.run_comparative_backtest(
+        initial_capital=1000.0,
+        z_threshold=z_threshold,
+        min_net_profit_pct=min_net_profit_pct,
+        allocation_pct=allocation_pct,
+    )
+
+
+@app.get("/api/monetise/events")
+async def stream_events(request: Request):
+    q: asyncio.Queue[str] = asyncio.Queue(maxsize=32)
+    engine.sse_clients.add(q)
+
+    async def gen() -> AsyncGenerator[str, None]:
+        try:
+            init_snap = json.dumps(await engine.get_portfolio_snapshot())
+            yield f"event: snapshot\ndata: {init_snap}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    data = await asyncio.wait_for(q.get(), timeout=15.0)
+                    yield f"event: snapshot\ndata: {data}\n\n"
+                except asyncio.TimeoutError:
+                    yield f": keepalive {POD_NAME}\n\n"
+        finally:
+            engine.sse_clients.discard(q)
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.put("/api/monetise/config", dependencies=[Depends(verify_admin)])
+async def update_config(body: ConfigUpdate):
+    assert engine.pool is not None
+    async with engine.pool.acquire() as conn:
+        await conn.execute(
+            """
+            UPDATE monetise_config SET
+                auto_pilot = $1,
+                fee_profile = $2,
+                trade_allocation_pct = $3,
+                z_entry_threshold = $4,
+                min_net_profit_pct = $5,
+                updated_at = NOW()
+            WHERE id = 1
+            """,
+            body.auto_pilot,
+            body.fee_profile,
+            body.trade_allocation_pct,
+            body.z_entry_threshold,
+            body.min_net_profit_pct,
+        )
+    await engine.evaluate_autopilot_cycle()
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/swap", dependencies=[Depends(verify_admin)])
+async def post_swap(body: SwapRequest):
+    try:
+        await engine.execute_swap(
+            from_ccy=body.from_currency,
+            to_ccy=body.to_currency,
+            amount_in=body.amount_in,
+            mode="MANUAL",
+            reason=f"Manual operator conversion ({body.from_currency} → {body.to_currency})",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/reset", dependencies=[Depends(verify_admin)])
+async def reset_portfolio(body: ResetRequest):
+    assert engine.pool is not None
+    async with engine.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE monetise_config SET initial_capital_eur = $1, updated_at = NOW() WHERE id = 1",
+            body.initial_capital_eur,
+        )
+        await engine._reset_wallet_rows(conn, body.initial_capital_eur)
+    await engine.record_equity_snapshot()
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()

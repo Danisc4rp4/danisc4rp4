@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monetise FX Lab | danisc4rp4 Cloud-Native Quant Engine</title>
+  <style>
+    :root {
+      --bg: #050811;
+      --card: rgba(15, 23, 42, 0.84);
+      --card-hi: rgba(30, 41, 59, 0.72);
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(16, 185, 129, 0.13), transparent 34%),
+        radial-gradient(circle at 88% 12%, rgba(56, 189, 248, 0.13), transparent 34%),
+        #050811;
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    code, .mono {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      backdrop-filter: blur(16px);
+      background: rgba(5, 8, 17, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 64px;
+      gap: 1rem;
+      flex-wrap: wrap;
+      padding: 0.5rem 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .brand-logo {
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-size: 1.08rem;
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 0.24rem 0.65rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .pill.live {
+      background: rgba(16, 185, 129, 0.15);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.38);
+    }
+    .pill.warn {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.38);
+    }
+    .pill.info {
+      background: rgba(56, 189, 248, 0.15);
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.38);
+    }
+    .pill.danger {
+      background: rgba(244, 63, 94, 0.15);
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.38);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 0.48rem 0.9rem;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--card-hi);
+      color: var(--text);
+      transition: all 0.16s ease;
+    }
+    .btn:hover { border-color: var(--cyan); }
+    .btn-primary {
+      background: linear-gradient(135deg, #10b981, #059669);
+      border-color: transparent;
+      color: #03150e;
+      font-weight: 700;
+    }
+    .btn-cyan {
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      border-color: transparent;
+      color: #fff;
+    }
+    .btn-danger {
+      background: rgba(244, 63, 94, 0.15);
+      border-color: rgba(244, 63, 94, 0.38);
+      color: #fda4af;
+    }
+    main { padding: 1.75rem 0 3.5rem; }
+    .notice-banner {
+      background: linear-gradient(90deg, rgba(14, 165, 233, 0.12), rgba(16, 185, 129, 0.1));
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 14px;
+      padding: 0.9rem 1.2rem;
+      margin-bottom: 1.4rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      font-size: 0.88rem;
+      color: #cbd5e1;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.4rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 1.25rem;
+    }
+    .kpi-label {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .kpi-val {
+      font-size: 1.85rem;
+      font-weight: 800;
+      margin: 0.25rem 0;
+      letter-spacing: -0.02em;
+    }
+    .kpi-sub { font-size: 0.82rem; color: var(--muted); }
+    .pos { color: var(--emerald); }
+    .neg { color: var(--rose); }
+
+    .section-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin: 0 0 0.95rem;
+    }
+    .section-title h2 {
+      margin: 0;
+      font-size: 1.15rem;
+      letter-spacing: -0.01em;
+    }
+
+    .balances-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.4rem;
+    }
+    .bal-card {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.85rem 0.95rem;
+    }
+    .bal-card.active-hold {
+      border-color: rgba(56, 189, 248, 0.45);
+      box-shadow: 0 6px 20px rgba(14, 165, 233, 0.12);
+    }
+    .bal-ccy {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 0.88rem;
+      color: var(--cyan);
+    }
+    .bal-amt {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin: 0.25rem 0 0.1rem;
+    }
+    .bal-eur { font-size: 0.78rem; color: var(--muted); }
+
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 1.2rem;
+      margin-bottom: 1.4rem;
+    }
+    @media (max-width: 980px) {
+      .grid-main { grid-template-columns: 1fr; }
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+    th {
+      text-align: left;
+      font-size: 0.73rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      padding: 0.55rem 0.6rem;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 0.65rem 0.6rem;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+      vertical-align: middle;
+    }
+    .table-wrap { overflow-x: auto; }
+
+    .operator-panel {
+      display: none;
+      margin-bottom: 1.4rem;
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+    .operator-panel.unlocked { display: block; }
+    .op-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 1.2rem;
+    }
+    @media (max-width: 860px) {
+      .op-grid { grid-template-columns: 1fr; }
+    }
+    .form-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 0.85rem;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    input, select {
+      background: #060a15;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.52rem 0.65rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--cyan);
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 100;
+      padding: 0.75rem 1.1rem;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      display: none;
+    }
+    .toast.ok {
+      display: block;
+      background: #065f46;
+      border: 1px solid #10b981;
+      color: #d1fae5;
+    }
+    .toast.err {
+      display: block;
+      background: #7f1d1d;
+      border: 1px solid #f43f5e;
+      color: #ffe4e6;
+    }
+    .bt-legend {
+      display: flex;
+      gap: 1.1rem;
+      font-size: 0.82rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.6rem;
+    }
+    .bt-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+      margin-top: 0.8rem;
+      font-size: 0.82rem;
+    }
+    .bt-box {
+      background: rgba(5, 8, 17, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+      padding: 1rem;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      max-width: 420px;
+      width: 100%;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">💱 MONETISE <span style="color:var(--cyan)">// FX LAB</span></div>
+        <span id="sse-badge" class="pill live"><span class="dot"></span> LIVE STREAM</span>
+        <span id="feed-source" class="mono" style="font-size:0.76rem;color:var(--muted)">ECB + Intraday FX</span>
+      </div>
+      <div class="nav-actions">
+        <a href="https://danisc4rp4.com" class="btn">← Portfolio CV</a>
+        <a href="https://grafana.danisc4rp4.com" target="_blank" rel="noreferrer" class="btn">📊 Grafana ↗</a>
+        <button id="unlock-btn" class="btn btn-cyan" onclick="openAuthModal()">🔐 Unlock Operator</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="notice-banner">
+      <div>
+        <strong>Fee-Aware Multi-Currency Quant Engine (Paper &amp; Sandbox Safe Mode)</strong> —
+        Evaluates real ECB &amp; intraday FX rates against exact conversion costs
+        (<strong>Wise 0.43%</strong> vs <strong>FX API Broker 0.015%</strong>), preventing fee-burn churn and protecting your personal Wise account from ToS violations.
+      </div>
+      <span id="profile-pill" class="pill info">Profile: FX Broker (0.015%)</span>
+    </div>
+
+    <!-- Operator Controls (visible when unlocked with ADMIN_TOKEN) -->
+    <section id="operator-panel" class="card operator-panel">
+      <div class="section-title">
+        <h2>⚡ Operator Command Deck (Authenticated)</h2>
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+          <button id="toggle-auto-btn" class="btn btn-primary" onclick="toggleAutopilot()">Toggle Auto-Pilot</button>
+          <button class="btn btn-danger" onclick="resetWallet()">↺ Reset €1,000 Paper Wallet</button>
+          <button class="btn" onclick="lockOperator()">Lock</button>
+        </div>
+      </div>
+
+      <div class="op-grid">
+        <form onsubmit="saveStrategy(event)" style="border-right:1px solid var(--border);padding-right:1rem">
+          <div style="font-weight:700;font-size:0.9rem;margin-bottom:0.65rem">1. Autonomous Strategy &amp; Fee Tier</div>
+          <div class="form-row">
+            <label>
+              Fee Model
+              <select id="cfg-fee-profile">
+                <option value="broker">FX API Broker / OANDA (0.015%)</option>
+                <option value="wise">Wise Multi-Currency (0.43%)</option>
+              </select>
+            </label>
+            <label>
+              Allocation / Trade (%)
+              <input id="cfg-alloc" type="number" step="1" min="5" max="90" value="20" />
+            </label>
+            <label>
+              Z-Score Entry
+              <input id="cfg-z" type="number" step="0.05" min="0.5" max="3.5" value="1.25" />
+            </label>
+            <label>
+              Min Net Profit (%)
+              <input id="cfg-profit" type="number" step="0.05" min="0.05" max="5.0" value="0.45" />
+            </label>
+          </div>
+          <button type="submit" class="btn btn-cyan">Save &amp; Recalibrate Signals</button>
+        </form>
+
+        <form onsubmit="manualSwap(event)">
+          <div style="font-weight:700;font-size:0.9rem;margin-bottom:0.65rem">2. Instant Manual Currency Conversion</div>
+          <div class="form-row">
+            <label>
+              From
+              <select id="swap-from">
+                <option>EUR</option><option>USD</option><option>GBP</option>
+                <option>CHF</option><option>NOK</option><option>JPY</option>
+                <option>CAD</option><option>AUD</option>
+              </select>
+            </label>
+            <label>
+              To
+              <select id="swap-to">
+                <option>USD</option><option>EUR</option><option>GBP</option>
+                <option>CHF</option><option>NOK</option><option>JPY</option>
+                <option>CAD</option><option>AUD</option>
+              </select>
+            </label>
+            <label>
+              Amount
+              <input id="swap-amount" type="number" step="0.01" min="1" value="200" required />
+            </label>
+          </div>
+          <button type="submit" class="btn btn-primary">⇄ Execute Live Market Swap</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Total Portfolio Equity (EUR)</div>
+        <div id="kpi-equity" class="kpi-val mono">€1,000.00</div>
+        <div id="kpi-init" class="kpi-sub">Initial Capital: €1,000.00</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Net Profit / Loss (After Fees)</div>
+        <div id="kpi-pnl" class="kpi-val mono">€0.00 (0.00%)</div>
+        <div id="kpi-realized" class="kpi-sub">Realized P&amp;L: €0.00</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Cumulative Conversion Fees</div>
+        <div id="kpi-fees" class="kpi-val mono">€0.00</div>
+        <div id="kpi-roundtrip" class="kpi-sub">Round-trip hurdle: 0.03%</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Autonomous Engine</div>
+        <div id="kpi-auto" class="kpi-val">ACTIVE</div>
+        <div id="kpi-trades" class="kpi-sub">0 conversions executed</div>
+      </div>
+    </section>
+
+    <!-- Multi-Currency Balances Strip -->
+    <section>
+      <div class="section-title">
+        <h2>💼 Multi-Currency Wallet Holdings</h2>
+        <span id="last-updated" class="mono" style="font-size:0.78rem;color:var(--muted)">Syncing...</span>
+      </div>
+      <div id="balances-strip" class="balances-strip"></div>
+    </section>
+
+    <!-- Main Grid: Quant Scanner + 90-Day Wise vs Broker Backtest -->
+    <section class="grid-main">
+      <div class="card">
+        <div class="section-title">
+          <h2>📡 Live FX Mean-Reversion &amp; Break-Even Scanner</h2>
+          <span class="mono" style="font-size:0.75rem;color:var(--muted)">20d ECB Window · RSI-14 · Z-Score</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Pair</th>
+                <th>Live Rate</th>
+                <th>20d Trend</th>
+                <th>Dev vs SMA20</th>
+                <th>Z-Score</th>
+                <th>RSI</th>
+                <th>Net Edge</th>
+                <th>Signal</th>
+              </tr>
+            </thead>
+            <tbody id="signals-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <h2>📈 90-Day Backtest: Wise vs FX Broker</h2>
+          <button class="btn" style="padding:0.3rem 0.65rem;font-size:0.78rem" onclick="loadBacktest()">↻ Re-run</button>
+        </div>
+        <div class="bt-legend">
+          <span><strong style="color:#10b981">━━</strong> FX API Broker (0.015% spread)</span>
+          <span><strong style="color:#f59e0b">━━</strong> Wise (0.43% conversion fee)</span>
+        </div>
+        <div id="bt-chart-wrap" style="width:100%;height:190px;background:rgba(5,8,17,0.65);border-radius:10px;border:1px solid var(--border);padding:8px"></div>
+        <div class="bt-stats">
+          <div class="bt-box">
+            <div style="color:#10b981;font-weight:700">FX Broker (0.015%)</div>
+            <div id="bt-broker-eq" class="mono" style="font-size:1.15rem;font-weight:700;margin:0.2rem 0">—</div>
+            <div id="bt-broker-meta" style="color:var(--muted);font-size:0.76rem">—</div>
+          </div>
+          <div class="bt-box">
+            <div style="color:#f59e0b;font-weight:700">Wise Fees (0.43%)</div>
+            <div id="bt-wise-eq" class="mono" style="font-size:1.15rem;font-weight:700;margin:0.2rem 0">—</div>
+            <div id="bt-wise-meta" style="color:var(--muted);font-size:0.76rem">—</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Conversion & Trade Ledger -->
+    <section class="card">
+      <div class="section-title">
+        <h2>📜 Live Currency Conversion Ledger (PostgreSQL)</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Mode</th>
+              <th>Conversion</th>
+              <th>Amount In → Out</th>
+              <th>Market Rate</th>
+              <th>Fee (€)</th>
+              <th>Realized P&amp;L</th>
+              <th>Signal / Reason</th>
+            </tr>
+          </thead>
+          <tbody id="trades-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Operator Login Modal -->
+  <div id="auth-modal" class="modal-backdrop">
+    <form class="card modal-card" onsubmit="submitAuth(event)">
+      <h3 style="margin:0 0 0.5rem">🔐 Unlock Operator Controls</h3>
+      <p style="margin:0 0 1rem;font-size:0.86rem;color:var(--muted)">
+        Enter your SOPS-protected <code>ADMIN_TOKEN</code> to modify strategy parameters or execute manual conversions.
+      </p>
+      <label style="margin-bottom:0.9rem">
+        Admin Bearer Token
+        <input id="auth-token-input" type="password" placeholder="ADMIN_TOKEN" required />
+      </label>
+      <div style="display:flex;gap:0.6rem">
+        <button type="submit" class="btn btn-primary">Unlock</button>
+        <button type="button" class="btn" onclick="closeAuthModal()">Cancel</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let adminToken = sessionStorage.getItem("monetise_admin_token") || "";
+    let latestState = null;
+
+    function showToast(msg, ok = true) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = "toast " + (ok ? "ok" : "err");
+      setTimeout(() => { el.className = "toast"; }, 3200);
+    }
+
+    function syncOperatorUI() {
+      const panel = document.getElementById("operator-panel");
+      const btn = document.getElementById("unlock-btn");
+      if (adminToken) {
+        panel.classList.add("unlocked");
+        btn.style.display = "none";
+      } else {
+        panel.classList.remove("unlocked");
+        btn.style.display = "inline-flex";
+      }
+    }
+
+    function openAuthModal() {
+      document.getElementById("auth-modal").classList.add("open");
+      document.getElementById("auth-token-input").focus();
+    }
+    function closeAuthModal() {
+      document.getElementById("auth-modal").classList.remove("open");
+    }
+    function lockOperator() {
+      sessionStorage.removeItem("monetise_admin_token");
+      adminToken = "";
+      syncOperatorUI();
+    }
+
+    async function submitAuth(e) {
+      e.preventDefault();
+      const candidate = document.getElementById("auth-token-input").value.trim();
+      const res = await fetch("/api/monetise/auth/verify", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + candidate }
+      });
+      if (res.ok) {
+        adminToken = candidate;
+        sessionStorage.setItem("monetise_admin_token", candidate);
+        closeAuthModal();
+        syncOperatorUI();
+        showToast("Operator controls unlocked!");
+      } else {
+        showToast("Invalid ADMIN_TOKEN", false);
+      }
+    }
+
+    function sparklineSVG(vals) {
+      if (!vals || vals.length < 2) return "";
+      const min = Math.min(...vals);
+      const max = Math.max(...vals);
+      const span = max - min || 1;
+      const w = 84, h = 24;
+      const pts = vals.map((v, i) => {
+        const x = (i / (vals.length - 1)) * w;
+        const y = h - ((v - min) / span) * (h - 4) - 2;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+      const up = vals[vals.length - 1] >= vals[0];
+      const stroke = up ? "#10b981" : "#38bdf8";
+      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${stroke}" stroke-width="1.8" points="${pts}"/></svg>`;
+    }
+
+    function renderState(data) {
+      latestState = data;
+      const { config, summary, market, balances, trades } = data;
+
+      document.getElementById("feed-source").textContent = market.source;
+      document.getElementById("profile-pill").textContent = `Fee Model: ${config.fee_profile_label}`;
+      document.getElementById("last-updated").textContent =
+        market.updated_at ? "Last FX Sync: " + new Date(market.updated_at).toLocaleTimeString() : "";
+
+      document.getElementById("kpi-equity").textContent = `€${summary.total_equity_eur.toFixed(2)}`;
+      document.getElementById("kpi-init").textContent = `Initial Capital: €${config.initial_capital_eur.toFixed(2)}`;
+
+      const pnlEl = document.getElementById("kpi-pnl");
+      const sign = summary.net_pnl_eur >= 0 ? "+" : "";
+      pnlEl.textContent = `${sign}€${summary.net_pnl_eur.toFixed(2)} (${sign}${summary.net_pnl_pct.toFixed(2)}%)`;
+      pnlEl.className = "kpi-val mono " + (summary.net_pnl_eur >= 0 ? "pos" : "neg");
+      document.getElementById("kpi-realized").textContent =
+        `Realized P&L: ${summary.realized_pnl_eur >= 0 ? "+" : ""}€${summary.realized_pnl_eur.toFixed(2)}`;
+
+      document.getElementById("kpi-fees").textContent = `€${summary.total_fees_paid_eur.toFixed(2)}`;
+      document.getElementById("kpi-roundtrip").textContent =
+        `Round-trip fee hurdle: ${config.roundtrip_fee_pct.toFixed(2)}%`;
+
+      const autoEl = document.getElementById("kpi-auto");
+      autoEl.textContent = config.auto_pilot ? "AUTO-PILOT ON" : "PAUSED";
+      autoEl.className = "kpi-val " + (config.auto_pilot ? "pos" : "");
+      document.getElementById("kpi-trades").textContent = `${summary.trades_count} conversions executed`;
+
+      // Sync operator inputs if not focused
+      if (document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "SELECT") {
+        document.getElementById("cfg-fee-profile").value = config.fee_profile;
+        document.getElementById("cfg-alloc").value = config.trade_allocation_pct;
+        document.getElementById("cfg-z").value = config.z_entry_threshold;
+        document.getElementById("cfg-profit").value = config.min_net_profit_pct;
+      }
+
+      // Balances
+      document.getElementById("balances-strip").innerHTML = balances.map((b) => {
+        const active = b.amount > 0.001;
+        const upnl = b.currency !== "EUR" && active
+          ? `<span class="${b.unrealized_pnl_eur >= 0 ? "pos" : "neg"}">${b.unrealized_pnl_eur >= 0 ? "+" : ""}€${b.unrealized_pnl_eur.toFixed(2)}</span>`
+          : "";
+        return `
+          <div class="bal-card ${active ? "active-hold" : ""}">
+            <div class="bal-ccy"><span>${b.currency}</span>${upnl}</div>
+            <div class="bal-amt mono">${b.amount.toFixed(b.currency === "JPY" ? 1 : 2)}</div>
+            <div class="bal-eur mono">≈ €${b.value_eur.toFixed(2)}</div>
+          </div>
+        `;
+      }).join("");
+
+      // Signals
+      document.getElementById("signals-tbody").innerHTML = market.signals.map((s) => {
+        let badgeCls = "";
+        if (s.verdict === "BUY_CCY") badgeCls = "live";
+        else if (s.verdict === "TAKE_PROFIT_EUR") badgeCls = "info";
+        else if (s.verdict === "FEE_TRAP") badgeCls = "warn";
+        return `
+          <tr>
+            <td><strong>${s.pair}</strong></td>
+            <td class="mono">${s.rate.toFixed(4)}</td>
+            <td>${sparklineSVG(s.sparkline)}</td>
+            <td class="mono ${s.deviation_pct >= 0 ? "pos" : "neg"}">${s.deviation_pct >= 0 ? "+" : ""}${s.deviation_pct.toFixed(2)}%</td>
+            <td class="mono">${s.z_score >= 0 ? "+" : ""}${s.z_score.toFixed(2)}σ</td>
+            <td class="mono">${s.rsi14.toFixed(0)}</td>
+            <td class="mono ${s.net_expected_edge_pct > 0 ? "pos" : "neg"}">${s.net_expected_edge_pct >= 0 ? "+" : ""}${s.net_expected_edge_pct.toFixed(2)}%</td>
+            <td><span class="pill ${badgeCls}">${s.verdict_label}</span></td>
+          </tr>
+        `;
+      }).join("");
+
+      // Trades
+      if (!trades.length) {
+        document.getElementById("trades-tbody").innerHTML =
+          `<tr><td colspan="8" style="color:var(--muted);text-align:center;padding:1.4rem">No conversions executed yet — waiting for fee-positive Z-Score entry or manual swap.</td></tr>`;
+      } else {
+        document.getElementById("trades-tbody").innerHTML = trades.map((t) => `
+          <tr>
+            <td class="mono" style="font-size:0.78rem">${new Date(t.executed_at).toLocaleString()}</td>
+            <td><span class="pill ${t.mode === "AUTO" ? "live" : "info"}">${t.mode}</span></td>
+            <td><strong>${t.from_currency} → ${t.to_currency}</strong></td>
+            <td class="mono">${t.amount_in.toFixed(2)} ${t.from_currency} → ${t.amount_out.toFixed(2)} ${t.to_currency}</td>
+            <td class="mono">${t.market_rate.toFixed(4)}</td>
+            <td class="mono neg">-€${t.fee_eur.toFixed(3)}</td>
+            <td class="mono ${t.realized_pnl_eur >= 0 ? "pos" : "neg"}">${t.realized_pnl_eur >= 0 ? "+" : ""}€${t.realized_pnl_eur.toFixed(3)}</td>
+            <td style="color:var(--muted);font-size:0.8rem">${t.reason}</td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    async function loadBacktest() {
+      const z = latestState?.config?.z_entry_threshold || 1.15;
+      const p = latestState?.config?.min_net_profit_pct || 0.35;
+      const res = await fetch(`/api/monetise/backtest?z_threshold=${z}&min_net_profit_pct=${p}`);
+      if (!res.ok) return;
+      const bt = await res.json();
+      const bCurve = bt.broker?.curve || [];
+      const wCurve = bt.wise?.curve || [];
+      if (bCurve.length < 2) return;
+
+      const allVals = [...bCurve.map(x => x.equity), ...wCurve.map(x => x.equity), 1000];
+      const min = Math.min(...allVals) * 0.998;
+      const max = Math.max(...allVals) * 1.002;
+      const span = max - min || 1;
+      const W = 440, H = 170;
+
+      const toPts = (arr) => arr.map((pt, i) => {
+        const x = (i / (arr.length - 1)) * W;
+        const y = H - ((pt.equity - min) / span) * (H - 16) - 8;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+
+      const baseLineY = H - ((1000 - min) / span) * (H - 16) - 8;
+      document.getElementById("bt-chart-wrap").innerHTML = `
+        <svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+          <line x1="0" y1="${baseLineY.toFixed(1)}" x2="${W}" y2="${baseLineY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="4 4"/>
+          <polyline fill="none" stroke="#f59e0b" stroke-width="2.2" points="${toPts(wCurve)}"/>
+          <polyline fill="none" stroke="#10b981" stroke-width="2.4" points="${toPts(bCurve)}"/>
+        </svg>
+      `;
+
+      const bSign = bt.broker.net_pnl_eur >= 0 ? "+" : "";
+      document.getElementById("bt-broker-eq").textContent =
+        `€${bt.broker.final_equity_eur.toFixed(2)} (${bSign}${bt.broker.net_pnl_pct.toFixed(2)}%)`;
+      document.getElementById("bt-broker-meta").textContent =
+        `${bt.broker.trades_executed} trades · Fees: €${bt.broker.total_fees_eur.toFixed(2)}`;
+
+      const wSign = bt.wise.net_pnl_eur >= 0 ? "+" : "";
+      document.getElementById("bt-wise-eq").textContent =
+        `€${bt.wise.final_equity_eur.toFixed(2)} (${wSign}${bt.wise.net_pnl_pct.toFixed(2)}%)`;
+      document.getElementById("bt-wise-meta").textContent =
+        `${bt.wise.trades_executed} trades · ${bt.wise.opportunities_blocked_by_fees} blocked by Wise fees`;
+    }
+
+    async function apiAdmin(path, method, body) {
+      const res = await fetch(path, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + adminToken
+        },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || ("HTTP " + res.status));
+      }
+      return res.json();
+    }
+
+    async function toggleAutopilot() {
+      if (!latestState) return;
+      try {
+        const next = !latestState.config.auto_pilot;
+        const snap = await apiAdmin("/api/monetise/config", "PUT", {
+          ...latestState.config,
+          auto_pilot: next
+        });
+        renderState(snap);
+        showToast("Auto-Pilot " + (next ? "ENABLED" : "PAUSED"));
+      } catch (e) { showToast(e.message, false); }
+    }
+
+    async function saveStrategy(e) {
+      e.preventDefault();
+      try {
+        const snap = await apiAdmin("/api/monetise/config", "PUT", {
+          auto_pilot: latestState?.config?.auto_pilot ?? true,
+          fee_profile: document.getElementById("cfg-fee-profile").value,
+          trade_allocation_pct: Number(document.getElementById("cfg-alloc").value),
+          z_entry_threshold: Number(document.getElementById("cfg-z").value),
+          min_net_profit_pct: Number(document.getElementById("cfg-profit").value)
+        });
+        renderState(snap);
+        loadBacktest();
+        showToast("Strategy & break-even thresholds updated!");
+      } catch (err) { showToast(err.message, false); }
+    }
+
+    async function manualSwap(e) {
+      e.preventDefault();
+      try {
+        const snap = await apiAdmin("/api/monetise/swap", "POST", {
+          from_currency: document.getElementById("swap-from").value,
+          to_currency: document.getElementById("swap-to").value,
+          amount_in: Number(document.getElementById("swap-amount").value)
+        });
+        renderState(snap);
+        showToast("Market conversion executed!");
+      } catch (err) { showToast(err.message, false); }
+    }
+
+    async function resetWallet() {
+      if (!confirm("Reset paper wallet back to €1,000.00 EUR and clear trade history?")) return;
+      try {
+        const snap = await apiAdmin("/api/monetise/reset", "POST", { initial_capital_eur: 1000 });
+        renderState(snap);
+        showToast("Paper wallet reset to €1,000.00 EUR");
+      } catch (err) { showToast(err.message, false); }
+    }
+
+    async function boot() {
+      syncOperatorUI();
+      const res = await fetch("/api/monetise/state");
+      if (res.ok) renderState(await res.json());
+      loadBacktest();
+
+      const es = new EventSource("/api/monetise/events");
+      const badge = document.getElementById("sse-badge");
+      es.addEventListener("snapshot", (evt) => {
+        try { renderState(JSON.parse(evt.data)); } catch {}
+      });
+      es.onopen = () => {
+        badge.className = "pill live";
+        badge.innerHTML = '<span class="dot"></span> LIVE STREAM';
+      };
+      es.onerror = () => {
+        badge.className = "pill warn";
+        badge.innerHTML = '<span class="dot"></span> RECONNECTING';
+      };
+    }
+
+    boot();
+  </script>
+</body>
+</html>
