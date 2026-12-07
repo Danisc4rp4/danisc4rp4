@@ -165,6 +165,7 @@ async def init_db() -> asyncpg.Pool:
             await sync_wallet_from_wise_or_default(conn)
 
     await record_equity_snapshot()
+    await evaluate_autopilot_cycle()
     return pool
 
 
@@ -792,7 +793,7 @@ async def evaluate_autopilot_cycle() -> None:
             )
             return
 
-    # 2. Check €1.00 micro-lot cycle start (EUR -> CCY_1)
+    # 2. Check €1.00 micro-lot cycle start (EUR -> CCY_1) using BOTH direct 2-hop AND Multi-Hop Relay scanner!
     if eur_avail >= 0.50:
         trade_eur = round(min(eur_avail, lot_eur), 2)
         candidates = [
@@ -810,7 +811,38 @@ async def evaluate_autopilot_cycle() -> None:
                 to_ccy=ccy,
                 amount_in=trade_eur,
                 mode="HOP-1",
-                reason=f"Cycle start €{trade_eur:.2f} EUR → {ccy} (target ≥ €{trade_eur + 0.01:.2f} @ exit ≤ {best['target_exit_rate']})",
+                reason=f"2-hop start €{trade_eur:.2f} EUR → {ccy} (target ≥ €{trade_eur + 0.01:.2f} @ exit ≤ {best['target_exit_rate']})",
+            )
+            return
+
+        # If no single 2-hop beats fees, launch the highest-ranked profitable Multi-Hop Relay (EUR -> A -> B -> ... -> EUR)
+        mh = scan_multihop_cycles(
+            currencies=CURRENCIES,
+            live_rates=market_state["rates"],
+            history=market_state["history"],
+            lot_eur=trade_eur,
+            fee_key=fee_key,
+            fee_fn=compute_exact_fee_eur,
+        )
+        mh_ready = [
+            r
+            for r in mh.get("top_multihop_relays", [])
+            if r["ready_now"]
+            and round(r["expected_out_eur"] - trade_eur, 2) >= 0.01
+            and float(bal_map.get(r["path"][1], {}).get("amount", 0.0)) <= 1e-4
+        ]
+        if mh_ready and trade_eur >= 0.50:
+            best_mh = mh_ready[0]
+            c1 = best_mh["path"][1]
+            await execute_swap(
+                from_ccy="EUR",
+                to_ccy=c1,
+                amount_in=trade_eur,
+                mode="HOP-1",
+                reason=(
+                    f"Multi-hop start [{best_mh['path_label']}]: €{trade_eur:.2f} EUR → {c1} "
+                    f"(projected €{best_mh['expected_out_eur']:.3f}, ≥ +€0.01 net)"
+                ),
             )
 
 
