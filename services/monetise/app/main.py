@@ -44,7 +44,7 @@ FX_RATE_GAUGE = Gauge(
 class ConfigUpdate(BaseModel):
     auto_pilot: bool = True
     fee_profile: str = Field(default="wise", pattern="^(broker|wise)$")
-    trade_amount_eur: float = Field(default=4.0, ge=1.0, le=100000.0)
+    trade_amount_eur: float = Field(default=0.50, ge=0.50, le=100000.0)
     z_entry_threshold: float = Field(default=1.25, ge=0.4, le=4.0)
     min_net_profit_pct: float = Field(default=0.45, ge=0.05, le=10.0)
 

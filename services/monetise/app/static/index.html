@@ -382,9 +382,9 @@
   <main class="container">
     <div class="notice-banner">
       <div>
-        <strong>Wise Real-Budget Micro-Lot Quant Engine (Starting at €4.00)</strong> —
-        Synced directly with your live Wise balances and calibrated for micro-conversions
-        (exact 2-decimal cent fee rounding on <strong>€4.00</strong> tickets + exact target exit rate to guarantee net profit after Wise fees).
+        <strong>Multi-Hop Currency Relay Engine (Starting at €0.50 &amp; €1.00)</strong> —
+        Graph DP &amp; Bellman-Ford scanner over 8×8 cross-rates (<code>EUR → A → B → ... → EUR</code>):
+        jumps directly between foreign currencies to save intermediate EUR fees while accounting for exact <strong>€0.01 cent rounding</strong>.
       </div>
       <span id="profile-pill" class="pill info">Profile: Wise Multi-Currency</span>
     </div>
@@ -425,8 +425,8 @@
               </select>
             </label>
             <label>
-              Micro-Lot Size (€)
-              <input id="cfg-lot" type="number" step="0.50" min="1" max="50000" value="4.00" />
+              Micro-Lot Size (€ · min 0.50)
+              <input id="cfg-lot" type="number" step="0.10" min="0.50" max="50000" value="0.50" />
             </label>
             <label>
               Z-Score Entry
@@ -436,6 +436,13 @@
               Min Net Profit (%)
               <input id="cfg-profit" type="number" step="0.05" min="0.05" max="5.0" value="0.45" />
             </label>
+          </div>
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.75rem;align-items:center">
+            <span style="font-size:0.76rem;color:var(--muted)">Quick Lot:</span>
+            <button type="button" class="btn" style="padding:0.22rem 0.55rem;font-size:0.76rem" onclick="document.getElementById('cfg-lot').value='0.50'">€0.50</button>
+            <button type="button" class="btn" style="padding:0.22rem 0.55rem;font-size:0.76rem" onclick="document.getElementById('cfg-lot').value='1.00'">€1.00</button>
+            <button type="button" class="btn" style="padding:0.22rem 0.55rem;font-size:0.76rem" onclick="document.getElementById('cfg-lot').value='2.35'">€2.35 (Wise 1¢ Optimal)</button>
+            <button type="button" class="btn" style="padding:0.22rem 0.55rem;font-size:0.76rem" onclick="document.getElementById('cfg-lot').value='4.00'">€4.00</button>
           </div>
           <button type="submit" class="btn btn-cyan">Save &amp; Recalibrate Signals</button>
         </form>
@@ -461,7 +468,7 @@
             </label>
             <label>
               Amount
-              <input id="swap-amount" type="number" step="0.01" min="1" value="4.00" required />
+              <input id="swap-amount" type="number" step="0.01" min="0.50" value="0.50" required />
             </label>
           </div>
           <button type="submit" class="btn btn-primary">⇄ Execute Live Market Swap</button>
@@ -500,6 +507,31 @@
         <span id="last-updated" class="mono" style="font-size:0.78rem;color:var(--muted)">Syncing...</span>
       </div>
       <div id="balances-strip" class="balances-strip"></div>
+    </section>
+
+    <!-- NEW: Multi-Hop Currency Relay Explorer (EUR -> A -> B -> ... -> EUR) -->
+    <section class="card" style="margin-bottom:1.4rem">
+      <div class="section-title">
+        <h2>🔀 Multi-Hop Currency Relay Explorer (<code>EUR → A → B → ... → EUR</code>)</h2>
+        <span id="mh-meta" class="mono" style="font-size:0.76rem;color:var(--muted)">Evaluating 8×8 currency graph...</span>
+      </div>
+      <div id="lot-efficiency-strip" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0.7rem;margin-bottom:1.1rem"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Multi-Hop Cycle</th>
+              <th>Hops</th>
+              <th>€1.00 Unit Return</th>
+              <th>Active Lot Projection</th>
+              <th>Total Cycle Fees</th>
+              <th>Step-by-Step Cross-Rate Triggers</th>
+              <th>Verdict</th>
+            </tr>
+          </thead>
+          <tbody id="multihop-tbody"></tbody>
+        </table>
+      </div>
     </section>
 
     <!-- Main Grid: Quant Scanner + 90-Day Wise vs Broker Backtest -->
@@ -782,6 +814,62 @@
           </tr>
         `;
       }).join("");
+
+      // Multi-Hop Relay Explorer & Cent-Rounding Efficiency
+      if (data.multihop) {
+        const mh = data.multihop;
+        const inst = mh.instant_triangular_check;
+        document.getElementById("mh-meta").textContent =
+          `${mh.total_cycles_evaluated} cycles scanned · Instant t=0 triangle: ${inst.net_pnl_pct.toFixed(2)}% (fees €${inst.fees_eur.toFixed(3)})`;
+
+        document.getElementById("lot-efficiency-strip").innerHTML = (mh.lot_efficiency || []).map((le) => {
+          const selected = Math.abs(le.lot_eur - mh.lot_eur) < 0.05;
+          const warn = le.cent_rounding_penalty;
+          return `
+            <div style="background:rgba(5,8,17,0.72);border:1px solid ${selected ? "var(--cyan)" : "var(--border)"};border-radius:10px;padding:0.7rem 0.85rem">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;font-weight:700">
+                <span>${le.label}</span>
+                ${selected ? '<span class="pill info" style="padding:0.1rem 0.45rem;font-size:0.66rem">ACTIVE</span>' : ""}
+              </div>
+              <div class="mono" style="font-size:0.82rem;margin-top:0.25rem;color:${warn ? "var(--amber)" : "var(--emerald)"}">
+                1 hop: ${le.one_hop_fee_pct.toFixed(2)}% · 3-hop cycle: ${le.three_hop_cycle_pct.toFixed(2)}%
+              </div>
+              <div style="font-size:0.72rem;color:var(--muted);margin-top:0.15rem">
+                ${warn ? "⚠ €0.01 min cent fee magnifies % drag on Wise" : "✓ Optimal cent-rounding efficiency"}
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        const rows = [];
+        if (mh.best_2hop) rows.push(mh.best_2hop);
+        for (const r of (mh.top_multihop_relays || [])) rows.push(r);
+
+        document.getElementById("multihop-tbody").innerHTML = rows.map((r) => {
+          const stepsHtml = r.steps.map((st) =>
+            `<span class="mono" style="display:inline-block;background:rgba(30,41,59,0.75);border:1px solid var(--border);border-radius:6px;padding:0.12rem 0.42rem;margin:0.1rem 0.2rem 0.1rem 0;font-size:0.74rem">${st.pair}: ${st.trigger}</span>`
+          ).join("");
+          let vCls = "warn";
+          let vTxt = "FEE DRAG > EDGE";
+          if (r.ready_now) { vCls = "live"; vTxt = "ENTRY READY NOW"; }
+          else if (r.profitable) { vCls = "info"; vTxt = `WAIT Z≥0.9 (Z=${r.entry_z_score >= 0 ? "+" : ""}${r.entry_z_score}σ)`; }
+
+          return `
+            <tr>
+              <td><strong>${r.path_label}</strong></td>
+              <td class="mono">${r.hops}-Hop ${r.fee_legs_saved > 0 ? `<span style="color:var(--emerald);font-size:0.72rem">(-${r.fee_legs_saved} fee)</span>` : ""}</td>
+              <td class="mono ${r.unit_1eur_projected >= 1 ? "pos" : "neg"}">€1.00 → €${r.unit_1eur_projected.toFixed(4)}</td>
+              <td class="mono ${r.net_pnl_eur >= 0 ? "pos" : "neg"}">
+                €${r.lot_in_eur.toFixed(2)} → <strong>€${r.expected_out_eur.toFixed(3)}</strong>
+                (${r.net_pnl_pct >= 0 ? "+" : ""}${r.net_pnl_pct.toFixed(2)}%)
+              </td>
+              <td class="mono neg">-€${r.total_fees_eur.toFixed(3)}</td>
+              <td>${stepsHtml}</td>
+              <td><span class="pill ${vCls}">${vTxt}</span></td>
+            </tr>
+          `;
+        }).join("");
+      }
 
       // Trades
       if (!trades.length) {

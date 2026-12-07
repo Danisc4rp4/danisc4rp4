@@ -9,6 +9,8 @@ from typing import Any, Dict, List, Set, Tuple
 import asyncpg
 import httpx
 
+from .multihop import compute_cross_z_score, scan_multihop_cycles
+
 logger = logging.getLogger("monetise.engine")
 
 DATABASE_URL = os.getenv(
@@ -120,8 +122,8 @@ def compute_exact_fee_eur(gross_eur: float, fee_key: str) -> float:
 
 
 def compute_roundtrip_fee_pct_for_lot(lot_eur: float, fee_key: str) -> Tuple[float, float]:
-    """Return (total_roundtrip_fee_eur, effective_roundtrip_pct) for a specific micro-lot like €4.00."""
-    lot = max(1.0, lot_eur)
+    """Return (total_roundtrip_fee_eur, effective_roundtrip_pct) for a specific micro-lot like €0.50 or €1.00."""
+    lot = max(0.50, lot_eur)
     leg1 = compute_exact_fee_eur(lot, fee_key)
     leg2 = compute_exact_fee_eur(max(0.01, lot - leg1), fee_key)
     tot = round(leg1 + leg2, 4)
@@ -268,7 +270,7 @@ async def sync_wallet_from_wise_or_default(conn: asyncpg.Connection) -> float:
                 cost_eur,
             )
         base_cap = round(tot_eur, 2) if tot_eur > 0 else 4.0
-        default_lot = min(4.0, base_cap) if base_cap >= 1.0 else 4.0
+        default_lot = min(0.50, base_cap) if base_cap >= 0.50 else 0.50
         await conn.execute(
             """
             UPDATE monetise_config
@@ -317,7 +319,7 @@ def _compute_rsi(values: List[float], period: int = 14) -> float:
 
 def recompute_signals(cfg: Dict[str, Any]) -> None:
     fee_key = cfg.get("fee_profile", "wise")
-    lot_eur = max(1.0, float(cfg.get("trade_amount_eur", 4.0)))
+    lot_eur = max(0.50, float(cfg.get("trade_amount_eur", 0.50)))
     rt_fee_eur, roundtrip_pct = compute_roundtrip_fee_pct_for_lot(lot_eur, fee_key)
     leg1_fee_eur = compute_exact_fee_eur(lot_eur, fee_key)
     min_profit = float(cfg.get("min_net_profit_pct", 0.45))
@@ -480,8 +482,16 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
     recompute_signals(cfg)
     fee_key = cfg["fee_profile"]
     fee_prof = FEE_PROFILES.get(fee_key, FEE_PROFILES["wise"])
-    lot_eur = max(1.0, float(cfg.get("trade_amount_eur", 4.0)))
+    lot_eur = max(0.50, float(cfg.get("trade_amount_eur", 0.50)))
     rt_fee_eur, rt_fee_pct = compute_roundtrip_fee_pct_for_lot(lot_eur, fee_key)
+    multihop_report = scan_multihop_cycles(
+        currencies=CURRENCIES,
+        live_rates=market_state["rates"],
+        history=market_state["history"],
+        lot_eur=lot_eur,
+        fee_key=fee_key,
+        fee_fn=compute_exact_fee_eur,
+    )
 
     async with pool.acquire() as conn:
         bal_rows = await conn.fetch(
@@ -581,6 +591,7 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         "balances": balances,
         "trades": trades,
         "equity_curve": equity_curve,
+        "multihop": multihop_report,
     }
 
 
@@ -641,7 +652,14 @@ async def execute_swap(
             src_cost_before = float(src_row["cost_basis_eur"])
             fraction = min(1.0, amount_in / src_amt_before) if src_amt_before > 0 else 1.0
             released_cost_eur = src_cost_before * fraction
-            realized_pnl_eur = (net_eur - released_cost_eur) if from_ccy != "EUR" else -fee_eur
+            # When closing back to EUR, realize full cycle P&L against original EUR cost basis;
+            # on cross-currency relay hops (CCY_A -> CCY_B), carry original EUR cost basis forward!
+            if to_ccy == "EUR":
+                realized_pnl_eur = (net_eur - released_cost_eur) if from_ccy != "EUR" else -fee_eur
+            elif from_ccy == "EUR":
+                realized_pnl_eur = -fee_eur
+            else:
+                realized_pnl_eur = -fee_eur
 
             new_src_amt = max(0.0, src_amt_before - amount_in)
             new_src_cost = max(0.0, src_cost_before - released_cost_eur) if new_src_amt > 1e-7 else 0.0
@@ -656,7 +674,8 @@ async def execute_swap(
             dst_amt_before = float(dst_row["amount"])
             dst_cost_before = float(dst_row["cost_basis_eur"])
             new_dst_amt = dst_amt_before + amount_out
-            new_dst_cost = (dst_cost_before + net_eur) if to_ccy != "EUR" else new_dst_amt
+            carried_cost_eur = released_cost_eur if from_ccy != "EUR" else amount_in
+            new_dst_cost = (dst_cost_before + carried_cost_eur) if to_ccy != "EUR" else new_dst_amt
             new_avg_rate = (new_dst_amt / new_dst_cost) if (to_ccy != "EUR" and new_dst_cost > 0) else 1.0
 
             await conn.execute(
@@ -703,14 +722,16 @@ async def evaluate_autopilot_cycle() -> None:
     recompute_signals(cfg)
     fee_key = cfg["fee_profile"]
     min_profit_pct = float(cfg["min_net_profit_pct"])
-    lot_eur = max(1.0, float(cfg.get("trade_amount_eur", 4.0)))
+    z_thresh = float(cfg["z_entry_threshold"])
+    lot_eur = max(0.50, float(cfg.get("trade_amount_eur", 0.50)))
 
     async with pool.acquire() as conn:
         bal_rows = await conn.fetch("SELECT * FROM monetise_balances")
     bal_map = {r["currency"]: dict(r) for r in bal_rows}
     eur_avail = float(bal_map.get("EUR", {}).get("amount", 0.0))
 
-    # 1. Check existing foreign currency holdings for profitable exit -> EUR
+    # 1. Multi-Hop State Machine for held foreign currencies:
+    #    Compare Cross-Currency RELAY HOP (CCY_A -> CCY_B) vs CYCLE CLOSE (CCY_A -> EUR)
     for ccy in CURRENCIES:
         row = bal_map.get(ccy)
         if not row or float(row["amount"]) <= 1e-4:
@@ -720,22 +741,53 @@ async def evaluate_autopilot_cycle() -> None:
         if cost_eur <= 0:
             continue
         gross_eur_now = convert_to_eur_gross(ccy, amt)
-        exit_fee = compute_exact_fee_eur(gross_eur_now, fee_key)
-        net_eur_after_exit = gross_eur_now - exit_fee
-        net_gain_pct = ((net_eur_after_exit - cost_eur) / cost_eur) * 100.0
+        hop_fee = compute_exact_fee_eur(gross_eur_now, fee_key)
+        hop_fee_pct = (hop_fee / max(0.01, gross_eur_now)) * 100.0
 
+        # Check if a direct cross-currency relay (ccy -> next_ccy) unlocks higher compounded edge
+        best_relay = None
+        for next_ccy in CURRENCIES:
+            if next_ccy == ccy:
+                continue
+            if float(bal_map.get(next_ccy, {}).get("amount", 0.0)) > 1e-4:
+                continue
+            next_sig = market_state["signals"].get(next_ccy)
+            if not next_sig or next_sig["z_score"] < z_thresh:
+                continue
+            cx = compute_cross_z_score(ccy, next_ccy, market_state["rates"], market_state["history"])
+            if cx["z_cross"] >= (z_thresh + 0.35) and cx["dev_pct"] >= (2 * hop_fee_pct + min_profit_pct):
+                if best_relay is None or cx["dev_pct"] > best_relay["dev_pct"]:
+                    best_relay = {"next_ccy": next_ccy, **cx}
+
+        if best_relay is not None:
+            nxt = best_relay["next_ccy"]
+            await execute_swap(
+                from_ccy=ccy,
+                to_ccy=nxt,
+                amount_in=amt,
+                mode="RELAY-HOP",
+                reason=(
+                    f"Multi-hop relay {ccy} → {nxt} (Cross Z=+{best_relay['z_cross']:.2f}σ, "
+                    f"+{best_relay['dev_pct']:.2f}% cross edge, saved EUR fee leg)"
+                ),
+            )
+            return
+
+        # Otherwise check profitable cycle closure back to EUR
+        net_eur_after_exit = gross_eur_now - hop_fee
+        net_gain_pct = ((net_eur_after_exit - cost_eur) / cost_eur) * 100.0
         if net_gain_pct >= min_profit_pct:
             await execute_swap(
                 from_ccy=ccy,
                 to_ccy="EUR",
                 amount_in=amt,
-                mode="AUTO",
-                reason=f"Take-profit +{net_gain_pct:.2f}% (+€{net_eur_after_exit - cost_eur:.2f} net after €{exit_fee:.2f} fee)",
+                mode="CYCLE-CLOSE",
+                reason=f"Cycle closed → EUR +{net_gain_pct:.2f}% (+€{net_eur_after_exit - cost_eur:.3f} net)",
             )
             return
 
-    # 2. Check €4.00 micro-lot entry (EUR -> CCY)
-    if eur_avail >= 1.0:
+    # 2. Check €0.50 / €1.00 micro-lot cycle start (EUR -> CCY_1)
+    if eur_avail >= 0.50:
         trade_eur = round(min(eur_avail, lot_eur), 2)
         candidates = [
             sig
@@ -744,15 +796,15 @@ async def evaluate_autopilot_cycle() -> None:
             and float(bal_map.get(sig["currency"], {}).get("amount", 0.0)) <= 1e-4
         ]
         candidates.sort(key=lambda s: s["net_expected_edge_pct"], reverse=True)
-        if candidates and trade_eur >= 1.0:
+        if candidates and trade_eur >= 0.50:
             best = candidates[0]
             ccy = best["currency"]
             await execute_swap(
                 from_ccy="EUR",
                 to_ccy=ccy,
                 amount_in=trade_eur,
-                mode="AUTO",
-                reason=f"€{trade_eur:.2f} micro-lot entry Z={best['z_score']} (target exit <= {best['target_exit_rate']})",
+                mode="HOP-1",
+                reason=f"Cycle start €{trade_eur:.2f} EUR → {ccy} (Z={best['z_score']}σ, exit <= {best['target_exit_rate']})",
             )
 
 
@@ -775,8 +827,8 @@ async def run_comparative_backtest(
 ) -> Dict[str, Any]:
     """Run 90-day ECB backtest calibrated on the user's ACTUAL Wise budget and €4.00 micro-lot size."""
     cfg = await get_config()
-    initial_capital = max(4.0, float(cfg.get("initial_capital_eur", 4.0)))
-    lot_eur = max(1.0, min(initial_capital, float(cfg.get("trade_amount_eur", 4.0))))
+    initial_capital = max(1.0, float(cfg.get("initial_capital_eur", 4.0)))
+    lot_eur = max(0.50, min(initial_capital, float(cfg.get("trade_amount_eur", 0.50))))
 
     hist = market_state["history"]
     if not hist or not hist.get("USD"):
@@ -800,6 +852,7 @@ async def run_comparative_backtest(
         for idx, d_str in enumerate(dates):
             if idx < 15:
                 continue
+            relay_hops = 0
             for ccy in list(holdings.keys()):
                 ccy_series = hist.get(ccy, [])
                 if idx >= len(ccy_series):
@@ -808,6 +861,39 @@ async def run_comparative_backtest(
                 pos = holdings[ccy]
                 gross_eur = pos["amount"] / rate
                 fee = compute_exact_fee_eur(gross_eur, fee_key)
+                fee_pct_leg = (fee / max(0.01, gross_eur)) * 100.0
+
+                # Multi-hop relay check during backtest (up to 3 hops per chain)
+                relayed = False
+                if pos.get("hops", 1) < 3 and gross_eur > pos["cost_eur"] * 1.002:
+                    for nxt in CURRENCIES:
+                        if nxt == ccy or nxt in holdings:
+                            continue
+                        nxt_series = hist.get(nxt, [])
+                        if idx >= len(nxt_series):
+                            continue
+                        n_win = [nxt_series[j]["rate"] for j in range(max(0, idx - 15), idx + 1)]
+                        n_mean = sum(n_win) / len(n_win)
+                        n_std = math.sqrt(sum((x - n_mean) ** 2 for x in n_win) / len(n_win)) or (n_mean * 0.004)
+                        n_rate = nxt_series[idx]["rate"]
+                        n_z = (n_rate - n_mean) / n_std
+                        n_dev = ((n_rate - n_mean) / n_mean) * 100.0
+                        if n_z >= z_threshold and n_dev >= (2 * fee_pct_leg + min_net_profit_pct):
+                            net_relay_eur = gross_eur - fee
+                            holdings[nxt] = {
+                                "amount": net_relay_eur * n_rate,
+                                "cost_eur": pos["cost_eur"],
+                                "hops": pos.get("hops", 1) + 1,
+                            }
+                            fees_eur += fee
+                            trades += 1
+                            relay_hops += 1
+                            del holdings[ccy]
+                            relayed = True
+                            break
+                if relayed:
+                    continue
+
                 net_eur = gross_eur - fee
                 gain_pct = ((net_eur - pos["cost_eur"]) / pos["cost_eur"]) * 100.0
                 if gain_pct >= min_net_profit_pct:
@@ -816,7 +902,7 @@ async def run_comparative_backtest(
                     trades += 1
                     del holdings[ccy]
 
-            if eur >= 1.0:
+            if eur >= 0.50:
                 step_lot = min(eur, lot_eur)
                 for ccy in CURRENCIES:
                     if ccy in holdings:
