@@ -6,7 +6,7 @@ API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
 WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
 MONETISE_IMAGE := ghcr.io/danisc4rp4/monetise:latest
 
-.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token wise-secret-set secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
+.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token wise-secret-set whatsapp-secret-set secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -56,6 +56,22 @@ wise-secret-set: cluster-up ## Store Wise Read-Only Token ONLY in macOS Keychain
 	kubectl -n danisc4rp4-apps create secret generic wise-local-secret --from-literal=WISE_API_TOKEN="$$wtok" --dry-run=client -o yaml | kubectl apply -f - && \
 	kubectl -n danisc4rp4-apps rollout restart deployment/monetise && \
 	echo "✓ Saved Wise token in macOS Keychain & injected into local K3s (zero trace in Git!)"
+
+whatsapp-secret-set: cluster-up ## Store Meta WhatsApp Cloud API credentials ONLY in macOS Keychain & local K3s (never in Git)
+	@read -r -s -p "1/3 Paste Meta WhatsApp Access Token: " wa_tok && echo "" && \
+	read -r -p "2/3 Paste Meta Phone Number ID: " wa_pid && \
+	read -r -p "3/3 Your WhatsApp number with country code (e.g. 393401234567): " wa_to && \
+	security add-generic-password -a "$$USER" -s "danisc4rp4-whatsapp-token" -w "$$wa_tok" -U && \
+	security add-generic-password -a "$$USER" -s "danisc4rp4-whatsapp-phone-id" -w "$$wa_pid" -U && \
+	security add-generic-password -a "$$USER" -s "danisc4rp4-whatsapp-to" -w "$$wa_to" -U && \
+	kubectl -n danisc4rp4-apps create secret generic whatsapp-local-secret \
+		--from-literal=WHATSAPP_TOKEN="$$wa_tok" \
+		--from-literal=WHATSAPP_PHONE_NUMBER_ID="$$wa_pid" \
+		--from-literal=WHATSAPP_TO_PHONE="$$wa_to" \
+		--from-literal=WHATSAPP_TEMPLATE_NAME="hello_world" \
+		--dry-run=client -o yaml | kubectl apply -f - && \
+	kubectl -n danisc4rp4-apps rollout restart deployment/monetise && \
+	echo "✓ Meta WhatsApp Cloud API credentials saved in macOS Keychain & local K3s (zero trace in Git!)"
 
 secret-set: ## Store Cloudflare API Token securely in macOS Encrypted Keychain (never on disk/Git)
 	@read -r -s -p "Paste Cloudflare API Token: " tok && echo "" && \

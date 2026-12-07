@@ -10,6 +10,7 @@ import asyncpg
 import httpx
 
 from .multihop import compute_cross_z_score, scan_multihop_cycles
+from . import notifier
 
 logger = logging.getLogger("monetise.engine")
 
@@ -771,6 +772,14 @@ async def evaluate_autopilot_cycle() -> None:
                     f"+{best_relay['dev_pct']:.2f}% cross edge, saved EUR fee leg)"
                 ),
             )
+            await notifier.send_whatsapp_message(
+                f"💱 MONETISE RELAY-HOP ALERT\n"
+                f"Salto diretto: {ccy} → {nxt}\n"
+                f"Importo: {amt:.2f} {ccy}\n"
+                f"Cross Z-Score: +{best_relay['z_cross']:.2f}σ (+{best_relay['dev_pct']:.2f}%)\n"
+                f"https://monetise.danisc4rp4.com",
+                cooldown_key=f"relay:{ccy}:{nxt}",
+            )
             return
 
         # Otherwise check profitable cycle closure back to EUR
@@ -783,6 +792,13 @@ async def evaluate_autopilot_cycle() -> None:
                 amount_in=amt,
                 mode="CYCLE-CLOSE",
                 reason=f"Cycle closed → EUR +{net_gain_pct:.2f}% (+€{net_eur_after_exit - cost_eur:.3f} net)",
+            )
+            await notifier.send_whatsapp_message(
+                f"✅ MONETISE TAKE-PROFIT ALERT\n"
+                f"Chiudi ciclo: {ccy} → EUR\n"
+                f"Guadagno netto: +{net_gain_pct:.2f}% (+€{net_eur_after_exit - cost_eur:.2f})\n"
+                f"https://monetise.danisc4rp4.com",
+                cooldown_key=f"close:{ccy}",
             )
             return
 
@@ -805,6 +821,14 @@ async def evaluate_autopilot_cycle() -> None:
                 amount_in=trade_eur,
                 mode="HOP-1",
                 reason=f"Cycle start €{trade_eur:.2f} EUR → {ccy} (Z={best['z_score']}σ, exit <= {best['target_exit_rate']})",
+            )
+            await notifier.send_whatsapp_message(
+                f"🚀 MONETISE ENTRY SIGNAL\n"
+                f"Apri ciclo: €{trade_eur:.2f} EUR → {ccy}\n"
+                f"Tasso Wise live: {best['rate']:.4f} (Z={best['z_score']:+.2f}σ)\n"
+                f"Target uscita EUR/{ccy} ≤ {best['target_exit_rate']:.4f}\n"
+                f"https://monetise.danisc4rp4.com",
+                cooldown_key=f"entry:{ccy}",
             )
 
 
