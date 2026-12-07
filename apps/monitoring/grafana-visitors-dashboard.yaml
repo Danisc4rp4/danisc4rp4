@@ -246,9 +246,9 @@ data:
           "id": 7,
           "options": {
             "basemap": {
-              "config": { "server": "dark", "showLabels": true },
-              "name": "World Dark Map",
-              "type": "carto"
+              "config": {},
+              "name": "OpenStreetMap",
+              "type": "osm-standard"
             },
             "controls": {
               "mouseWheelZoom": true,
@@ -290,11 +290,11 @@ data:
             ],
             "tooltip": { "mode": "details" },
             "view": {
-              "allLayers": true,
+              "allLayers": false,
               "id": "coords",
-              "lat": 44.5,
-              "lon": 11.5,
-              "zoom": 3.8
+              "lat": 43.0,
+              "lon": 12.5,
+              "zoom": 4.5
             }
           },
           "targets": [
@@ -313,35 +313,44 @@ data:
           "datasource": { "type": "postgres", "uid": "postgres-visitors" },
           "fieldConfig": {
             "defaults": {
-              "color": { "mode": "continuous-BlYlRd" },
+              "color": { "mode": "continuous-GrYlRd" },
+              "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "inspect": false },
               "min": 0
             },
-            "overrides": []
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "Views" },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": { "mode": "gradient", "type": "gauge" }
+                  }
+                ]
+              },
+              {
+                "matcher": { "id": "byName", "options": "Unique" },
+                "properties": [{ "id": "custom.width", "value": 75 }]
+              }
+            ]
           },
           "gridPos": { "h": 13, "w": 8, "x": 16, "y": 4 },
           "id": 8,
           "options": {
-            "displayMode": "gradient",
-            "minVizHeight": 16,
-            "minVizWidth": 75,
-            "namePlacement": "auto",
-            "orientation": "horizontal",
-            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/^Views$/", "values": true },
-            "showUnfilled": true,
-            "sizing": "auto",
-            "valueMode": "color"
+            "cellHeight": "md",
+            "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false },
+            "showHeader": true
           },
           "targets": [
             {
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT city || ', ' || country AS \"City\", SUM(hits) AS \"Views\" FROM visitor_sessions GROUP BY city, country ORDER BY \"Views\" DESC LIMIT 12;",
+              "rawSql": "SELECT city || ' (' || country || ')' AS \"City\", COUNT(*) AS \"Unique\", SUM(hits) AS \"Views\" FROM visitor_sessions GROUP BY city, country ORDER BY \"Views\" DESC LIMIT 15;",
               "refId": "A"
             }
           ],
-          "title": "🏙️ Top Cities & Countries (Page Views)",
-          "type": "bargauge"
+          "title": "🏙️ Top Cities & Countries",
+          "type": "table"
         },
         {
           "datasource": { "type": "postgres", "uid": "postgres-visitors" },
