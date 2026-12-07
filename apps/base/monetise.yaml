@@ -37,8 +37,9 @@ spec:
             - name: WISE_API_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: portfolio-secrets
+                  name: wise-local-secret
                   key: WISE_API_TOKEN
+                  optional: true
           readinessProbe:
             httpGet:
               path: /api/monetise/health

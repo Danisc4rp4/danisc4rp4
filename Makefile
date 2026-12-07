@@ -50,10 +50,12 @@ sops-edit: ## Edit encrypted Kubernetes Secrets (portfolio-secrets.sops.yaml) us
 	SOPS_AGE_KEY="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-sops-age-key" -w)" \
 	sops apps/base/portfolio-secrets.sops.yaml
 
-wise-secret-set: ## Rotate Wise Read-Only API Token in macOS Keychain + SOPS secret
+wise-secret-set: cluster-up ## Store Wise Read-Only Token ONLY in macOS Keychain & local K3s (never in Git)
 	@read -r -s -p "Paste Wise Read-Only API Token: " wtok && echo "" && \
 	security add-generic-password -a "$$USER" -s "danisc4rp4-wise-api-token" -w "$$wtok" -U && \
-	echo "✓ Saved Wise token in macOS Keychain (run 'make sops-edit' to update cluster secret)"
+	kubectl -n danisc4rp4-apps create secret generic wise-local-secret --from-literal=WISE_API_TOKEN="$$wtok" --dry-run=client -o yaml | kubectl apply -f - && \
+	kubectl -n danisc4rp4-apps rollout restart deployment/monetise && \
+	echo "✓ Saved Wise token in macOS Keychain & injected into local K3s (zero trace in Git!)"
 
 secret-set: ## Store Cloudflare API Token securely in macOS Encrypted Keychain (never on disk/Git)
 	@read -r -s -p "Paste Cloudflare API Token: " tok && echo "" && \
