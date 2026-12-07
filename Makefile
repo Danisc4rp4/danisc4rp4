@@ -2,11 +2,13 @@ SHELL := /usr/bin/env bash
 export PATH := /opt/homebrew/bin:/usr/local/bin:$(PATH)
 CLUSTER_NAME ?= danisc4rp4
 TF_DIR := terraform
+API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
+WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
 
-.PHONY: help bootstrap cluster-up cluster-down apply-local quick-tunnel tf-init tf-plan tf-apply tf-destroy status
+.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel tf-init tf-plan tf-apply tf-destroy status
 
 help: ## Show available commands
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-16s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 bootstrap: ## Install Homebrew, Colima, k3d, kubectl, OpenTofu/Terraform, Flux, cloudflared
 	./scripts/00-bootstrap-macos.sh
@@ -17,10 +19,19 @@ cluster-up: ## Start Colima and create/start the local K3s multi-node cluster
 cluster-down: ## Destroy the local K3s cluster
 	CLUSTER_NAME=$(CLUSTER_NAME) ./scripts/01-cluster.sh down
 
-apply-local: cluster-up ## Ensure cluster is running and apply Kustomize apps
+build-images: cluster-up ## Build portfolio-api (FastAPI) & portfolio-web (Next.js SSR) and import into K3s
+	docker build -t $(API_IMAGE) services/portfolio-api
+	docker build -t $(WEB_IMAGE) services/portfolio-web
+	k3d image import $(API_IMAGE) $(WEB_IMAGE) -c $(CLUSTER_NAME)
+
+apply-local: cluster-up ## Ensure cluster is running and apply Kustomize manifests
 	kubectl apply -k apps/danisc4rp4
 
-quick-tunnel: apply-local ## Expose local K3s cluster immediately via free *.trycloudflare.com URL (no account needed!)
+deploy-portfolio: build-images apply-local ## Build, import images into K3s, and roll out full CV workload
+	kubectl -n danisc4rp4-apps rollout restart deployment/portfolio-api deployment/portfolio-web
+	kubectl -n danisc4rp4-apps rollout status statefulset/postgres deployment/portfolio-api deployment/portfolio-web --timeout=120s
+
+quick-tunnel: apply-local ## Expose local K3s cluster immediately via free *.trycloudflare.com URL
 	cloudflared tunnel --url http://localhost:8080
 
 tf-init: ## Initialize Terraform / OpenTofu providers
@@ -35,12 +46,12 @@ tf-apply: ## Provision Cloudflare Tunnel, DNS records, cloudflared pods, and Flu
 tf-destroy: ## Tear down Terraform-managed Cloudflare & K8s resources
 	terraform -chdir=$(TF_DIR) destroy
 
-status: ## Check cluster nodes, tunnel pods, Flux sync, and Ingress routes
+status: ## Check cluster nodes, tunnel pods, Flux sync, and Portfolio Pods/DB/Ingress
 	@echo "=== Nodes ==="
 	kubectl get nodes
 	@echo "\n=== Cloudflare Tunnel Pods ==="
 	kubectl get pods -n cloudflared || true
 	@echo "\n=== Flux GitOps ==="
 	flux get all || true
-	@echo "\n=== Workload Pods & Ingress ==="
-	kubectl get pods,svc,ingress -n danisc4rp4-apps || true
+	@echo "\n=== Portfolio Workloads, DB & Ingress ==="
+	kubectl get pods,sts,pvc,svc,ingress -n danisc4rp4-apps || true

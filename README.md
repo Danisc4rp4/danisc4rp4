@@ -1,124 +1,80 @@
-# danisc4rp4 — Local K3s Cluster on MacBook Pro + Terraform + Cloudflare Tunnel + Flux CD (€0)
+# danisc4rp4 — Cloud-Native Portfolio & Local K3s Platform (Terraform + Cloudflare + Flux CD)
 
-Complete Infrastructure-as-Code & GitOps stack to run a multi-node **K3s (`k3d`)** cluster locally on an Apple Silicon MacBook Pro and expose workloads publicly with **automatic HTTPS and custom DNS at €0.00 cost** (no public IP or router port-forwarding needed).
+Complete Infrastructure-as-Code, GitOps, and Real-Time SSR Portfolio running on a multi-node **K3s (`k3d`)** cluster on Apple Silicon MacBook Pro, exposed globally at **€0.00 cost** via Cloudflare Zero Trust Tunnels.
 
-## Architecture
+## Architecture (Zero-Middleware Direct Routing + Granular SSR/SSE)
 
 ```text
-Internet Users (HTTPS)
+Internet / Browser (HTTPS)
         │
         ▼
 Cloudflare Edge (DNS + Free TLS + DDoS Protection)
-  ├── https://danisc4rp4.dpdns.org
-  ├── https://app.danisc4rp4.dpdns.org
-  └── https://whoami.danisc4rp4.dpdns.org
         ▲
-        │ Outbound encrypted QUIC/HTTP2 tunnel (no open router ports)
+        │ Outbound encrypted QUIC/HTTP2 tunnel (cloudflared HA pods)
         │
-┌───────┴──────────────────────────────────────────────────────┐
-│ MacBook Pro (Apple Silicon ARM64 — Colima + k3d K3s Cluster) │
-│                                                              │
-│  [cloudflared] (2 HA replicas, managed by Terraform)         │
-│        │                                                     │
-│        ▼                                                     │
-│  [Traefik Ingress Controller] (kube-system)                  │
-│        ├──► landing (Nginx 2 replicas)                       │
-│        └──► whoami  (2 replicas, Pod/Headers inspector)      │
-│                                                              │
-│  [Flux CD] ◄── GitOps sync from GitHub (Danisc4rp4/danisc4rp4)│
-└──────────────────────────────────────────────────────────────┘
+┌───────┴─────────────────────────────────────────────────────────────────┐
+│ MacBook Pro (Apple Silicon ARM64 — Colima + Multi-Node K3s Cluster)     │
+│                                                                         │
+│  [Traefik L7 Ingress Controller]  ── Direct split, zero BFF bottleneck! │
+│     ├── /api/portfolio/* ──────► [portfolio-api] (Python FastAPI x2)    │
+│     │                               ├── REST CRUD (Bearer ADMIN_TOKEN)  │
+│     │                               └── SSE Stream (/events)            │
+│     │                                       ▲                           │
+│     │                                       │ LISTEN / NOTIFY trigger   │
+│     │                                 [PostgreSQL 16 StatefulSet + PVC] │
+│     │                                       ▲                           │
+│     ├── /* & /admin ───────────► [portfolio-web] (Next.js 15 SSR x2)    │
+│     │     └── Initial SSR calls portfolio-api directly over Cluster DNS │
+│     │     └── Browser Redux Entity Adapters patch ONLY mutated UI frames│
+│     │                                                                   │
+│     └── /whoami ───────────────► [whoami] (Pod/Node telemetry x2)       │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
+### Key Technical Highlights
+- **Direct Microservice Access (No Middleware Bottleneck)**:
+  - During initial page load, **Next.js Server Components** query internal services (`http://portfolio-api.danisc4rp4-apps.svc.cluster.local:8000`) directly over Kubernetes ClusterIP DNS for instant SSR HTML & SEO.
+  - Once hydrated, the browser communicates **directly** with each backend service through Traefik L7 Ingress (`/api/portfolio/*` → FastAPI, `/whoami` → Whoami) without passing through a Node.js proxy/middleware.
+- **Database-Level Change Detection & Frame-Level UI Patching**:
+  - PostgreSQL `AFTER INSERT OR UPDATE OR DELETE` triggers emit `pg_notify('cv_changes', row_json)` across all FastAPI replicas.
+  - FastAPI pushes `cv_patch` Server-Sent Events (`/api/portfolio/events`) directly to connected browsers.
+  - **React + Redux Toolkit (`createEntityAdapter` + `React.memo`)** updates only the exact modified entity ID — re-rendering **only that single card/frame** with a live green sync pulse and zero page reload.
+- **Built-in Admin Studio (`/admin`)**:
+  - Protected by `ADMIN_TOKEN` (from Kubernetes Secret `portfolio-secrets`, default `danisc4rp4-admin`).
+  - Live CRUD editor for Profile, Experience Timeline, Projects, Skills Matrix, and Education.
+
 ---
 
-## Repository Layout
+## Quick Commands
 
-```text
-danisc4rp4/
-├── Makefile                        # One-command shortcuts
-├── scripts/
-│   ├── 00-bootstrap-macos.sh       # Installs Brew, Colima, k3d, kubectl, Tofu/Terraform, Flux, cloudflared
-│   └── 01-cluster.sh               # Creates/starts K3s cluster (1 server + 2 agents)
-├── terraform/
-│   ├── versions.tf                 # Provider versions (cloudflare, kubernetes, flux, github, tls)
-│   ├── variables.tf                # Input variables
-│   ├── providers.tf                # Provider wiring
-│   ├── cloudflare_tunnel.tf        # Zero Trust Tunnel + CNAME DNS + K8s cloudflared deployment
-│   ├── flux.tf                     # Automated GitHub deploy key + Flux CD bootstrap
-│   ├── outputs.tf                  # Tunnel UUID & live HTTPS URLs
-│   └── terraform.tfvars.example    # Template for your secrets (gitignored)
-├── clusters/danisc4rp4/
-│   └── apps.yaml                   # Flux Kustomization watching ./apps/danisc4rp4
-└── apps/
-    ├── base/                       # Namespace, landing web app, whoami service
-    └── danisc4rp4/                 # Public + local Ingress rules
+```bash
+# 1. Build Python FastAPI + Next.js SSR containers, import into K3s, and deploy with PostgreSQL
+make deploy-portfolio
+
+# 2. Check all K3s nodes, PostgreSQL PVC, FastAPI & Next.js pods
+make status
+
+# 3. Expose online immediately via temporary HTTPS URL (*.trycloudflare.com)
+make quick-tunnel
 ```
 
----
-
-## Quick Start (Test Online in 2 Minutes — Before Domain Setup!)
-
-1. **Install local toolchain on macOS** (asks for your Mac password once for Homebrew):
-   ```bash
-   make bootstrap
-   ```
-
-2. **Create the multi-node K3s cluster**:
-   ```bash
-   make cluster-up
-   ```
-
-3. **Test locally & expose instantly with a temporary URL**:
-   ```bash
-   make quick-tunnel
-   ```
-   `cloudflared` prints a live `https://<random-words>.trycloudflare.com` URL routed straight to your K3s cluster!
+- **Local Portfolio CV**: http://localhost:8080
+- **Local Admin Studio**: http://localhost:8080/admin *(default token: `danisc4rp4-admin` — change it in `apps/base/postgres.yaml` or via K8s Secret)*
+- **FastAPI OpenAPI Docs**: http://localhost:8080/api/portfolio/docs
 
 ---
 
-## Permanent €0 Domain + Cloudflare + Terraform Setup
+## Permanent €0 Domain + Cloudflare + Terraform + Flux CD Setup
 
-### Step 1: Register your Free Domain (`danisc4rp4.dpdns.org`) + Cloudflare Zone
-1. Create a free account on **[Cloudflare](https://dash.cloudflare.com/sign-up)**.
-2. Click **Add a domain**, enter `danisc4rp4.dpdns.org` (or `.qzz.io`), choose the **Free (€0)** plan, and copy the **2 Cloudflare Nameservers** shown (e.g. `anna.ns.cloudflare.com`, `bob.ns.cloudflare.com`).
-3. Register on **[DigitalPlat FreeDomain](https://dash.domain.digitalplat.org/)**, claim `danisc4rp4.dpdns.org` for free, and set those **2 Cloudflare Nameservers** on the domain.
-4. Wait a few minutes until Cloudflare marks the zone **Active**, then note from the Cloudflare dashboard right sidebar:
-   - **Zone ID**
-   - **Account ID**
-
-### Step 2: Create a Cloudflare API Token for Terraform
-1. Go to **[Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens)** → **Create Token** → **Create Custom Token**.
-2. Grant these 2 permissions:
-   - **Account** → `Cloudflare Tunnel` → `Edit`
-   - **Zone** → `DNS` → `Edit`
-3. Copy the generated token.
-
-### Step 3: Create the GitHub Repo & Run Terraform
-1. Create an empty public or private repository `Danisc4rp4/danisc4rp4` on GitHub and push this folder:
-   ```bash
-   gh repo create Danisc4rp4/danisc4rp4 --public --source=. --remote=origin --push
-   ```
-2. Configure `terraform/terraform.tfvars`:
+1. **Free Domain (`danisc4rp4.dpdns.org`)**:
+   - Add `danisc4rp4.dpdns.org` to your free **[Cloudflare](https://dash.cloudflare.com/)** account and copy the 2 assigned Cloudflare nameservers.
+   - Claim `danisc4rp4.dpdns.org` on **[DigitalPlat FreeDomain](https://dash.domain.digitalplat.org/)** and delegate those 2 nameservers.
+2. **Cloudflare API Token**:
+   - Create a custom token at **[Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens)** with `Account -> Cloudflare Tunnel -> Edit` and `Zone -> DNS -> Edit`.
+3. **Provision with Terraform**:
    ```bash
    cp terraform/terraform.tfvars.example terraform/terraform.tfvars
-   # Edit terraform/terraform.tfvars with your Cloudflare IDs/token and GitHub PAT
-   ```
-   *(Tip: set **SSL/TLS encryption mode** in Cloudflare to **Full**).*
-3. Provision everything (Cloudflare Tunnel + DNS records + K8s `cloudflared` pods + Flux CD GitOps):
-   ```bash
+   # Fill in Cloudflare Account ID, Zone ID, API Token, and GitHub PAT
    make tf-init
    make tf-apply
    ```
-
-Within ~30 seconds your MacBook Pro K3s cluster will be live on:
-- `https://danisc4rp4.dpdns.org`
-- `https://app.danisc4rp4.dpdns.org`
-- `https://whoami.danisc4rp4.dpdns.org`
-
----
-
-## Keeping MacBook Online (Prevent Sleep)
-When you want the cluster to stay reachable while the screen locks, run:
-```bash
-caffeinate -dimsu
-```

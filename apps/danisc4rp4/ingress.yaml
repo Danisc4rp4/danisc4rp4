@@ -6,41 +6,17 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    # Apex & app subdomain (update host if you pick a different DigitalPlat suffix)
+    # 1. Primary custom domain: direct L7 split without middleware bottleneck
     - host: danisc4rp4.dpdns.org
       http:
         paths:
-          - path: /
+          - path: /api/portfolio
             pathType: Prefix
             backend:
               service:
-                name: landing
+                name: portfolio-api
                 port:
-                  number: 80
-    - host: app.danisc4rp4.dpdns.org
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: landing
-                port:
-                  number: 80
-    # Diagnostic service showing live Pod IP, Node, and Cloudflare headers
-    - host: whoami.danisc4rp4.dpdns.org
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: whoami
-                port:
-                  number: 80
-    # Local/Quick-Tunnel fallback (matches localhost:8080 and *.trycloudflare.com)
-    - http:
-        paths:
+                  number: 8000
           - path: /whoami
             pathType: Prefix
             backend:
@@ -52,6 +28,65 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: landing
+                name: portfolio-web
+                port:
+                  number: 3000
+    - host: app.danisc4rp4.dpdns.org
+      http:
+        paths:
+          - path: /api/portfolio
+            pathType: Prefix
+            backend:
+              service:
+                name: portfolio-api
+                port:
+                  number: 8000
+          - path: /whoami
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
                 port:
                   number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: portfolio-web
+                port:
+                  number: 3000
+    # 2. Dedicated diagnostic subdomain
+    - host: whoami.danisc4rp4.dpdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80
+    # 3. Default rule for localhost:8080 and *.trycloudflare.com Quick Tunnels
+    - http:
+        paths:
+          - path: /api/portfolio
+            pathType: Prefix
+            backend:
+              service:
+                name: portfolio-api
+                port:
+                  number: 8000
+          - path: /whoami
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: portfolio-web
+                port:
+                  number: 3000
