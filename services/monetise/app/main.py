@@ -20,7 +20,7 @@ UI_HTML_PATH = pathlib.Path(__file__).parent / "static" / "index.html"
 
 EQUITY_GAUGE = Gauge(
     "monetise_portfolio_equity_eur",
-    "Current total EUR value of the Monetise multi-currency paper portfolio",
+    "Current total EUR value of the Monetise Wise-synced portfolio",
 )
 PNL_GAUGE = Gauge(
     "monetise_net_pnl_eur",
@@ -43,8 +43,8 @@ FX_RATE_GAUGE = Gauge(
 
 class ConfigUpdate(BaseModel):
     auto_pilot: bool = True
-    fee_profile: str = Field(default="broker", pattern="^(broker|wise)$")
-    trade_allocation_pct: float = Field(default=20.0, ge=5.0, le=95.0)
+    fee_profile: str = Field(default="wise", pattern="^(broker|wise)$")
+    trade_amount_eur: float = Field(default=4.0, ge=1.0, le=100000.0)
     z_entry_threshold: float = Field(default=1.25, ge=0.4, le=4.0)
     min_net_profit_pct: float = Field(default=0.45, ge=0.05, le=10.0)
 
@@ -53,10 +53,6 @@ class SwapRequest(BaseModel):
     from_currency: str
     to_currency: str
     amount_in: float = Field(..., gt=0)
-
-
-class ResetRequest(BaseModel):
-    initial_capital_eur: float = Field(default=1000.0, ge=100.0, le=1000000.0)
 
 
 @asynccontextmanager
@@ -73,8 +69,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Monetise FX Quant Lab",
-    version="1.0.0",
+    title="Monetise FX Micro-Lot Quant Lab",
+    version="1.1.0",
     docs_url="/api/monetise/docs",
     openapi_url="/api/monetise/openapi.json",
     lifespan=lifespan,
@@ -103,6 +99,7 @@ async def health():
         "status": "ok",
         "service": "monetise",
         "pod": POD_NAME,
+        "wise_connected": engine.market_state["wise_connected"],
         "rates_updated_at": engine.market_state["updated_at"],
     }
 
@@ -130,6 +127,16 @@ async def get_private_wise_account():
     return await engine.fetch_private_wise_account()
 
 
+@app.post("/api/monetise/wise/sync", dependencies=[Depends(verify_admin)])
+async def sync_from_real_wise():
+    assert engine.pool is not None
+    async with engine.pool.acquire() as conn:
+        await engine.sync_wallet_from_wise_or_default(conn)
+    await engine.record_equity_snapshot()
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
 @app.get("/api/monetise/state")
 async def get_state():
     return await engine.get_portfolio_snapshot()
@@ -139,13 +146,10 @@ async def get_state():
 async def get_backtest(
     z_threshold: float = 1.15,
     min_net_profit_pct: float = 0.35,
-    allocation_pct: float = 25.0,
 ):
     return await engine.run_comparative_backtest(
-        initial_capital=1000.0,
         z_threshold=z_threshold,
         min_net_profit_pct=min_net_profit_pct,
-        allocation_pct=allocation_pct,
     )
 
 
@@ -189,7 +193,7 @@ async def update_config(body: ConfigUpdate):
             UPDATE monetise_config SET
                 auto_pilot = $1,
                 fee_profile = $2,
-                trade_allocation_pct = $3,
+                trade_amount_eur = $3,
                 z_entry_threshold = $4,
                 min_net_profit_pct = $5,
                 updated_at = NOW()
@@ -197,7 +201,7 @@ async def update_config(body: ConfigUpdate):
             """,
             body.auto_pilot,
             body.fee_profile,
-            body.trade_allocation_pct,
+            body.trade_amount_eur,
             body.z_entry_threshold,
             body.min_net_profit_pct,
         )
@@ -214,22 +218,8 @@ async def post_swap(body: SwapRequest):
             to_ccy=body.to_currency,
             amount_in=body.amount_in,
             mode="MANUAL",
-            reason=f"Manual operator conversion ({body.from_currency} → {body.to_currency})",
+            reason=f"Micro-lot conversion ({body.from_currency} → {body.to_currency})",
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return await engine.get_portfolio_snapshot()
-
-
-@app.post("/api/monetise/reset", dependencies=[Depends(verify_admin)])
-async def reset_portfolio(body: ResetRequest):
-    assert engine.pool is not None
-    async with engine.pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE monetise_config SET initial_capital_eur = $1, updated_at = NOW() WHERE id = 1",
-            body.initial_capital_eur,
-        )
-        await engine._reset_wallet_rows(conn, body.initial_capital_eur)
-    await engine.record_equity_snapshot()
-    await engine.broadcast_snapshot()
     return await engine.get_portfolio_snapshot()

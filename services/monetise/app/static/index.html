@@ -382,11 +382,11 @@
   <main class="container">
     <div class="notice-banner">
       <div>
-        <strong>Fee-Aware Multi-Currency Quant Engine (Paper &amp; Sandbox Safe Mode)</strong> —
-        Evaluates real ECB &amp; intraday FX rates against exact conversion costs
-        (<strong>Wise 0.43%</strong> vs <strong>FX API Broker 0.015%</strong>), preventing fee-burn churn and protecting your personal Wise account from ToS violations.
+        <strong>Wise Real-Budget Micro-Lot Quant Engine (Starting at €4.00)</strong> —
+        Synced directly with your live Wise balances and calibrated for micro-conversions
+        (exact 2-decimal cent fee rounding on <strong>€4.00</strong> tickets + exact target exit rate to guarantee net profit after Wise fees).
       </div>
-      <span id="profile-pill" class="pill info">Profile: FX Broker (0.015%)</span>
+      <span id="profile-pill" class="pill info">Profile: Wise Multi-Currency</span>
     </div>
 
     <!-- Operator Controls (visible when unlocked with ADMIN_TOKEN) -->
@@ -394,9 +394,9 @@
       <div class="section-title">
         <h2>⚡ Operator Command Deck (Authenticated)</h2>
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
-          <button type="button" class="btn" onclick="loadWiseAccount()">↻ Refresh Wise Live</button>
+          <button type="button" class="btn" onclick="loadWiseAccount()">↻ Refresh Wise API</button>
+          <button type="button" class="btn btn-cyan" onclick="syncFromRealWise()">⇄ Re-Sync Engine from Wise Budget</button>
           <button id="toggle-auto-btn" class="btn btn-primary" onclick="toggleAutopilot()">Toggle Auto-Pilot</button>
-          <button class="btn btn-danger" onclick="resetWallet()">↺ Reset €1,000 Paper Wallet</button>
           <button class="btn" onclick="lockOperator()">Lock</button>
         </div>
       </div>
@@ -420,13 +420,13 @@
             <label>
               Fee Model
               <select id="cfg-fee-profile">
+                <option value="wise">Wise Multi-Currency (0.43% · min €0.01)</option>
                 <option value="broker">FX API Broker / OANDA (0.015%)</option>
-                <option value="wise">Wise Multi-Currency (0.43%)</option>
               </select>
             </label>
             <label>
-              Allocation / Trade (%)
-              <input id="cfg-alloc" type="number" step="1" min="5" max="90" value="20" />
+              Micro-Lot Size (€)
+              <input id="cfg-lot" type="number" step="0.50" min="1" max="50000" value="4.00" />
             </label>
             <label>
               Z-Score Entry
@@ -461,7 +461,7 @@
             </label>
             <label>
               Amount
-              <input id="swap-amount" type="number" step="0.01" min="1" value="200" required />
+              <input id="swap-amount" type="number" step="0.01" min="1" value="4.00" required />
             </label>
           </div>
           <button type="submit" class="btn btn-primary">⇄ Execute Live Market Swap</button>
@@ -514,11 +514,11 @@
             <thead>
               <tr>
                 <th>Pair</th>
-                <th>Live Rate</th>
+                <th>Wise Live Rate</th>
                 <th>20d Trend</th>
-                <th>Dev vs SMA20</th>
+                <th>Micro-Swap Preview</th>
+                <th>Target Exit Rate</th>
                 <th>Z-Score</th>
-                <th>RSI</th>
                 <th>Net Edge</th>
                 <th>Signal</th>
               </tr>
@@ -732,17 +732,18 @@
 
       document.getElementById("kpi-fees").textContent = `€${summary.total_fees_paid_eur.toFixed(2)}`;
       document.getElementById("kpi-roundtrip").textContent =
-        `Round-trip fee hurdle: ${config.roundtrip_fee_pct.toFixed(2)}%`;
+        `On €${config.trade_amount_eur.toFixed(2)} lot: €${config.roundtrip_fee_eur.toFixed(2)} RT fee (${config.roundtrip_fee_pct.toFixed(2)}%)`;
 
       const autoEl = document.getElementById("kpi-auto");
-      autoEl.textContent = config.auto_pilot ? "AUTO-PILOT ON" : "PAUSED";
-      autoEl.className = "kpi-val " + (config.auto_pilot ? "pos" : "");
-      document.getElementById("kpi-trades").textContent = `${summary.trades_count} conversions executed`;
+      autoEl.textContent = config.auto_pilot ? `€${config.trade_amount_eur.toFixed(2)} LOTS` : "PAUSED";
+      autoEl.className = "kpi-val mono " + (config.auto_pilot ? "pos" : "");
+      document.getElementById("kpi-trades").textContent =
+        `${summary.trades_count} conversions · ${summary.wise_connected ? "Wise Synced ✓" : "Local"}`;
 
       // Sync operator inputs if not focused
       if (document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "SELECT") {
         document.getElementById("cfg-fee-profile").value = config.fee_profile;
-        document.getElementById("cfg-alloc").value = config.trade_allocation_pct;
+        document.getElementById("cfg-lot").value = config.trade_amount_eur;
         document.getElementById("cfg-z").value = config.z_entry_threshold;
         document.getElementById("cfg-profit").value = config.min_net_profit_pct;
       }
@@ -773,9 +774,9 @@
             <td><strong>${s.pair}</strong></td>
             <td class="mono">${s.rate.toFixed(4)}</td>
             <td>${sparklineSVG(s.sparkline)}</td>
-            <td class="mono ${s.deviation_pct >= 0 ? "pos" : "neg"}">${s.deviation_pct >= 0 ? "+" : ""}${s.deviation_pct.toFixed(2)}%</td>
+            <td class="mono">€${s.lot_eur.toFixed(2)} → <strong>${s.lot_ccy_received} ${s.currency}</strong></td>
+            <td class="mono" style="color:var(--cyan)">≤ ${s.target_exit_rate.toFixed(4)}</td>
             <td class="mono">${s.z_score >= 0 ? "+" : ""}${s.z_score.toFixed(2)}σ</td>
-            <td class="mono">${s.rsi14.toFixed(0)}</td>
             <td class="mono ${s.net_expected_edge_pct > 0 ? "pos" : "neg"}">${s.net_expected_edge_pct >= 0 ? "+" : ""}${s.net_expected_edge_pct.toFixed(2)}%</td>
             <td><span class="pill ${badgeCls}">${s.verdict_label}</span></td>
           </tr>
@@ -812,10 +813,11 @@
       const wCurve = bt.wise?.curve || [];
       if (bCurve.length < 2) return;
 
-      const allVals = [...bCurve.map(x => x.equity), ...wCurve.map(x => x.equity), 1000];
-      const min = Math.min(...allVals) * 0.998;
-      const max = Math.max(...allVals) * 1.002;
-      const span = max - min || 1;
+      const baseCap = bt.initial_capital_eur || 4;
+      const allVals = [...bCurve.map(x => x.equity), ...wCurve.map(x => x.equity), baseCap];
+      const min = Math.min(...allVals) * 0.995;
+      const max = Math.max(...allVals) * 1.005;
+      const span = max - min || 0.1;
       const W = 440, H = 170;
 
       const toPts = (arr) => arr.map((pt, i) => {
@@ -824,7 +826,7 @@
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       }).join(" ");
 
-      const baseLineY = H - ((1000 - min) / span) * (H - 16) - 8;
+      const baseLineY = H - ((baseCap - min) / span) * (H - 16) - 8;
       document.getElementById("bt-chart-wrap").innerHTML = `
         <svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
           <line x1="0" y1="${baseLineY.toFixed(1)}" x2="${W}" y2="${baseLineY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="4 4"/>
@@ -881,13 +883,14 @@
         const snap = await apiAdmin("/api/monetise/config", "PUT", {
           auto_pilot: latestState?.config?.auto_pilot ?? true,
           fee_profile: document.getElementById("cfg-fee-profile").value,
-          trade_allocation_pct: Number(document.getElementById("cfg-alloc").value),
+          trade_amount_eur: Number(document.getElementById("cfg-lot").value),
           z_entry_threshold: Number(document.getElementById("cfg-z").value),
           min_net_profit_pct: Number(document.getElementById("cfg-profit").value)
         });
         renderState(snap);
         loadBacktest();
-        showToast("Strategy & break-even thresholds updated!");
+        loadWiseAccount();
+        showToast("Micro-lot strategy recalibrated!");
       } catch (err) { showToast(err.message, false); }
     }
 
@@ -904,12 +907,14 @@
       } catch (err) { showToast(err.message, false); }
     }
 
-    async function resetWallet() {
-      if (!confirm("Reset paper wallet back to €1,000.00 EUR and clear trade history?")) return;
+    async function syncFromRealWise() {
+      if (!confirm("Re-sync engine wallet directly from your current real Wise balances?")) return;
       try {
-        const snap = await apiAdmin("/api/monetise/reset", "POST", { initial_capital_eur: 1000 });
+        const snap = await apiAdmin("/api/monetise/wise/sync", "POST", {});
         renderState(snap);
-        showToast("Paper wallet reset to €1,000.00 EUR");
+        loadBacktest();
+        loadWiseAccount();
+        showToast("Synced directly from your live Wise balances!");
       } catch (err) { showToast(err.message, false); }
     }
 

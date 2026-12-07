@@ -4,7 +4,7 @@ import json
 import logging
 import math
 import os
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Set, Tuple
 
 import asyncpg
 import httpx
@@ -20,24 +20,24 @@ WISE_API_TOKEN = (
     or os.getenv("WISE_SANDBOX_TOKEN", "").strip()
 )
 
-CURRENCIES = ["USD", "GBP", "CHF", "NOK", "JPY", "CAD", "AUD"]
+CURRENCIES = ["GBP", "USD", "CHF", "NOK", "JPY", "CAD", "AUD"]
 
 FEE_PROFILES = {
     "wise": {
-        "name": "Wise Multi-Currency (0.43% fee)",
+        "name": "Wise Multi-Currency (0.43% · min €0.01/leg)",
         "fee_pct": 0.43,
-        "roundtrip_pct": 0.86,
+        "min_fee_eur": 0.01,
     },
     "broker": {
         "name": "FX API Broker / OANDA (0.015% spread)",
         "fee_pct": 0.015,
-        "roundtrip_pct": 0.03,
+        "min_fee_eur": 0.0,
     },
 }
 
 FALLBACK_RATES: Dict[str, float] = {
-    "USD": 1.0801,
-    "GBP": 0.8341,
+    "GBP": 0.8365,
+    "USD": 1.0865,
     "CHF": 0.9223,
     "NOK": 10.7485,
     "JPY": 173.95,
@@ -48,28 +48,34 @@ FALLBACK_RATES: Dict[str, float] = {
 pool: asyncpg.Pool | None = None
 sse_clients: Set[asyncio.Queue] = set()
 
-# In-memory live market cache
 market_state: Dict[str, Any] = {
     "base": "EUR",
-    "source": "ECB / Frankfurter + Live ER-API",
-    "wise_sandbox_connected": False,
+    "source": "Wise Live FX API + ECB 90d History",
+    "wise_connected": False,
+    "wise_env": "disconnected",
+    "wise_live_balances": [],
+    "wise_live_total_eur": 0.0,
     "updated_at": None,
     "rates": dict(FALLBACK_RATES),
-    "history": {},  # ccy -> list of {"date": str, "rate": float}
-    "signals": {},  # ccy -> quant metrics dict
+    "history": {},
+    "signals": {},
 }
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS monetise_config (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     auto_pilot BOOLEAN NOT NULL DEFAULT TRUE,
-    fee_profile TEXT NOT NULL DEFAULT 'broker',
-    initial_capital_eur DOUBLE PRECISION NOT NULL DEFAULT 1000.0,
-    trade_allocation_pct DOUBLE PRECISION NOT NULL DEFAULT 20.0,
+    fee_profile TEXT NOT NULL DEFAULT 'wise',
+    initial_capital_eur DOUBLE PRECISION NOT NULL DEFAULT 4.0,
+    trade_amount_eur DOUBLE PRECISION NOT NULL DEFAULT 4.0,
     z_entry_threshold DOUBLE PRECISION NOT NULL DEFAULT 1.25,
     min_net_profit_pct DOUBLE PRECISION NOT NULL DEFAULT 0.45,
+    seeded_from_wise BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE monetise_config ADD COLUMN IF NOT EXISTS trade_amount_eur DOUBLE PRECISION NOT NULL DEFAULT 4.0;
+ALTER TABLE monetise_config ADD COLUMN IF NOT EXISTS seeded_from_wise BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS monetise_balances (
     currency TEXT PRIMARY KEY,
@@ -104,6 +110,25 @@ CREATE TABLE IF NOT EXISTS monetise_equity (
 """
 
 
+def compute_exact_fee_eur(gross_eur: float, fee_key: str) -> float:
+    """Exact fee computation including 2-decimal cent rounding on Wise micro-swaps (e.g. €4.00 -> €0.02)."""
+    prof = FEE_PROFILES.get(fee_key, FEE_PROFILES["wise"])
+    raw_fee = gross_eur * (prof["fee_pct"] / 100.0)
+    if fee_key == "wise":
+        return max(prof["min_fee_eur"], round(raw_fee, 2))
+    return round(raw_fee, 4)
+
+
+def compute_roundtrip_fee_pct_for_lot(lot_eur: float, fee_key: str) -> Tuple[float, float]:
+    """Return (total_roundtrip_fee_eur, effective_roundtrip_pct) for a specific micro-lot like €4.00."""
+    lot = max(1.0, lot_eur)
+    leg1 = compute_exact_fee_eur(lot, fee_key)
+    leg2 = compute_exact_fee_eur(max(0.01, lot - leg1), fee_key)
+    tot = round(leg1 + leg2, 4)
+    pct = round((tot / lot) * 100.0, 3)
+    return tot, pct
+
+
 async def init_db() -> asyncpg.Pool:
     global pool
     for attempt in range(1, 31):
@@ -124,15 +149,19 @@ async def init_db() -> asyncpg.Pool:
                 """
                 INSERT INTO monetise_config (
                     id, auto_pilot, fee_profile, initial_capital_eur,
-                    trade_allocation_pct, z_entry_threshold, min_net_profit_pct
-                ) VALUES (1, TRUE, 'broker', 1000.0, 20.0, 1.25, 0.45)
+                    trade_amount_eur, z_entry_threshold, min_net_profit_pct, seeded_from_wise
+                ) VALUES (1, TRUE, 'wise', 4.0, 4.0, 1.25, 0.45, FALSE)
                 """
             )
-        bal_exists = await conn.fetchval("SELECT COUNT(*) FROM monetise_balances")
-        if not bal_exists:
-            await _reset_wallet_rows(conn, 1000.0)
 
     await refresh_market_rates(include_history=True)
+    await poll_wise_live_balances()
+
+    async with pool.acquire() as conn:
+        cfg = await conn.fetchrow("SELECT * FROM monetise_config WHERE id = 1")
+        if not cfg["seeded_from_wise"]:
+            await sync_wallet_from_wise_or_default(conn)
+
     await record_equity_snapshot()
     return pool
 
@@ -144,40 +173,140 @@ async def close_db() -> None:
         pool = None
 
 
-async def _reset_wallet_rows(conn: asyncpg.Connection, capital_eur: float) -> None:
+async def poll_wise_live_balances() -> Dict[str, Any]:
+    """Read live Wise multi-currency balances using Read-Only token."""
+    if not WISE_API_TOKEN:
+        market_state["wise_connected"] = False
+        return {"connected": False}
+
+    headers = {
+        "Authorization": f"Bearer {WISE_API_TOKEN}",
+        "User-Agent": "danisc4rp4-monetise/1.0",
+    }
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for env_name, base_url in (
+            ("live", "https://api.transferwise.com"),
+            ("sandbox", "https://api.sandbox.transferwise.tech"),
+        ):
+            try:
+                p_resp = await client.get(f"{base_url}/v1/profiles", headers=headers)
+                if p_resp.status_code != 200:
+                    continue
+                profiles = p_resp.json()
+                if not profiles:
+                    continue
+                prof = next((p for p in profiles if p.get("type") == "personal"), profiles[0])
+                pid = prof["id"]
+                b_resp = await client.get(
+                    f"{base_url}/v4/profiles/{pid}/balances?types=STANDARD",
+                    headers=headers,
+                )
+                if b_resp.status_code != 200:
+                    continue
+                raw_balances = b_resp.json()
+                jars = []
+                tot_eur = 0.0
+                for b in raw_balances:
+                    ccy = b.get("currency", "EUR")
+                    val = float(b.get("amount", {}).get("value", 0.0))
+                    rate = 1.0 if ccy == "EUR" else float(market_state["rates"].get(ccy, 0.0))
+                    eur_val = val if ccy == "EUR" else ((val / rate) if rate > 0 else 0.0)
+                    tot_eur += eur_val
+                    jars.append(
+                        {
+                            "currency": ccy,
+                            "amount": round(val, 2),
+                            "value_eur": round(eur_val, 2),
+                            "rate": round(rate, 5),
+                        }
+                    )
+                market_state["wise_connected"] = True
+                market_state["wise_env"] = env_name
+                market_state["wise_live_balances"] = jars
+                market_state["wise_live_total_eur"] = round(tot_eur, 2)
+                return {
+                    "connected": True,
+                    "environment": env_name,
+                    "balances": jars,
+                    "total_eur": round(tot_eur, 2),
+                }
+            except Exception as exc:
+                logger.warning("Wise balance poll warning (%s): %s", env_name, exc)
+
+    market_state["wise_connected"] = False
+    return {"connected": False}
+
+
+async def sync_wallet_from_wise_or_default(conn: asyncpg.Connection) -> float:
+    """Seed engine balances & initial capital directly from real Wise balances (or €4.00 fallback)."""
+    await poll_wise_live_balances()
+    jars = market_state.get("wise_live_balances", [])
+    tot_eur = float(market_state.get("wise_live_total_eur", 0.0))
+
     await conn.execute("DELETE FROM monetise_balances")
     await conn.execute("DELETE FROM monetise_trades")
     await conn.execute("DELETE FROM monetise_equity")
+
+    all_ccys = ["EUR"] + CURRENCIES
+    jar_map = {j["currency"]: j for j in jars}
+
+    if market_state["wise_connected"] and jars:
+        # Mirror exact Wise balances into engine
+        for ccy in all_ccys:
+            j = jar_map.get(ccy)
+            amt = float(j["amount"]) if j else 0.0
+            rate = 1.0 if ccy == "EUR" else float(market_state["rates"].get(ccy, 1.0))
+            cost_eur = amt if ccy == "EUR" else (amt / rate if rate > 0 else 0.0)
+            await conn.execute(
+                """
+                INSERT INTO monetise_balances (currency, amount, avg_entry_rate, cost_basis_eur)
+                VALUES ($1, $2, $3, $4)
+                """,
+                ccy,
+                amt,
+                rate if amt > 0 else (1.0 if ccy == "EUR" else 0.0),
+                cost_eur,
+            )
+        base_cap = round(tot_eur, 2) if tot_eur > 0 else 4.0
+        default_lot = min(4.0, base_cap) if base_cap >= 1.0 else 4.0
+        await conn.execute(
+            """
+            UPDATE monetise_config
+            SET initial_capital_eur = $1,
+                trade_amount_eur = $2,
+                fee_profile = 'wise',
+                seeded_from_wise = TRUE,
+                updated_at = NOW()
+            WHERE id = 1
+            """,
+            base_cap,
+            round(default_lot, 2),
+        )
+        return base_cap
+
+    # Fallback if Wise token not present: €4.00 micro-budget
     await conn.execute(
-        """
-        INSERT INTO monetise_balances (currency, amount, avg_entry_rate, cost_basis_eur)
-        VALUES ('EUR', $1, 1.0, $1)
-        """,
-        capital_eur,
+        "INSERT INTO monetise_balances (currency, amount, avg_entry_rate, cost_basis_eur) VALUES ('EUR', 4.0, 1.0, 4.0)"
     )
     for ccy in CURRENCIES:
         await conn.execute(
-            """
-            INSERT INTO monetise_balances (currency, amount, avg_entry_rate, cost_basis_eur)
-            VALUES ($1, 0.0, 0.0, 0.0)
-            """,
+            "INSERT INTO monetise_balances (currency, amount, avg_entry_rate, cost_basis_eur) VALUES ($1, 0.0, 0.0, 0.0)",
             ccy,
         )
+    await conn.execute(
+        "UPDATE monetise_config SET initial_capital_eur = 4.0, trade_amount_eur = 4.0, fee_profile = 'wise', seeded_from_wise = TRUE WHERE id = 1"
+    )
+    return 4.0
 
 
 def _compute_rsi(values: List[float], period: int = 14) -> float:
     if len(values) < period + 1:
         return 50.0
-    gains = []
-    losses = []
+    gains, losses = [], []
     for i in range(-period, 0):
         diff = values[i] - values[i - 1]
-        if diff >= 0:
-            gains.append(diff)
-            losses.append(0.0)
-        else:
-            gains.append(0.0)
-            losses.append(-diff)
+        gains.append(diff if diff >= 0 else 0.0)
+        losses.append(-diff if diff < 0 else 0.0)
     avg_gain = sum(gains) / period
     avg_loss = sum(losses) / period
     if avg_loss == 0:
@@ -187,8 +316,10 @@ def _compute_rsi(values: List[float], period: int = 14) -> float:
 
 
 def recompute_signals(cfg: Dict[str, Any]) -> None:
-    fee_prof = FEE_PROFILES.get(cfg.get("fee_profile", "broker"), FEE_PROFILES["broker"])
-    roundtrip_pct = fee_prof["roundtrip_pct"]
+    fee_key = cfg.get("fee_profile", "wise")
+    lot_eur = max(1.0, float(cfg.get("trade_amount_eur", 4.0)))
+    rt_fee_eur, roundtrip_pct = compute_roundtrip_fee_pct_for_lot(lot_eur, fee_key)
+    leg1_fee_eur = compute_exact_fee_eur(lot_eur, fee_key)
     min_profit = float(cfg.get("min_net_profit_pct", 0.45))
     z_thresh = float(cfg.get("z_entry_threshold", 1.25))
     required_move_pct = round(roundtrip_pct + min_profit, 3)
@@ -211,20 +342,28 @@ def recompute_signals(cfg: Dict[str, Any]) -> None:
             dev_pct = 0.0
 
         rsi = _compute_rsi(series)
-        net_expected_edge = round(dev_pct - roundtrip_pct, 3)
+        net_expected_edge = round(dev_pct - roundtrip_pct, 2)
+
+        # Micro-lot (€4.00) concrete conversion preview
+        net_eur_in = max(0.01, lot_eur - leg1_fee_eur)
+        lot_ccy_out = round(net_eur_in * rate, 2 if ccy != "JPY" else 0)
+        # Rate needed on exit (CCY -> EUR) to beat both fees + min_profit
+        target_eur_gross_back = lot_eur * (1.0 + (roundtrip_pct + min_profit) / 100.0)
+        target_exit_rate = round((lot_eur * rate) / target_eur_gross_back, 4)
+        expected_net_eur_profit = round(lot_eur * (net_expected_edge / 100.0), 2)
 
         if z_score >= z_thresh and dev_pct >= required_move_pct:
             verdict = "BUY_CCY"
-            verdict_label = f"STRONG ENTRY (EUR → {ccy})"
+            verdict_label = f"CONVERT €{lot_eur:.2f} → {ccy}"
         elif z_score <= -z_thresh:
             verdict = "TAKE_PROFIT_EUR"
-            verdict_label = f"REVERT TO EUR ({ccy} → EUR)"
-        elif dev_pct > 0 and dev_pct < roundtrip_pct:
+            verdict_label = f"STRONG {ccy} ({ccy} → EUR)"
+        elif dev_pct > 0 and dev_pct < required_move_pct:
             verdict = "FEE_TRAP"
-            verdict_label = f"BLOCKED BY FEES (< {roundtrip_pct:.2f}%)"
+            verdict_label = f"FEE > GAIN (€{rt_fee_eur:.2f} RT)"
         else:
             verdict = "HOLD"
-            verdict_label = "NEUTRAL / WATCHING"
+            verdict_label = "WAIT / HOLD"
 
         signals[ccy] = {
             "currency": ccy,
@@ -235,9 +374,14 @@ def recompute_signals(cfg: Dict[str, Any]) -> None:
             "z_score": round(z_score, 2),
             "rsi14": rsi,
             "deviation_pct": round(dev_pct, 2),
+            "lot_eur": round(lot_eur, 2),
+            "lot_ccy_received": lot_ccy_out,
+            "lot_roundtrip_fee_eur": round(rt_fee_eur, 2),
             "roundtrip_fee_pct": roundtrip_pct,
             "required_move_pct": required_move_pct,
+            "target_exit_rate": target_exit_rate,
             "net_expected_edge_pct": net_expected_edge,
+            "expected_net_eur_profit": expected_net_eur_profit,
             "verdict": verdict,
             "verdict_label": verdict_label,
             "sparkline": [round(x, 4) for x in series[-20:]],
@@ -255,8 +399,7 @@ async def refresh_market_rates(include_history: bool = False) -> None:
                 url = f"https://api.frankfurter.dev/v1/{start_d.isoformat()}..?base=EUR&symbols={symbols_csv}"
                 resp = await client.get(url)
                 if resp.status_code == 200:
-                    payload = resp.json()
-                    rates_by_date = payload.get("rates", {})
+                    rates_by_date = resp.json().get("rates", {})
                     hist: Dict[str, List[Dict[str, Any]]] = {c: [] for c in CURRENCIES}
                     for d_str in sorted(rates_by_date.keys()):
                         day_map = rates_by_date[d_str]
@@ -267,7 +410,6 @@ async def refresh_market_rates(include_history: bool = False) -> None:
             except Exception as exc:
                 logger.warning("Historical ECB fetch warning: %s", exc)
 
-        # Intraday live FX refresh (prefer real Wise API when WISE_API_TOKEN is set)
         fetched_live = False
         if WISE_API_TOKEN:
             for env_label, base_url in (
@@ -287,7 +429,6 @@ async def refresh_market_rates(include_history: bool = False) -> None:
                             tgt = item.get("target")
                             if tgt in CURRENCIES:
                                 market_state["rates"][tgt] = float(item["rate"])
-                        market_state["wise_sandbox_connected"] = True
                         market_state["source"] = f"{env_label} + ECB 90d History"
                         fetched_live = True
                         break
@@ -302,20 +443,7 @@ async def refresh_market_rates(include_history: bool = False) -> None:
                     for c in CURRENCIES:
                         if c in data:
                             market_state["rates"][c] = float(data[c])
-                    fetched_live = True
-            except Exception:
-                pass
-
-        if not fetched_live:
-            try:
-                resp = await client.get(
-                    f"https://api.frankfurter.dev/v1/latest?base=EUR&symbols={symbols_csv}"
-                )
-                if resp.status_code == 200:
-                    data = resp.json().get("rates", {})
-                    for c in CURRENCIES:
-                        if c in data:
-                            market_state["rates"][c] = float(data[c])
+                    market_state["source"] = "Live FX Feed + ECB 90d History"
             except Exception:
                 pass
 
@@ -328,9 +456,9 @@ async def get_config() -> Dict[str, Any]:
     if pool is None:
         return {
             "auto_pilot": True,
-            "fee_profile": "broker",
-            "initial_capital_eur": 1000.0,
-            "trade_allocation_pct": 20.0,
+            "fee_profile": "wise",
+            "initial_capital_eur": 4.0,
+            "trade_amount_eur": 4.0,
             "z_entry_threshold": 1.25,
             "min_net_profit_pct": 0.45,
         }
@@ -350,11 +478,14 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
     assert pool is not None
     cfg = await get_config()
     recompute_signals(cfg)
-    fee_prof = FEE_PROFILES.get(cfg["fee_profile"], FEE_PROFILES["broker"])
+    fee_key = cfg["fee_profile"]
+    fee_prof = FEE_PROFILES.get(fee_key, FEE_PROFILES["wise"])
+    lot_eur = max(1.0, float(cfg.get("trade_amount_eur", 4.0)))
+    rt_fee_eur, rt_fee_pct = compute_roundtrip_fee_pct_for_lot(lot_eur, fee_key)
 
     async with pool.acquire() as conn:
         bal_rows = await conn.fetch(
-            "SELECT * FROM monetise_balances ORDER BY CASE WHEN currency='EUR' THEN 0 ELSE 1 END, currency ASC"
+            "SELECT * FROM monetise_balances ORDER BY CASE WHEN currency='EUR' THEN 0 WHEN currency='GBP' THEN 1 ELSE 2 END, currency ASC"
         )
         trade_rows = await conn.fetch(
             "SELECT * FROM monetise_trades ORDER BY id DESC LIMIT 40"
@@ -421,17 +552,20 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
     return {
         "config": {
             "auto_pilot": cfg["auto_pilot"],
-            "fee_profile": cfg["fee_profile"],
+            "fee_profile": fee_key,
             "fee_profile_label": fee_prof["name"],
             "fee_pct": fee_prof["fee_pct"],
-            "roundtrip_fee_pct": fee_prof["roundtrip_pct"],
-            "initial_capital_eur": init_cap,
-            "trade_allocation_pct": float(cfg["trade_allocation_pct"]),
+            "roundtrip_fee_eur": rt_fee_eur,
+            "roundtrip_fee_pct": rt_fee_pct,
+            "initial_capital_eur": round(init_cap, 2),
+            "trade_amount_eur": round(lot_eur, 2),
             "z_entry_threshold": float(cfg["z_entry_threshold"]),
             "min_net_profit_pct": float(cfg["min_net_profit_pct"]),
         },
         "summary": {
             "total_equity_eur": round(total_equity_eur, 2),
+            "wise_live_total_eur": market_state["wise_live_total_eur"],
+            "wise_connected": market_state["wise_connected"],
             "net_pnl_eur": round(net_pnl_eur, 2),
             "net_pnl_pct": round(net_pnl_pct, 2),
             "realized_pnl_eur": round(float(totals["realized"]), 2),
@@ -440,7 +574,7 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         },
         "market": {
             "source": market_state["source"],
-            "wise_sandbox_connected": market_state["wise_sandbox_connected"],
+            "wise_connected": market_state["wise_connected"],
             "updated_at": market_state["updated_at"],
             "signals": list(market_state["signals"].values()),
         },
@@ -467,7 +601,6 @@ async def execute_swap(
 
     cfg = await get_config()
     fee_key = cfg["fee_profile"]
-    fee_pct = FEE_PROFILES.get(fee_key, FEE_PROFILES["broker"])["fee_pct"] / 100.0
 
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -482,11 +615,12 @@ async def execute_swap(
             if not src_row or not dst_row:
                 raise ValueError("Unsupported currency")
             if float(src_row["amount"]) + 1e-9 < amount_in:
-                raise ValueError(f"Insufficient {from_ccy} balance")
+                raise ValueError(f"Insufficient {from_ccy} balance ({float(src_row['amount']):.2f} available)")
 
-            # Convert source -> EUR gross -> subtract fee -> target
             gross_eur = convert_to_eur_gross(from_ccy, amount_in)
-            fee_eur = gross_eur * fee_pct
+            fee_eur = compute_exact_fee_eur(gross_eur, fee_key)
+            if fee_eur >= gross_eur:
+                raise ValueError("Amount too small relative to conversion fee")
             net_eur = gross_eur - fee_eur
 
             if to_ccy == "EUR":
@@ -503,7 +637,6 @@ async def execute_swap(
             else:
                 effective_market_rate = target_rate / market_state["rates"][from_ccy]
 
-            # Cost basis & realized PnL accounting in EUR
             src_amt_before = float(src_row["amount"])
             src_cost_before = float(src_row["cost_basis_eur"])
             fraction = min(1.0, amount_in / src_amt_before) if src_amt_before > 0 else 1.0
@@ -514,11 +647,7 @@ async def execute_swap(
             new_src_cost = max(0.0, src_cost_before - released_cost_eur) if new_src_amt > 1e-7 else 0.0
 
             await conn.execute(
-                """
-                UPDATE monetise_balances
-                SET amount = $1, cost_basis_eur = $2, updated_at = NOW()
-                WHERE currency = $3
-                """,
+                "UPDATE monetise_balances SET amount = $1, cost_basis_eur = $2, updated_at = NOW() WHERE currency = $3",
                 new_src_amt,
                 new_src_cost,
                 from_ccy,
@@ -531,11 +660,7 @@ async def execute_swap(
             new_avg_rate = (new_dst_amt / new_dst_cost) if (to_ccy != "EUR" and new_dst_cost > 0) else 1.0
 
             await conn.execute(
-                """
-                UPDATE monetise_balances
-                SET amount = $1, cost_basis_eur = $2, avg_entry_rate = $3, updated_at = NOW()
-                WHERE currency = $4
-                """,
+                "UPDATE monetise_balances SET amount = $1, cost_basis_eur = $2, avg_entry_rate = $3, updated_at = NOW() WHERE currency = $4",
                 new_dst_amt,
                 new_dst_cost,
                 new_avg_rate,
@@ -577,15 +702,15 @@ async def evaluate_autopilot_cycle() -> None:
 
     recompute_signals(cfg)
     fee_key = cfg["fee_profile"]
-    fee_pct = FEE_PROFILES.get(fee_key, FEE_PROFILES["broker"])["fee_pct"] / 100.0
     min_profit_pct = float(cfg["min_net_profit_pct"])
+    lot_eur = max(1.0, float(cfg.get("trade_amount_eur", 4.0)))
 
     async with pool.acquire() as conn:
         bal_rows = await conn.fetch("SELECT * FROM monetise_balances")
     bal_map = {r["currency"]: dict(r) for r in bal_rows}
     eur_avail = float(bal_map.get("EUR", {}).get("amount", 0.0))
 
-    # 1. Check existing foreign currency holdings for profitable mean-reversion exit -> EUR
+    # 1. Check existing foreign currency holdings for profitable exit -> EUR
     for ccy in CURRENCIES:
         row = bal_map.get(ccy)
         if not row or float(row["amount"]) <= 1e-4:
@@ -595,8 +720,9 @@ async def evaluate_autopilot_cycle() -> None:
         if cost_eur <= 0:
             continue
         gross_eur_now = convert_to_eur_gross(ccy, amt)
-        net_eur_after_exit_fee = gross_eur_now * (1.0 - fee_pct)
-        net_gain_pct = ((net_eur_after_exit_fee - cost_eur) / cost_eur) * 100.0
+        exit_fee = compute_exact_fee_eur(gross_eur_now, fee_key)
+        net_eur_after_exit = gross_eur_now - exit_fee
+        net_gain_pct = ((net_eur_after_exit - cost_eur) / cost_eur) * 100.0
 
         if net_gain_pct >= min_profit_pct:
             await execute_swap(
@@ -604,13 +730,13 @@ async def evaluate_autopilot_cycle() -> None:
                 to_ccy="EUR",
                 amount_in=amt,
                 mode="AUTO",
-                reason=f"Take-profit +{net_gain_pct:.2f}% net after {fee_key} fee",
+                reason=f"Take-profit +{net_gain_pct:.2f}% (+€{net_eur_after_exit - cost_eur:.2f} net after €{exit_fee:.2f} fee)",
             )
             return
 
-    # 2. Check for high Z-Score cheap foreign currency entry (EUR -> CCY)
-    alloc_eur = (float(cfg["initial_capital_eur"]) * float(cfg["trade_allocation_pct"])) / 100.0
-    if eur_avail >= max(25.0, alloc_eur):
+    # 2. Check €4.00 micro-lot entry (EUR -> CCY)
+    if eur_avail >= 1.0:
+        trade_eur = round(min(eur_avail, lot_eur), 2)
         candidates = [
             sig
             for sig in market_state["signals"].values()
@@ -618,16 +744,15 @@ async def evaluate_autopilot_cycle() -> None:
             and float(bal_map.get(sig["currency"], {}).get("amount", 0.0)) <= 1e-4
         ]
         candidates.sort(key=lambda s: s["net_expected_edge_pct"], reverse=True)
-        if candidates:
+        if candidates and trade_eur >= 1.0:
             best = candidates[0]
             ccy = best["currency"]
-            trade_eur = min(eur_avail, alloc_eur)
             await execute_swap(
                 from_ccy="EUR",
                 to_ccy=ccy,
-                amount_in=round(trade_eur, 2),
+                amount_in=trade_eur,
                 mode="AUTO",
-                reason=f"Mean-reversion entry Z={best['z_score']} (expected net edge +{best['net_expected_edge_pct']:.2f}%)",
+                reason=f"€{trade_eur:.2f} micro-lot entry Z={best['z_score']} (target exit <= {best['target_exit_rate']})",
             )
 
 
@@ -637,10 +762,7 @@ async def record_equity_snapshot() -> None:
     snap = await get_portfolio_snapshot()
     async with pool.acquire() as conn:
         await conn.execute(
-            """
-            INSERT INTO monetise_equity (total_equity_eur, net_pnl_eur, fees_paid_eur)
-            VALUES ($1, $2, $3)
-            """,
+            "INSERT INTO monetise_equity (total_equity_eur, net_pnl_eur, fees_paid_eur) VALUES ($1, $2, $3)",
             snap["summary"]["total_equity_eur"],
             snap["summary"]["net_pnl_eur"],
             snap["summary"]["total_fees_paid_eur"],
@@ -648,12 +770,14 @@ async def record_equity_snapshot() -> None:
 
 
 async def run_comparative_backtest(
-    initial_capital: float = 1000.0,
     z_threshold: float = 1.15,
     min_net_profit_pct: float = 0.35,
-    allocation_pct: float = 25.0,
 ) -> Dict[str, Any]:
-    """Run identical 90-day ECB historical strategy on Wise (0.43% fee) vs FX Broker (0.015% spread)."""
+    """Run 90-day ECB backtest calibrated on the user's ACTUAL Wise budget and €4.00 micro-lot size."""
+    cfg = await get_config()
+    initial_capital = max(4.0, float(cfg.get("initial_capital_eur", 4.0)))
+    lot_eur = max(1.0, min(initial_capital, float(cfg.get("trade_amount_eur", 4.0))))
+
     hist = market_state["history"]
     if not hist or not hist.get("USD"):
         await refresh_market_rates(include_history=True)
@@ -663,8 +787,7 @@ async def run_comparative_backtest(
     if len(dates) < 22:
         return {"dates": [], "wise": {}, "broker": {}}
 
-    def _simulate(fee_rate_pct: float) -> Dict[str, Any]:
-        f = fee_rate_pct / 100.0
+    def _simulate(fee_key: str) -> Dict[str, Any]:
         eur = initial_capital
         holdings: Dict[str, Dict[str, float]] = {}
         trades = 0
@@ -672,10 +795,11 @@ async def run_comparative_backtest(
         blocked_by_fees = 0
         curve = []
 
+        _, rt_fee_pct = compute_roundtrip_fee_pct_for_lot(lot_eur, fee_key)
+
         for idx, d_str in enumerate(dates):
             if idx < 15:
                 continue
-            # Check exits first
             for ccy in list(holdings.keys()):
                 ccy_series = hist.get(ccy, [])
                 if idx >= len(ccy_series):
@@ -683,7 +807,7 @@ async def run_comparative_backtest(
                 rate = ccy_series[idx]["rate"]
                 pos = holdings[ccy]
                 gross_eur = pos["amount"] / rate
-                fee = gross_eur * f
+                fee = compute_exact_fee_eur(gross_eur, fee_key)
                 net_eur = gross_eur - fee
                 gain_pct = ((net_eur - pos["cost_eur"]) / pos["cost_eur"]) * 100.0
                 if gain_pct >= min_net_profit_pct:
@@ -692,9 +816,8 @@ async def run_comparative_backtest(
                     trades += 1
                     del holdings[ccy]
 
-            # Check entries
-            alloc = initial_capital * (allocation_pct / 100.0)
-            if eur >= alloc:
+            if eur >= 1.0:
+                step_lot = min(eur, lot_eur)
                 for ccy in CURRENCIES:
                     if ccy in holdings:
                         continue
@@ -709,14 +832,11 @@ async def run_comparative_backtest(
                     z = (rate - mean) / std if std > 0 else 0.0
                     dev_pct = ((rate - mean) / mean) * 100.0
                     if z >= z_threshold:
-                        if dev_pct >= (2 * fee_rate_pct + min_net_profit_pct):
-                            fee = alloc * f
-                            net_in = alloc - fee
-                            holdings[ccy] = {
-                                "amount": net_in * rate,
-                                "cost_eur": alloc,
-                            }
-                            eur -= alloc
+                        if dev_pct >= (rt_fee_pct + min_net_profit_pct):
+                            fee = compute_exact_fee_eur(step_lot, fee_key)
+                            net_in = step_lot - fee
+                            holdings[ccy] = {"amount": net_in * rate, "cost_eur": step_lot}
+                            eur -= step_lot
                             fees_eur += fee
                             trades += 1
                             break
@@ -743,137 +863,67 @@ async def run_comparative_backtest(
 
     return {
         "period_days": len(dates),
-        "initial_capital_eur": initial_capital,
-        "broker": _simulate(FEE_PROFILES["broker"]["fee_pct"]),
-        "wise": _simulate(FEE_PROFILES["wise"]["fee_pct"]),
+        "initial_capital_eur": round(initial_capital, 2),
+        "lot_eur": round(lot_eur, 2),
+        "broker": _simulate("broker"),
+        "wise": _simulate("wise"),
     }
 
 
 async def fetch_private_wise_account() -> Dict[str, Any]:
-    """Fetch real Wise multi-currency balances & fee-aware conversion advice.
-    Strictly invoked ONLY by authenticated ADMIN_TOKEN requests — never exposed publicly.
-    """
-    if not WISE_API_TOKEN:
-        return {"connected": False, "reason": "WISE_API_TOKEN secret not configured"}
+    res = await poll_wise_live_balances()
+    if not res.get("connected"):
+        return {"connected": False, "reason": "WISE_API_TOKEN not configured or rejected"}
+    cfg = await get_config()
+    recompute_signals(cfg)
+    lot_eur = max(1.0, float(cfg.get("trade_amount_eur", 4.0)))
+    rt_fee_eur, rt_fee_pct = compute_roundtrip_fee_pct_for_lot(lot_eur, "wise")
 
-    headers = {
-        "Authorization": f"Bearer {WISE_API_TOKEN}",
-        "User-Agent": "danisc4rp4-monetise/1.0",
-    }
-    wise_fee_oneway = FEE_PROFILES["wise"]["fee_pct"]
-    wise_fee_rt = FEE_PROFILES["wise"]["roundtrip_pct"]
+    enriched = []
+    for j in market_state["wise_live_balances"]:
+        ccy = j["currency"]
+        sig = market_state["signals"].get(ccy)
+        if ccy == "EUR":
+            best = [s for s in market_state["signals"].values() if s["verdict"] == "BUY_CCY"]
+            if best:
+                top = best[0]
+                adv_status = "OPPORTUNITY"
+                adv = f"Convert €{min(j['amount'], lot_eur):.2f} → {top['currency']} (target exit <= {top['target_exit_rate']})"
+            else:
+                adv_status = "HOLD"
+                adv = f"Hold EUR — no pair beats Wise's €{rt_fee_eur:.2f} ({rt_fee_pct:.2f}%) round-trip fee on €{lot_eur:.2f}"
+        elif sig:
+            leg_fee = compute_exact_fee_eur(max(1.0, j["value_eur"]), "wise")
+            strength = -sig["deviation_pct"]
+            if sig["z_score"] <= -1.15 and strength > 0.6 and j["amount"] > 0:
+                adv_status = "TAKE_PROFIT"
+                adv = f"{ccy} strong (Z={sig['z_score']:+.2f}σ): favorable to convert {ccy} → EUR (fee ≈ €{leg_fee:.2f})"
+            else:
+                adv_status = "HOLD"
+                adv = f"Hold {ccy} (EUR/{ccy}={j['rate']:.4f}) — swing ({strength:+.2f}%) below Wise fee target"
+        else:
+            adv_status = "HOLD"
+            adv = "Hold balance"
 
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        for env_name, base_url in (
-            ("live", "https://api.transferwise.com"),
-            ("sandbox", "https://api.sandbox.transferwise.tech"),
-        ):
-            p_resp = await client.get(f"{base_url}/v1/profiles", headers=headers)
-            if p_resp.status_code != 200:
-                continue
-            profiles = p_resp.json()
-            if not profiles:
-                return {"connected": False, "reason": "No Wise profiles found"}
-
-            # Prefer personal profile first, or first available
-            prof = next((p for p in profiles if p.get("type") == "personal"), profiles[0])
-            pid = prof["id"]
-
-            b_resp = await client.get(
-                f"{base_url}/v4/profiles/{pid}/balances?types=STANDARD",
-                headers=headers,
-            )
-            if b_resp.status_code != 200:
-                return {
-                    "connected": False,
-                    "environment": env_name,
-                    "reason": f"Wise balances endpoint returned HTTP {b_resp.status_code}",
-                }
-
-            raw_balances = b_resp.json()
-            cfg = await get_config()
-            recompute_signals(cfg)
-
-            jars = []
-            total_eur = 0.0
-            for b in raw_balances:
-                ccy = b.get("currency", "EUR")
-                val = float(b.get("amount", {}).get("value", 0.0))
-                reserved = float(b.get("reservedAmount", {}).get("value", 0.0))
-                if ccy == "EUR":
-                    rate = 1.0
-                    eur_equiv = val
-                else:
-                    rate = float(market_state["rates"].get(ccy, 0.0))
-                    eur_equiv = (val / rate) if rate > 0 else 0.0
-                total_eur += eur_equiv
-
-                sig = market_state["signals"].get(ccy)
-                if ccy == "EUR":
-                    best_buy = [
-                        s
-                        for s in market_state["signals"].values()
-                        if s["deviation_pct"] >= (wise_fee_rt + 0.35) and s["z_score"] >= 1.25
-                    ]
-                    best_buy.sort(key=lambda x: x["deviation_pct"], reverse=True)
-                    if best_buy:
-                        top = best_buy[0]
-                        net_edge = round(top["deviation_pct"] - wise_fee_rt, 2)
-                        advice_status = "OPPORTUNITY"
-                        advice_text = (
-                            f"Consider EUR → {top['currency']} in Wise App "
-                            f"(Z={top['z_score']:+.2f}σ, +{net_edge:.2f}% net edge after Wise {wise_fee_rt}% round-trip fee)"
-                        )
-                    else:
-                        advice_status = "HOLD"
-                        advice_text = (
-                            f"Hold EUR — no foreign currency currently beats Wise's {wise_fee_rt}% round-trip fee hurdle"
-                        )
-                elif sig:
-                    # Holding foreign currency: converting back to EUR gains when EUR/CCY drops below SMA20 by > one-way Wise fee
-                    ccy_strength_pct = -sig["deviation_pct"]
-                    net_vs_sma = round(ccy_strength_pct - wise_fee_oneway, 2)
-                    if sig["z_score"] <= -1.15 and net_vs_sma >= 0.25 and val > 0:
-                        advice_status = "TAKE_PROFIT"
-                        advice_text = (
-                            f"{ccy} is strong vs 20d mean (Z={sig['z_score']:+.2f}σ): "
-                            f"favorable window to convert {ccy} → EUR (+{net_vs_sma:.2f}% net of Wise {wise_fee_oneway}% fee)"
-                        )
-                    else:
-                        advice_status = "HOLD"
-                        advice_text = (
-                            f"Hold {ccy} (EUR/{ccy}={rate:.4f}, Z={sig['z_score']:+.2f}σ) — "
-                            f"swing vs 20d mean ({ccy_strength_pct:+.2f}%) below Wise {wise_fee_oneway}% fee target"
-                        )
-                else:
-                    advice_status = "HOLD"
-                    advice_text = "Hold balance"
-
-                jars.append(
-                    {
-                        "currency": ccy,
-                        "amount": round(val, 2),
-                        "reserved_amount": round(reserved, 2),
-                        "eur_equivalent": round(eur_equiv, 2),
-                        "live_eur_rate": round(rate, 5),
-                        "advice_status": advice_status,
-                        "advice": advice_text,
-                    }
-                )
-
-            return {
-                "connected": True,
-                "environment": env_name,
-                "profile_type": prof.get("type", "personal"),
-                "access_mode": "Read-Only Personal Token (PSD2/ToS Safe)",
-                "total_equity_eur": round(total_eur, 2),
-                "wise_oneway_fee_pct": wise_fee_oneway,
-                "wise_roundtrip_fee_pct": wise_fee_rt,
-                "balances": jars,
-                "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        enriched.append(
+            {
+                "currency": ccy,
+                "amount": j["amount"],
+                "eur_equivalent": j["value_eur"],
+                "live_eur_rate": j["rate"],
+                "advice_status": adv_status,
+                "advice": adv,
             }
+        )
 
-    return {"connected": False, "reason": "Wise API authentication rejected (check token)"}
+    return {
+        "connected": True,
+        "environment": market_state["wise_env"],
+        "access_mode": "Read-Only Personal Token (Synced)",
+        "total_equity_eur": market_state["wise_live_total_eur"],
+        "balances": enriched,
+        "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
 
 
 async def broadcast_snapshot() -> None:
@@ -898,6 +948,8 @@ async def background_fx_worker(stop_event: asyncio.Event) -> None:
             await asyncio.sleep(30)
             tick += 1
             await refresh_market_rates(include_history=(tick % 60 == 0))
+            if tick % 2 == 0:
+                await poll_wise_live_balances()
             await evaluate_autopilot_cycle()
             if tick % 10 == 0:
                 await record_equity_snapshot()
