@@ -157,6 +157,7 @@ a {
 .btn-primary,
 .btn-secondary,
 .btn-accent,
+.btn-metrics,
 .btn-ghost,
 .btn-danger {
   display: inline-flex;
@@ -192,6 +193,19 @@ a {
 
 .btn-accent:hover {
   background: rgba(56, 189, 248, 0.24);
+}
+
+.btn-metrics {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #6ee7b7 !important;
+  padding: 0.44rem 0.9rem;
+}
+
+.btn-metrics:hover {
+  background: rgba(16, 185, 129, 0.26);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.22);
 }
 
 .btn-secondary {

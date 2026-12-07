@@ -19,7 +19,7 @@ variable "domain_name" {
 variable "public_subdomains" {
   type        = list(string)
   description = "Subdomains routed through Cloudflare Tunnel into K3s Traefik Ingress ('@' = apex domain)"
-  default     = ["@", "www", "app", "whoami"]
+  default     = ["@", "www", "app", "whoami", "grafana"]
 }
 
 variable "cloudflare_api_token" {

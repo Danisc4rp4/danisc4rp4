@@ -4,12 +4,20 @@ import json
 import logging
 import os
 import socket
+import time
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
 
 from . import db
 from .schemas import (
@@ -31,6 +39,23 @@ logger = logging.getLogger("portfolio-api")
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "danisc4rp4-admin")
+
+HTTP_REQUESTS_TOTAL = Counter(
+    "portfolio_http_requests_total",
+    "Total HTTP requests handled by portfolio-api",
+    ["method", "route", "status"],
+)
+HTTP_REQUEST_DURATION = Histogram(
+    "portfolio_http_request_duration_seconds",
+    "HTTP request latency in seconds",
+    ["method", "route"],
+    buckets=(0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5),
+)
+SSE_ACTIVE_CLIENTS = Gauge(
+    "portfolio_sse_active_clients",
+    "Number of currently connected SSE live-sync browser streams",
+    ["pod"],
+)
 
 
 @asynccontextmanager
@@ -61,6 +86,33 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def prometheus_middleware(request: Request, call_next):
+    path = request.url.path
+    if path in ("/metrics", "/api/portfolio/events"):
+        return await call_next(request)
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed = time.perf_counter() - start
+    route_obj = request.scope.get("route")
+    route_label = getattr(route_obj, "path", path)
+    HTTP_REQUESTS_TOTAL.labels(
+        method=request.method,
+        route=route_label,
+        status=str(response.status_code),
+    ).inc()
+    HTTP_REQUEST_DURATION.labels(method=request.method, route=route_label).observe(
+        elapsed
+    )
+    return response
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics():
+    SSE_ACTIVE_CLIENTS.labels(pod=POD_NAME).set(len(db.sse_subscribers))
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 def verify_admin(authorization: str | None = Header(default=None)) -> None:
@@ -133,6 +185,7 @@ async def get_full_cv():
 async def stream_cv_events(request: Request):
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=128)
     db.sse_subscribers.add(queue)
+    SSE_ACTIVE_CLIENTS.labels(pod=POD_NAME).set(len(db.sse_subscribers))
 
     async def event_generator() -> AsyncGenerator[str, None]:
         try:
@@ -148,6 +201,7 @@ async def stream_cv_events(request: Request):
                     yield f": keepalive {POD_NAME}\n\n"
         finally:
             db.sse_subscribers.discard(queue)
+            SSE_ACTIVE_CLIENTS.labels(pod=POD_NAME).set(len(db.sse_subscribers))
 
     return StreamingResponse(
         event_generator(),

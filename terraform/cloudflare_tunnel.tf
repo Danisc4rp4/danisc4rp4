@@ -93,6 +93,11 @@ resource "kubernetes_deployment" "cloudflared" {
         labels = {
           app = "cloudflared"
         }
+        annotations = {
+          "prometheus.io/scrape" = "true"
+          "prometheus.io/port"   = "2000"
+          "prometheus.io/path"   = "/metrics"
+        }
       }
 
       spec {

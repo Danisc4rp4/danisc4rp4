@@ -59,6 +59,15 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
           <a href="#projects">Projects</a>
           <a href="#experience">Experience</a>
           <a href="#education">Education</a>
+          <a
+            href="https://grafana.danisc4rp4.com"
+            target="_blank"
+            rel="noreferrer"
+            className="btn-metrics"
+            title="Public real-time Prometheus & Grafana dashboards"
+          >
+            📊 Live Metrics ↗
+          </a>
           <button
             type="button"
             className="btn-ghost"
@@ -123,6 +132,14 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
                 GitHub Profile ↗
               </a>
             )}
+            <a
+              href="https://grafana.danisc4rp4.com"
+              target="_blank"
+              rel="noreferrer"
+              className="btn-metrics"
+            >
+              📊 Live Cluster Metrics (Grafana) ↗
+            </a>
             {profile.email && (
               <a href={`mailto:${profile.email}`} className="btn-secondary">
                 ✉ {profile.email}

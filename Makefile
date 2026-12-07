@@ -71,5 +71,7 @@ status: ## Check cluster nodes, tunnel pods, Flux sync, and Portfolio Pods/DB/In
 	kubectl get pods -n cloudflared || true
 	@echo "\n=== Flux GitOps ==="
 	flux get all || true
+	@echo "\n=== Monitoring (Prometheus & Grafana) ==="
+	kubectl get pods,sts,pvc,svc,ingress -n monitoring || true
 	@echo "\n=== Portfolio Workloads, DB & Ingress ==="
 	kubectl get pods,sts,pvc,svc,ingress -n danisc4rp4-apps || true
