@@ -394,10 +394,23 @@
       <div class="section-title">
         <h2>⚡ Operator Command Deck (Authenticated)</h2>
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+          <button type="button" class="btn" onclick="loadWiseAccount()">↻ Refresh Wise Live</button>
           <button id="toggle-auto-btn" class="btn btn-primary" onclick="toggleAutopilot()">Toggle Auto-Pilot</button>
           <button class="btn btn-danger" onclick="resetWallet()">↺ Reset €1,000 Paper Wallet</button>
           <button class="btn" onclick="lockOperator()">Lock</button>
         </div>
+      </div>
+
+      <!-- Private Real Wise Live Account Panel (ADMIN_TOKEN only) -->
+      <div id="wise-live-box" style="background:rgba(5,8,17,0.75);border:1px solid rgba(16,185,129,0.38);border-radius:12px;padding:1rem 1.15rem;margin-bottom:1.15rem">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.7rem">
+          <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
+            <strong>🏦 Connected Wise Live Account (Private View)</strong>
+            <span id="wise-conn-pill" class="pill info">Checking Wise API...</span>
+          </div>
+          <div id="wise-total-eur" class="mono" style="font-size:1.1rem;font-weight:800;color:var(--emerald)"></div>
+        </div>
+        <div id="wise-jars-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0.75rem"></div>
       </div>
 
       <div class="op-grid">
@@ -600,8 +613,51 @@
       const panel = document.getElementById("operator-panel");
       if (adminToken) {
         panel.classList.add("unlocked");
+        loadWiseAccount();
       } else {
         panel.classList.remove("unlocked");
+        document.getElementById("wise-jars-grid").innerHTML = "";
+        document.getElementById("wise-total-eur").textContent = "";
+      }
+    }
+
+    async function loadWiseAccount() {
+      if (!adminToken) return;
+      const pill = document.getElementById("wise-conn-pill");
+      const grid = document.getElementById("wise-jars-grid");
+      const totalEl = document.getElementById("wise-total-eur");
+      try {
+        const w = await apiAdmin("/api/monetise/wise/account", "GET");
+        if (!w.connected) {
+          pill.className = "pill warn";
+          pill.textContent = w.reason || "Wise Disconnected";
+          return;
+        }
+        pill.className = "pill live";
+        pill.textContent = `WISE ${w.environment.toUpperCase()} · ${w.access_mode}`;
+        totalEl.textContent = `Total Wise Value: €${w.total_equity_eur.toFixed(2)}`;
+        grid.innerHTML = w.balances.map((j) => {
+          let advCls = "info";
+          if (j.advice_status === "OPPORTUNITY" || j.advice_status === "TAKE_PROFIT") advCls = "live";
+          return `
+            <div style="background:rgba(15,23,42,0.88);border:1px solid var(--border);border-radius:10px;padding:0.85rem">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.3rem">
+                <strong style="color:var(--cyan);font-size:0.95rem">Wise ${j.currency} Balance</strong>
+                <span class="mono" style="color:var(--muted);font-size:0.78rem">≈ €${j.eur_equivalent.toFixed(2)}</span>
+              </div>
+              <div class="mono" style="font-size:1.3rem;font-weight:800;margin-bottom:0.45rem">
+                ${j.amount.toFixed(2)} ${j.currency}
+              </div>
+              <div style="font-size:0.78rem;color:#cbd5e1;border-top:1px solid var(--border);padding-top:0.45rem">
+                <span class="pill ${advCls}" style="margin-bottom:0.3rem">${j.advice_status}</span>
+                <div>${j.advice}</div>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } catch (e) {
+        pill.className = "pill danger";
+        pill.textContent = "Auth Error: " + e.message;
       }
     }
 

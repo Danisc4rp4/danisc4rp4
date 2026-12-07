@@ -6,7 +6,7 @@ API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
 WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
 MONETISE_IMAGE := ghcr.io/danisc4rp4/monetise:latest
 
-.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
+.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token wise-secret-set secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -49,6 +49,11 @@ admin-token: ## Print your secret ADMIN_TOKEN from macOS Keychain in your local 
 sops-edit: ## Edit encrypted Kubernetes Secrets (portfolio-secrets.sops.yaml) using age key from macOS Keychain
 	SOPS_AGE_KEY="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-sops-age-key" -w)" \
 	sops apps/base/portfolio-secrets.sops.yaml
+
+wise-secret-set: ## Rotate Wise Read-Only API Token in macOS Keychain + SOPS secret
+	@read -r -s -p "Paste Wise Read-Only API Token: " wtok && echo "" && \
+	security add-generic-password -a "$$USER" -s "danisc4rp4-wise-api-token" -w "$$wtok" -U && \
+	echo "✓ Saved Wise token in macOS Keychain (run 'make sops-edit' to update cluster secret)"
 
 secret-set: ## Store Cloudflare API Token securely in macOS Encrypted Keychain (never on disk/Git)
 	@read -r -s -p "Paste Cloudflare API Token: " tok && echo "" && \

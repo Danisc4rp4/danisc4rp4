@@ -34,6 +34,11 @@ spec:
                 secretKeyRef:
                   name: portfolio-secrets
                   key: ADMIN_TOKEN
+            - name: WISE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: portfolio-secrets
+                  key: WISE_API_TOKEN
           readinessProbe:
             httpGet:
               path: /api/monetise/health

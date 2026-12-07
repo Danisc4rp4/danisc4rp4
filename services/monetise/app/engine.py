@@ -15,7 +15,10 @@ DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://portfolio:portfolio@postgres.danisc4rp4-apps.svc.cluster.local:5432/portfolio",
 )
-WISE_SANDBOX_TOKEN = os.getenv("WISE_SANDBOX_TOKEN", "").strip()
+WISE_API_TOKEN = (
+    os.getenv("WISE_API_TOKEN", "").strip()
+    or os.getenv("WISE_SANDBOX_TOKEN", "").strip()
+)
 
 CURRENCIES = ["USD", "GBP", "CHF", "NOK", "JPY", "CAD", "AUD"]
 
@@ -264,24 +267,32 @@ async def refresh_market_rates(include_history: bool = False) -> None:
             except Exception as exc:
                 logger.warning("Historical ECB fetch warning: %s", exc)
 
-        # Intraday live FX refresh
+        # Intraday live FX refresh (prefer real Wise API when WISE_API_TOKEN is set)
         fetched_live = False
-        if WISE_SANDBOX_TOKEN:
-            try:
-                resp = await client.get(
-                    "https://api.sandbox.transferwise.tech/v1/rates?source=EUR",
-                    headers={"Authorization": f"Bearer {WISE_SANDBOX_TOKEN}"},
-                )
-                if resp.status_code == 200:
-                    for item in resp.json():
-                        tgt = item.get("target")
-                        if tgt in CURRENCIES:
-                            market_state["rates"][tgt] = float(item["rate"])
-                    market_state["wise_sandbox_connected"] = True
-                    market_state["source"] = "Wise Sandbox API + ECB History"
-                    fetched_live = True
-            except Exception as exc:
-                logger.warning("Wise Sandbox rates probe failed: %s", exc)
+        if WISE_API_TOKEN:
+            for env_label, base_url in (
+                ("Wise Live FX API", "https://api.transferwise.com"),
+                ("Wise Sandbox FX API", "https://api.sandbox.transferwise.tech"),
+            ):
+                try:
+                    resp = await client.get(
+                        f"{base_url}/v1/rates?source=EUR",
+                        headers={
+                            "Authorization": f"Bearer {WISE_API_TOKEN}",
+                            "User-Agent": "danisc4rp4-monetise/1.0",
+                        },
+                    )
+                    if resp.status_code == 200:
+                        for item in resp.json():
+                            tgt = item.get("target")
+                            if tgt in CURRENCIES:
+                                market_state["rates"][tgt] = float(item["rate"])
+                        market_state["wise_sandbox_connected"] = True
+                        market_state["source"] = f"{env_label} + ECB 90d History"
+                        fetched_live = True
+                        break
+                except Exception as exc:
+                    logger.warning("%s probe warning: %s", env_label, exc)
 
         if not fetched_live:
             try:
@@ -736,6 +747,133 @@ async def run_comparative_backtest(
         "broker": _simulate(FEE_PROFILES["broker"]["fee_pct"]),
         "wise": _simulate(FEE_PROFILES["wise"]["fee_pct"]),
     }
+
+
+async def fetch_private_wise_account() -> Dict[str, Any]:
+    """Fetch real Wise multi-currency balances & fee-aware conversion advice.
+    Strictly invoked ONLY by authenticated ADMIN_TOKEN requests — never exposed publicly.
+    """
+    if not WISE_API_TOKEN:
+        return {"connected": False, "reason": "WISE_API_TOKEN secret not configured"}
+
+    headers = {
+        "Authorization": f"Bearer {WISE_API_TOKEN}",
+        "User-Agent": "danisc4rp4-monetise/1.0",
+    }
+    wise_fee_oneway = FEE_PROFILES["wise"]["fee_pct"]
+    wise_fee_rt = FEE_PROFILES["wise"]["roundtrip_pct"]
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for env_name, base_url in (
+            ("live", "https://api.transferwise.com"),
+            ("sandbox", "https://api.sandbox.transferwise.tech"),
+        ):
+            p_resp = await client.get(f"{base_url}/v1/profiles", headers=headers)
+            if p_resp.status_code != 200:
+                continue
+            profiles = p_resp.json()
+            if not profiles:
+                return {"connected": False, "reason": "No Wise profiles found"}
+
+            # Prefer personal profile first, or first available
+            prof = next((p for p in profiles if p.get("type") == "personal"), profiles[0])
+            pid = prof["id"]
+
+            b_resp = await client.get(
+                f"{base_url}/v4/profiles/{pid}/balances?types=STANDARD",
+                headers=headers,
+            )
+            if b_resp.status_code != 200:
+                return {
+                    "connected": False,
+                    "environment": env_name,
+                    "reason": f"Wise balances endpoint returned HTTP {b_resp.status_code}",
+                }
+
+            raw_balances = b_resp.json()
+            cfg = await get_config()
+            recompute_signals(cfg)
+
+            jars = []
+            total_eur = 0.0
+            for b in raw_balances:
+                ccy = b.get("currency", "EUR")
+                val = float(b.get("amount", {}).get("value", 0.0))
+                reserved = float(b.get("reservedAmount", {}).get("value", 0.0))
+                if ccy == "EUR":
+                    rate = 1.0
+                    eur_equiv = val
+                else:
+                    rate = float(market_state["rates"].get(ccy, 0.0))
+                    eur_equiv = (val / rate) if rate > 0 else 0.0
+                total_eur += eur_equiv
+
+                sig = market_state["signals"].get(ccy)
+                if ccy == "EUR":
+                    best_buy = [
+                        s
+                        for s in market_state["signals"].values()
+                        if s["deviation_pct"] >= (wise_fee_rt + 0.35) and s["z_score"] >= 1.25
+                    ]
+                    best_buy.sort(key=lambda x: x["deviation_pct"], reverse=True)
+                    if best_buy:
+                        top = best_buy[0]
+                        net_edge = round(top["deviation_pct"] - wise_fee_rt, 2)
+                        advice_status = "OPPORTUNITY"
+                        advice_text = (
+                            f"Consider EUR → {top['currency']} in Wise App "
+                            f"(Z={top['z_score']:+.2f}σ, +{net_edge:.2f}% net edge after Wise {wise_fee_rt}% round-trip fee)"
+                        )
+                    else:
+                        advice_status = "HOLD"
+                        advice_text = (
+                            f"Hold EUR — no foreign currency currently beats Wise's {wise_fee_rt}% round-trip fee hurdle"
+                        )
+                elif sig:
+                    # Holding foreign currency: converting back to EUR gains when EUR/CCY drops below SMA20 by > one-way Wise fee
+                    ccy_strength_pct = -sig["deviation_pct"]
+                    net_vs_sma = round(ccy_strength_pct - wise_fee_oneway, 2)
+                    if sig["z_score"] <= -1.15 and net_vs_sma >= 0.25 and val > 0:
+                        advice_status = "TAKE_PROFIT"
+                        advice_text = (
+                            f"{ccy} is strong vs 20d mean (Z={sig['z_score']:+.2f}σ): "
+                            f"favorable window to convert {ccy} → EUR (+{net_vs_sma:.2f}% net of Wise {wise_fee_oneway}% fee)"
+                        )
+                    else:
+                        advice_status = "HOLD"
+                        advice_text = (
+                            f"Hold {ccy} (EUR/{ccy}={rate:.4f}, Z={sig['z_score']:+.2f}σ) — "
+                            f"swing vs 20d mean ({ccy_strength_pct:+.2f}%) below Wise {wise_fee_oneway}% fee target"
+                        )
+                else:
+                    advice_status = "HOLD"
+                    advice_text = "Hold balance"
+
+                jars.append(
+                    {
+                        "currency": ccy,
+                        "amount": round(val, 2),
+                        "reserved_amount": round(reserved, 2),
+                        "eur_equivalent": round(eur_equiv, 2),
+                        "live_eur_rate": round(rate, 5),
+                        "advice_status": advice_status,
+                        "advice": advice_text,
+                    }
+                )
+
+            return {
+                "connected": True,
+                "environment": env_name,
+                "profile_type": prof.get("type", "personal"),
+                "access_mode": "Read-Only Personal Token (PSD2/ToS Safe)",
+                "total_equity_eur": round(total_eur, 2),
+                "wise_oneway_fee_pct": wise_fee_oneway,
+                "wise_roundtrip_fee_pct": wise_fee_rt,
+                "balances": jars,
+                "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            }
+
+    return {"connected": False, "reason": "Wise API authentication rejected (check token)"}
 
 
 async def broadcast_snapshot() -> None:

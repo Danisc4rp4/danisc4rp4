@@ -125,6 +125,11 @@ async def verify_auth():
     return {"authenticated": True, "pod": POD_NAME}
 
 
+@app.get("/api/monetise/wise/account", dependencies=[Depends(verify_admin)])
+async def get_private_wise_account():
+    return await engine.fetch_private_wise_account()
+
+
 @app.get("/api/monetise/state")
 async def get_state():
     return await engine.get_portfolio_snapshot()
