@@ -11,6 +11,7 @@ import httpx
 
 from .multihop import compute_cross_z_score, scan_multihop_cycles
 from .planner import build_guided_plan
+from . import stocks
 
 logger = logging.getLogger("monetise.engine")
 
@@ -161,6 +162,7 @@ async def init_db() -> asyncpg.Pool:
 
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA_SQL)
+        await stocks.init_stock_tables(conn)
         cfg_exists = await conn.fetchval("SELECT COUNT(*) FROM monetise_config WHERE id = 1")
         if not cfg_exists:
             await conn.execute(
@@ -804,6 +806,7 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         "equity_curve": equity_curve,
         "multihop": multihop_report,
         "guided_plan": await get_guided_plan_snapshot(),
+        "stock_plan": await stocks.get_stock_plan_snapshot(pool, lot_eur),
     }
 
 

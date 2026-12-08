@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Monetise | Assistente Cambi Wise</title>
+  <title>Monetise | Assistente Wise &amp; Azioni</title>
   <style>
     :root {
       --bg: #050811;
@@ -104,7 +104,47 @@
     .pill.done { background: rgba(16, 185, 129, 0.22); color: #a7f3d0; border-color: #10b981; }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
 
-    main { padding: 2rem 0 4rem; }
+    main { padding: 1.5rem 0 4rem; }
+
+    /* TAB SWITCHER */
+    .mode-tabs {
+      display: inline-flex;
+      gap: 0.4rem;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border);
+      padding: 0.35rem;
+      border-radius: 14px;
+      margin-bottom: 1.35rem;
+    }
+    .mode-tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 0.92rem;
+      padding: 0.58rem 1.15rem;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .mode-tab:hover { color: var(--text); }
+    .mode-tab.active {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(56, 189, 248, 0.24));
+      color: #f8fafc;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .info-note {
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 14px;
+      padding: 0.95rem 1.2rem;
+      font-size: 0.86rem;
+      color: #cbd5e1;
+      margin-bottom: 1.4rem;
+    }
+    .info-note strong { color: #f8fafc; }
 
     .card {
       background: var(--card);
@@ -334,7 +374,7 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-logo">💱 MONETISE <span style="color:var(--cyan)">· Assistente Wise</span></div>
+        <div class="brand-logo">💱 MONETISE <span style="color:var(--cyan)">· Valute &amp; Azioni</span></div>
         <span id="sse-badge" class="pill live"><span class="dot"></span> WISE LIVE</span>
       </div>
       <div class="nav-actions">
@@ -351,7 +391,8 @@
         <h2>🔐 Area Operatore Privata (Saldi Reali Wise &amp; Impostazioni)</h2>
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
           <button type="button" class="btn" onclick="loadWiseAccount()">↻ Aggiorna Saldi Wise</button>
-          <button type="button" class="btn btn-danger" onclick="resetMission()">↺ Azzera Missione Attuale</button>
+          <button type="button" class="btn btn-danger" onclick="resetMission()">↺ Azzera Missione Wise</button>
+          <button type="button" class="btn btn-danger" onclick="resetStockMission()">↺ Azzera Missione Azioni</button>
           <button type="button" class="btn" onclick="lockOperator()">Blocca</button>
         </div>
       </div>
@@ -370,6 +411,14 @@
       </form>
     </section>
 
+    <!-- MODE TABS -->
+    <div class="mode-tabs" role="tablist">
+      <button id="tab-btn-fx" type="button" class="mode-tab active" onclick="switchTab('fx')">💱 Valute (Wise)</button>
+      <button id="tab-btn-stocks" type="button" class="mode-tab" onclick="switchTab('stocks')">📈 Azioni (€1 → €1.01)</button>
+    </div>
+
+    <!-- ==================== TAB 1: WISE FX ==================== -->
+    <div id="tab-fx" class="tab-pane active">
     <!-- 1. HERO: PROSSIMA MOSSA -->
     <section id="hero-card" class="card hero-move state-wait">
       <div class="hero-eyebrow">
@@ -436,6 +485,83 @@
         </table>
       </div>
     </details>
+    </div>
+
+    <!-- ==================== TAB 2: STOCKS ==================== -->
+    <div id="tab-stocks" class="tab-pane">
+      <div class="info-note">
+        💡 <strong>Nota su Wise e Azioni:</strong> in Italia Wise non permette di comprare singole azioni. Per mettere <strong>€1.00</strong> su azioni europee in Euro a <strong>€0 commissioni</strong> (così basta un semplice <strong>+1%</strong> per arrivare a €1.01), puoi usare un broker con frazioni da €1 come <strong>Trading 212</strong> (anche in modalità <strong>Conto Demo gratis</strong> per provare senza rischi).
+      </div>
+
+      <!-- 1. STOCK HERO: PROSSIMA MOSSA -->
+      <section id="stock-hero-card" class="card hero-move state-wait">
+        <div class="hero-eyebrow">
+          <span id="stock-hero-pill" class="pill wait"><span class="dot"></span> ANALISI BORSA IN CORSO...</span>
+          <span id="stock-last-sync" class="mono" style="font-size:0.76rem;color:var(--muted)">Aggiornamento Borsa ogni 60s</span>
+        </div>
+
+        <div id="stock-event-banner" class="event-banner"></div>
+        <div id="stock-recalc-banner" class="recalc-banner"></div>
+
+        <h1 id="stock-hero-headline" class="hero-title">Caricamento prezzi azioni europee...</h1>
+        <p id="stock-hero-sub" class="hero-sub">Sto analizzando le principali azioni europee in Euro (Milano, Francoforte, Parigi, Amsterdam) sugli ultimi 90 giorni.</p>
+
+        <div class="hero-footer">
+          <div class="mini-stats">
+            <div class="mini-stat">
+              <span>Somma Piano</span>
+              <strong id="stock-stat-start" class="mono">€1.00</strong>
+            </div>
+            <div class="mini-stat">
+              <span>Obiettivo Minimo</span>
+              <strong id="stock-stat-goal" class="mono pos">≥ €1.01</strong>
+            </div>
+            <div class="mini-stat">
+              <span>Valore Attuale</span>
+              <strong id="stock-stat-curr" class="mono">€1.00</strong>
+            </div>
+            <div class="mini-stat">
+              <span>Cicli Completati</span>
+              <strong id="stock-stat-done" class="mono">0</strong>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:0.55rem;flex-wrap:wrap">
+            <button id="stock-action-btn" type="button" class="btn btn-primary" style="display:none" onclick="confirmStockAction()"></button>
+            <button id="stock-refresh-btn" type="button" class="btn" onclick="refreshStocksNow()">↻ Aggiorna Borsa</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. STOCK PROSPETTO COMPLETO -->
+      <section class="card">
+        <div class="steps-header">
+          <h2>🗺️ Prospetto del Programma Azioni (dall'inizio alla fine)</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Azioni EUR · Fee €0.00 · Storico reale 90g</span>
+        </div>
+        <div id="stock-steps-list" class="steps-list"></div>
+      </section>
+
+      <!-- 3. STOCK LIST COLLAPSIBLE -->
+      <details class="advanced-box">
+        <summary>📈 Mostra tutte le 10 azioni europee monitorate (prezzi live EUR)</summary>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Azione</th>
+                <th>Prezzo Live</th>
+                <th>Oggi</th>
+                <th>Target per ≥ €1.01</th>
+                <th>Toccato in 90g</th>
+                <th>Posizione 90g</th>
+              </tr>
+            </thead>
+            <tbody id="stocks-tbody"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
   </main>
 
   <!-- Admin Token Modal (only triggered at /admin) -->
@@ -461,6 +587,16 @@
   <script>
     let adminToken = sessionStorage.getItem("monetise_admin_token") || "";
     let latestState = null;
+    let activeTab = localStorage.getItem("monetise_active_tab") || "fx";
+
+    function switchTab(tab) {
+      activeTab = tab === "stocks" ? "stocks" : "fx";
+      localStorage.setItem("monetise_active_tab", activeTab);
+      document.getElementById("tab-fx").classList.toggle("active", activeTab === "fx");
+      document.getElementById("tab-stocks").classList.toggle("active", activeTab === "stocks");
+      document.getElementById("tab-btn-fx").classList.toggle("active", activeTab === "fx");
+      document.getElementById("tab-btn-stocks").classList.toggle("active", activeTab === "stocks");
+    }
 
     function showToast(msg, ok = true) {
       const el = document.getElementById("toast");
@@ -574,6 +710,64 @@
         showToast("Missione azzerata!");
       } catch (err) {
         showToast(err.message, false);
+      }
+    }
+
+    async function resetStockMission() {
+      if (!confirm("Vuoi azzerare la missione Azioni attuale e ripartire da un nuovo titolo?")) return;
+      try {
+        const snap = await apiAdmin("/api/monetise/stocks/reset", "POST", {});
+        renderState(snap);
+        showToast("Missione Azioni azzerata!");
+      } catch (err) {
+        showToast(err.message, false);
+      }
+    }
+
+    async function refreshStocksNow() {
+      const btn = document.getElementById("stock-refresh-btn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Aggiorno prezzi...";
+      try {
+        const res = await fetch("/api/monetise/stocks/refresh", { method: "POST" });
+        const data = await res.json();
+        if (data.state) renderState(data.state);
+        showToast(data.detection?.detected ? (data.detection.message || "✓ Operazione rilevata!") : "Prezzi di Borsa aggiornati!");
+      } catch (err) {
+        showToast("Errore aggiornamento Borsa", false);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "↻ Aggiorna Borsa";
+      }
+    }
+
+    async function confirmStockAction() {
+      const sp = latestState?.stock_plan;
+      if (!sp) return;
+      const btn = document.getElementById("stock-action-btn");
+      btn.disabled = true;
+      try {
+        let res;
+        if (sp.action_type === "BUY" || sp.action_type === "SWITCH") {
+          res = await fetch("/api/monetise/stocks/confirm-buy", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ symbol: sp.symbol, amount_eur: sp.action_amount_eur || 1.0 })
+          });
+        } else if (sp.action_type === "SELL") {
+          res = await fetch("/api/monetise/stocks/confirm-sell", { method: "POST" });
+        }
+        if (res && res.ok) {
+          const snap = await res.json();
+          renderState(snap);
+          showToast(sp.action_type === "SELL" ? "🎉 Vendita registrata — missione completata!" : "✓ Acquisto registrato! Monitoro il target di vendita.");
+        } else {
+          showToast("Errore salvataggio operazione", false);
+        }
+      } catch (err) {
+        showToast("Errore di rete", false);
+      } finally {
+        btn.disabled = false;
       }
     }
 
@@ -704,9 +898,129 @@
           <td class="mono ${s.deviation_pct >= 0 ? "pos" : "neg"}">${s.deviation_pct >= 0 ? "+" : ""}${s.deviation_pct.toFixed(2)}% vs media</td>
         </tr>
       `).join("");
+
+      renderStockPlan(data.stock_plan);
+    }
+
+    function renderStockPlan(sp) {
+      if (!sp) return;
+      const heroCard = document.getElementById("stock-hero-card");
+      const heroPill = document.getElementById("stock-hero-pill");
+      const isAction = sp.action_status === "ACTION_NOW" || sp.action_status === "RECALCULATED";
+      heroCard.className = "card hero-move " + (isAction ? "state-action" : "state-wait");
+
+      if (sp.action_status === "RECALCULATED") {
+        heroPill.className = "pill recalc";
+        heroPill.innerHTML = '<span class="dot"></span> 🔄 PIANO RICALCOLATO — CAMBIA TITOLO';
+      } else if (sp.action_type === "BUY") {
+        heroPill.className = "pill live";
+        heroPill.innerHTML = '<span class="dot"></span> 🟢 PROSSIMA MOSSA: COMPRA ADESSO';
+      } else if (sp.action_type === "SELL") {
+        heroPill.className = "pill live";
+        heroPill.innerHTML = '<span class="dot"></span> 🟢 PROSSIMA MOSSA: VENDI ADESSO';
+      } else {
+        heroPill.className = "pill wait";
+        heroPill.innerHTML = '<span class="dot"></span> ⏳ ASPETTA — MONITORAGGIO LIVE';
+      }
+
+      document.getElementById("stock-hero-headline").textContent = sp.headline;
+      document.getElementById("stock-hero-sub").textContent = sp.subheadline;
+      const syncTag = sp.t212_connected ? ` · Trading 212 (${sp.t212_env}) connesso` : "";
+      document.getElementById("stock-last-sync").textContent = sp.updated_at
+        ? "Ultimo prezzo Borsa: " + new Date(sp.updated_at).toLocaleTimeString() + syncTag
+        : "Caricamento prezzi...";
+
+      const evBanner = document.getElementById("stock-event-banner");
+      if (sp.last_event_message) {
+        evBanner.style.display = "block";
+        evBanner.textContent = sp.last_event_message;
+      } else {
+        evBanner.style.display = "none";
+      }
+
+      const recBanner = document.getElementById("stock-recalc-banner");
+      if (sp.recalc_reason) {
+        recBanner.style.display = "block";
+        recBanner.textContent = "🔄 " + sp.recalc_reason;
+      } else {
+        recBanner.style.display = "none";
+      }
+
+      document.getElementById("stock-stat-start").textContent = `€${sp.start_eur.toFixed(2)}`;
+      document.getElementById("stock-stat-goal").textContent = `≥ €${sp.goal_eur.toFixed(2)}`;
+      const curEl = document.getElementById("stock-stat-curr");
+      curEl.textContent = `€${sp.current_value_eur.toFixed(2)}`;
+      curEl.className = "mono " + (sp.current_value_eur >= sp.goal_eur ? "pos" : (sp.current_value_eur < sp.start_eur ? "neg" : ""));
+      document.getElementById("stock-stat-done").textContent =
+        `${sp.completed_missions_count || 0}${sp.total_realized_gain_eur ? ` (${sp.total_realized_gain_eur >= 0 ? "+" : ""}€${sp.total_realized_gain_eur.toFixed(2)})` : ""}`;
+
+      const actBtn = document.getElementById("stock-action-btn");
+      if (sp.action_type === "BUY") {
+        actBtn.style.display = "inline-flex";
+        actBtn.textContent = `✓ Ho comprato €${sp.action_amount_eur.toFixed(2)} di ${sp.name}`;
+      } else if (sp.action_type === "SWITCH") {
+        actBtn.style.display = "inline-flex";
+        actBtn.textContent = `✓ Ho spostato su ${sp.name}`;
+      } else if (sp.action_type === "SELL") {
+        actBtn.style.display = "inline-flex";
+        actBtn.textContent = `✓ Ho venduto ${sp.name} — Chiudi missione`;
+      } else {
+        actBtn.style.display = "none";
+      }
+
+      document.getElementById("stock-steps-list").innerHTML = (sp.steps || []).map((st) => {
+        let cardCls = "";
+        let badgeCls = "wait";
+        let badgeTxt = "🔒 SUCCESSIVA";
+        let numTxt = st.step_num;
+
+        if (st.status === "DONE") {
+          cardCls = "step-done";
+          badgeCls = "done";
+          badgeTxt = "✅ FATTO";
+          numTxt = "✓";
+        } else if (st.status === "ACTION_NOW") {
+          cardCls = "step-now";
+          badgeCls = "live";
+          badgeTxt = "👉 FAI ORA";
+        } else if (st.status === "WAITING") {
+          badgeCls = "wait";
+          badgeTxt = "⏳ IN ATTESA PREZZO";
+        }
+
+        const progHtml = st.status === "WAITING" || st.status === "ACTION_NOW"
+          ? `<div class="prog-track"><div class="prog-fill" style="width:${Math.max(4, st.progress_pct || 0)}%"></div></div>`
+          : "";
+
+        return `
+          <div class="step-card ${cardCls}">
+            <div class="step-num">${numTxt}</div>
+            <div>
+              <div class="step-title">${st.instruction}</div>
+              <div class="step-detail">${st.detail}</div>
+              ${progHtml}
+            </div>
+            <div class="step-badge-col">
+              <span class="pill ${badgeCls}">${badgeTxt}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("stocks-tbody").innerHTML = (sp.stocks || []).map((s) => `
+        <tr>
+          <td><strong>${s.name}</strong> <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></td>
+          <td class="mono">€${s.price.toFixed(2)}</td>
+          <td class="mono ${s.change_pct >= 0 ? "pos" : "neg"}">${s.change_pct >= 0 ? "+" : ""}${s.change_pct.toFixed(2)}%</td>
+          <td class="mono" style="color:var(--cyan)">≥ €${s.target_price.toFixed(2)} (+${s.req_move_pct.toFixed(2)}%)</td>
+          <td class="mono">${s.hits_90d}/${s.total_days}g</td>
+          <td class="mono">${s.is_dip ? '<span class="pos">Sconto (' + s.percentile_90d + '%)</span>' : s.percentile_90d + '%'}</td>
+        </tr>
+      `).join("");
     }
 
     async function boot() {
+      switchTab(activeTab);
       syncOperatorUI();
       if (!adminToken && (window.location.pathname === "/admin" || window.location.hash === "#admin")) {
         openAuthModal();

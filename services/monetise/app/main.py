@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
 from pydantic import BaseModel, Field
 
-from . import engine
+from . import engine, stocks
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
@@ -55,16 +55,26 @@ class SwapRequest(BaseModel):
     amount_in: float = Field(..., gt=0)
 
 
+class StockBuyRequest(BaseModel):
+    symbol: str
+    amount_eur: float = Field(default=1.00, ge=0.50, le=100000.0)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await engine.init_db()
+    assert engine.pool is not None
     stop_event = asyncio.Event()
     worker = asyncio.create_task(engine.background_fx_worker(stop_event))
+    stock_worker = asyncio.create_task(
+        stocks.background_stock_worker(engine.pool, stop_event, engine.broadcast_snapshot)
+    )
     try:
         yield
     finally:
         stop_event.set()
         worker.cancel()
+        stock_worker.cancel()
         await engine.close_db()
 
 
@@ -168,6 +178,44 @@ async def reset_guided_mission():
             """,
             json.dumps(curr_map),
         )
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/stocks/refresh")
+async def refresh_stocks_now():
+    assert engine.pool is not None
+    await stocks.refresh_stock_quotes()
+    await stocks.poll_trading212_positions()
+    det = await stocks.detect_t212_changes(engine.pool)
+    await engine.broadcast_snapshot()
+    snap = await engine.get_portfolio_snapshot()
+    return {"detection": det, "state": snap}
+
+
+@app.post("/api/monetise/stocks/confirm-buy")
+async def confirm_stock_buy(body: StockBuyRequest):
+    assert engine.pool is not None
+    try:
+        await stocks.confirm_stock_buy(engine.pool, body.symbol, body.amount_eur)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/stocks/confirm-sell")
+async def confirm_stock_sell():
+    assert engine.pool is not None
+    await stocks.confirm_stock_sell(engine.pool)
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/stocks/reset", dependencies=[Depends(verify_admin)])
+async def reset_stock_mission():
+    assert engine.pool is not None
+    await stocks.reset_stock_mission(engine.pool)
     await engine.broadcast_snapshot()
     return await engine.get_portfolio_snapshot()
 
