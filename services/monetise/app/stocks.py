@@ -16,7 +16,7 @@ STOCK_UNIVERSE: List[Dict[str, str]] = [
     {"symbol": "ENEL.MI", "t212": "ENELm_EQ", "name": "Enel", "exchange": "Milano", "sector": "Energia"},
     {"symbol": "ISP.MI", "t212": "ISPm_EQ", "name": "Intesa Sanpaolo", "exchange": "Milano", "sector": "Banche"},
     {"symbol": "UCG.MI", "t212": "UCGm_EQ", "name": "UniCredit", "exchange": "Milano", "sector": "Banche"},
-    {"symbol": "STLAM.MI", "t212": "STLAMm_EQ", "name": "Stellantis", "exchange": "Milano", "sector": "Auto"},
+    {"symbol": "STLAM.MI", "t212": "STLAPp_EQ", "name": "Stellantis", "exchange": "Milano/Parigi", "sector": "Auto"},
     {"symbol": "RACE.MI", "t212": "RACEm_EQ", "name": "Ferrari", "exchange": "Milano", "sector": "Lusso/Auto"},
     {"symbol": "SAP.DE", "t212": "SAPd_EQ", "name": "SAP", "exchange": "Francoforte", "sector": "Tech"},
     {"symbol": "SIE.DE", "t212": "SIEd_EQ", "name": "Siemens", "exchange": "Francoforte", "sector": "Industria"},
@@ -61,13 +61,23 @@ def _t212_auth_header() -> str | None:
     return TRADING212_CREDS
 
 
+T212_TICKER_ALIASES: Dict[str, str] = {
+    "STLAP": "STLAM.MI",
+    "STLA": "STLAM.MI",
+}
+
+
 def _match_t212_ticker(t212_ticker: str) -> Dict[str, str]:
-    """Map Trading 212 ticker (e.g. STLAMm_EQ, ENELm_EQ, SAPd_EQ, ASMLa_EQ, MCp_EQ) to our universe."""
+    """Map Trading 212 ticker (e.g. STLAPp_EQ, ENELm_EQ, SAPd_EQ, ASMLa_EQ, MCp_EQ) to our universe."""
     raw = str(t212_ticker or "").strip()
     prefix = raw.split("_")[0]
     upper_prefix = prefix.upper()
     # Try exact base match (stripping trailing lowercase exchange suffix like 'm', 'd', 'p', 'a', 'l')
     stripped = prefix[:-1].upper() if len(prefix) > 2 and prefix[-1].islower() else upper_prefix
+    if stripped in T212_TICKER_ALIASES:
+        return STOCK_MAP[T212_TICKER_ALIASES[stripped]]
+    if upper_prefix in T212_TICKER_ALIASES:
+        return STOCK_MAP[T212_TICKER_ALIASES[upper_prefix]]
     for s in STOCK_UNIVERSE:
         sym_base = s["symbol"].split(".")[0].upper()
         if sym_base in (upper_prefix, stripped):
