@@ -13,16 +13,16 @@ import httpx
 # Trading EUR stocks on a €0-commission EUR fractional broker (e.g. Trading 212 Invest / Demo)
 # has €0.00 trading fee and €0.00 FX fee — so €1.00 -> €1.01 requires only +1.05%!
 STOCK_UNIVERSE: List[Dict[str, str]] = [
-    {"symbol": "ENEL.MI", "name": "Enel", "exchange": "Milano", "sector": "Energia"},
-    {"symbol": "ISP.MI", "name": "Intesa Sanpaolo", "exchange": "Milano", "sector": "Banche"},
-    {"symbol": "UCG.MI", "name": "UniCredit", "exchange": "Milano", "sector": "Banche"},
-    {"symbol": "STLAM.MI", "name": "Stellantis", "exchange": "Milano", "sector": "Auto"},
-    {"symbol": "RACE.MI", "name": "Ferrari", "exchange": "Milano", "sector": "Lusso/Auto"},
-    {"symbol": "SAP.DE", "name": "SAP", "exchange": "Francoforte", "sector": "Tech"},
-    {"symbol": "SIE.DE", "name": "Siemens", "exchange": "Francoforte", "sector": "Industria"},
-    {"symbol": "ASML.AS", "name": "ASML", "exchange": "Amsterdam", "sector": "Semiconduttori"},
-    {"symbol": "MC.PA", "name": "LVMH", "exchange": "Parigi", "sector": "Lusso"},
-    {"symbol": "AIR.PA", "name": "Airbus", "exchange": "Parigi", "sector": "Aerospazio"},
+    {"symbol": "ENEL.MI", "t212": "ENELm_EQ", "name": "Enel", "exchange": "Milano", "sector": "Energia"},
+    {"symbol": "ISP.MI", "t212": "ISPm_EQ", "name": "Intesa Sanpaolo", "exchange": "Milano", "sector": "Banche"},
+    {"symbol": "UCG.MI", "t212": "UCGm_EQ", "name": "UniCredit", "exchange": "Milano", "sector": "Banche"},
+    {"symbol": "STLAM.MI", "t212": "STLAMm_EQ", "name": "Stellantis", "exchange": "Milano", "sector": "Auto"},
+    {"symbol": "RACE.MI", "t212": "RACEm_EQ", "name": "Ferrari", "exchange": "Milano", "sector": "Lusso/Auto"},
+    {"symbol": "SAP.DE", "t212": "SAPd_EQ", "name": "SAP", "exchange": "Francoforte", "sector": "Tech"},
+    {"symbol": "SIE.DE", "t212": "SIEd_EQ", "name": "Siemens", "exchange": "Francoforte", "sector": "Industria"},
+    {"symbol": "ASML.AS", "t212": "ASMLa_EQ", "name": "ASML", "exchange": "Amsterdam", "sector": "Semiconduttori"},
+    {"symbol": "MC.PA", "t212": "MCp_EQ", "name": "LVMH", "exchange": "Parigi", "sector": "Lusso"},
+    {"symbol": "AIR.PA", "t212": "AIRp_EQ", "name": "Airbus", "exchange": "Parigi", "sector": "Aerospazio"},
 ]
 
 STOCK_MAP: Dict[str, Dict[str, str]] = {s["symbol"]: s for s in STOCK_UNIVERSE}
@@ -47,6 +47,8 @@ stock_market_state: Dict[str, Any] = {
     "t212_positions": [],
     "t212_cash_eur": None,
     "t212_total_eur": None,
+    "last_auto_attempt_ts": 0.0,
+    "last_order_error": "",
 }
 
 
@@ -125,6 +127,12 @@ async def init_stock_tables(conn: asyncpg.Connection) -> None:
     await conn.execute(
         "INSERT INTO monetise_stock_mission (id) VALUES (1) ON CONFLICT (id) DO NOTHING"
     )
+    await conn.execute(
+        "ALTER TABLE monetise_stock_mission ADD COLUMN IF NOT EXISTS auto_trade_enabled BOOLEAN NOT NULL DEFAULT TRUE"
+    )
+    await conn.execute(
+        "ALTER TABLE monetise_stock_mission ADD COLUMN IF NOT EXISTS t212_ticker TEXT NOT NULL DEFAULT ''"
+    )
 
 
 async def fetch_single_stock(client: httpx.AsyncClient, meta_info: Dict[str, str]) -> Dict[str, Any] | None:
@@ -185,8 +193,8 @@ async def refresh_stock_quotes() -> None:
         stock_market_state["updated_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
 
 
-async def poll_trading212_positions() -> None:
-    """Read-only sync with Trading 212 API (Demo or Live) using HTTP Basic Auth."""
+async def poll_trading212_positions(include_summary: bool = False) -> None:
+    """Sync with Trading 212 API (Demo or Live) using HTTP Basic Auth, respecting rate limits."""
     auth_hdr = _t212_auth_header()
     if not auth_hdr:
         stock_market_state["t212_connected"] = False
@@ -196,25 +204,57 @@ async def poll_trading212_positions() -> None:
             timeout=8.0,
             headers={"Authorization": auth_hdr, "Accept": "application/json"},
         ) as client:
-            r_sum = await client.get(f"{TRADING212_BASE}/equity/account/summary")
             r_port = await client.get(f"{TRADING212_BASE}/equity/portfolio")
             if r_port.status_code == 200:
                 positions = r_port.json() if isinstance(r_port.json(), list) else []
                 stock_market_state["t212_connected"] = True
                 stock_market_state["t212_positions"] = positions
-            elif r_sum.status_code == 200:
-                stock_market_state["t212_connected"] = True
+            elif r_port.status_code == 429:
+                # Temporary rate limit — keep existing connection status & positions
+                pass
             else:
                 stock_market_state["t212_connected"] = False
 
-            if r_sum.status_code == 200:
-                sdata = r_sum.json()
-                stock_market_state["t212_cash_eur"] = round(
-                    float((sdata.get("cash") or {}).get("availableToTrade", 0.0)), 2
-                )
-                stock_market_state["t212_total_eur"] = round(float(sdata.get("totalValue", 0.0)), 2)
+            if include_summary:
+                r_sum = await client.get(f"{TRADING212_BASE}/equity/account/summary")
+                if r_sum.status_code == 200:
+                    sdata = r_sum.json()
+                    stock_market_state["t212_connected"] = True
+                    stock_market_state["t212_cash_eur"] = round(
+                        float((sdata.get("cash") or {}).get("availableToTrade", 0.0)), 2
+                    )
+                    stock_market_state["t212_total_eur"] = round(float(sdata.get("totalValue", 0.0)), 2)
     except Exception:
-        stock_market_state["t212_connected"] = False
+        pass
+
+
+async def place_t212_market_order(t212_ticker: str, quantity: float) -> Dict[str, Any]:
+    """Execute a real market order on Trading 212 DEMO (strictly locked to demo env for safety)."""
+    if TRADING212_ENV != "demo":
+        return {"ok": False, "error": "Ordini automatici abilitati solo in ambiente DEMO."}
+    auth_hdr = _t212_auth_header()
+    if not auth_hdr:
+        return {"ok": False, "error": "Credenziali Trading 212 non configurate."}
+    payload = {"ticker": t212_ticker, "quantity": round(float(quantity), 4)}
+    try:
+        async with httpx.AsyncClient(
+            timeout=10.0,
+            headers={
+                "Authorization": auth_hdr,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+        ) as client:
+            r = await client.post(f"{TRADING212_BASE}/equity/orders/market", json=payload)
+            if r.status_code in (200, 201):
+                stock_market_state["last_order_error"] = ""
+                return {"ok": True, "order": r.json()}
+            err_txt = r.text[:220]
+            stock_market_state["last_order_error"] = f"HTTP {r.status_code}: {err_txt}"
+            return {"ok": False, "status_code": r.status_code, "error": err_txt}
+    except Exception as exc:
+        stock_market_state["last_order_error"] = str(exc)
+        return {"ok": False, "error": str(exc)}
 
 
 async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
@@ -721,10 +761,13 @@ async def get_stock_plan_snapshot(pool: asyncpg.Pool, lot_eur: float) -> Dict[st
     async with pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM monetise_stock_mission WHERE id = 1")
     mission: Dict[str, Any] | None = None
+    auto_enabled = True
     if row:
+        auto_enabled = bool(row["auto_trade_enabled"])
         mission = {
             "status": row["status"],
             "symbol": row["symbol"],
+            "t212_ticker": row["t212_ticker"],
             "name": row["name"],
             "shares": float(row["shares"]),
             "entry_price_eur": float(row["entry_price_eur"]),
@@ -737,7 +780,178 @@ async def get_stock_plan_snapshot(pool: asyncpg.Pool, lot_eur: float) -> Dict[st
             "completed_missions_count": int(row["completed_missions_count"]),
             "total_realized_gain_eur": round(float(row["total_realized_gain_eur"]), 2),
         }
-    return build_stock_guided_plan(lot_eur=lot_eur, mission=mission)
+    plan = build_stock_guided_plan(lot_eur=lot_eur, mission=mission)
+    plan["auto_trade_enabled"] = auto_enabled
+    plan["t212_cash_eur"] = stock_market_state.get("t212_cash_eur")
+    plan["t212_total_eur"] = stock_market_state.get("t212_total_eur")
+    plan["last_order_error"] = stock_market_state.get("last_order_error", "")
+    return plan
+
+
+async def set_stock_auto_trade(pool: asyncpg.Pool, enabled: bool) -> None:
+    msg = (
+        "🤖 Auto-Pilot Trading 212 Demo ATTIVO: compro e vendo €1 → €1.01 in automatico."
+        if enabled
+        else "⏸️ Auto-Pilot Trading 212 Demo in PAUSA (solo monitoraggio)."
+    )
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE monetise_stock_mission SET auto_trade_enabled = $1, last_event_message = $2, updated_at = NOW() WHERE id = 1",
+            bool(enabled), msg,
+        )
+
+
+async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, force: bool = False) -> Dict[str, Any]:
+    """Automatically execute BUY / SELL / SWITCH market orders on Trading 212 Demo when plan says ACTION_NOW."""
+    if TRADING212_ENV != "demo" or not stock_market_state.get("t212_connected"):
+        return {"executed": False, "reason": "Trading 212 Demo non connesso"}
+
+    now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
+    if not force and (now_ts - float(stock_market_state.get("last_auto_attempt_ts", 0.0))) < 60.0:
+        return {"executed": False, "reason": "cooldown"}
+
+    plan = await get_stock_plan_snapshot(pool, lot_eur)
+    if not force and not plan.get("auto_trade_enabled", True):
+        return {"executed": False, "reason": "auto_trade_disabled"}
+
+    action_type = plan.get("action_type")
+    if action_type not in ("BUY", "SELL", "SWITCH"):
+        return {"executed": False, "reason": "no_action_needed"}
+
+    stock_market_state["last_auto_attempt_ts"] = now_ts
+
+    # --- 1. AUTO BUY (€1.00+ fractional shares) ---
+    if action_type == "BUY":
+        sym = plan.get("symbol", "")
+        meta = STOCK_MAP.get(sym)
+        if not meta or not meta.get("t212"):
+            return {"executed": False, "reason": f"Ticker T212 non mappato per {sym}"}
+        price = float(plan.get("live_price") or 0.0)
+        if price <= 0:
+            return {"executed": False, "reason": "Prezzo non disponibile"}
+        lot = max(1.00, round(float(plan.get("action_amount_eur") or lot_eur), 2))
+        # Round UP to 4 decimals with tiny +€0.02 buffer so Trading 212 never rejects < €1.00 min order
+        qty = math.ceil(((lot + 0.02) / price) * 10000.0) / 10000.0
+        res = await place_t212_market_order(meta["t212"], qty)
+        if not res.get("ok"):
+            err = res.get("error", "Errore ordine")
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE monetise_stock_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+                    f"⚠️ Ordine Demo non eseguito ({meta['name']}): {err[:140]}",
+                )
+            return {"executed": False, "error": err}
+
+        actual_eur = round(qty * price, 2)
+        goal_eur = round(actual_eur + 0.01, 2)
+        step1 = {
+            "step_num": 1,
+            "status": "DONE",
+            "action": "BUY",
+            "symbol": sym,
+            "name": meta["name"],
+            "amount_eur": actual_eur,
+            "shares": round(qty, 5),
+            "live_price": round(price, 4),
+            "target_price": round(price, 4),
+            "instruction": f"🤖 Comprato in automatico €{actual_eur:.2f} di {meta['name']} ({meta['t212']})",
+            "detail": f"Ordine market eseguito su Trading 212 Demo: {qty:.4f} azioni a €{price:.2f}.",
+            "progress_pct": 100,
+        }
+        msg = f"🤖 Acquisto automatico eseguito su Trading 212 Demo: {qty:.4f} {meta['name']} (€{actual_eur:.2f})! Target vendita ≥ €{goal_eur:.2f}."
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE monetise_stock_mission
+                SET status = 'HOLDING', symbol = $1, t212_ticker = $2, name = $3, shares = $4,
+                    entry_price_eur = $5, initial_eur = $6, goal_eur = $7,
+                    started_at = NOW(), completed_steps_json = $8,
+                    recalc_count = 0, recalc_reason = '',
+                    last_event_message = $9, updated_at = NOW()
+                WHERE id = 1
+                """,
+                sym, meta["t212"], meta["name"], qty, price, actual_eur, goal_eur,
+                json.dumps([step1]), msg,
+            )
+        return {"executed": True, "action": "BUY", "message": msg, "order": res.get("order")}
+
+    # --- 2. AUTO SELL (close entire held position at >= €1.01) ---
+    if action_type == "SELL":
+        sym = plan.get("symbol", "")
+        meta = STOCK_MAP.get(sym)
+        t212_pos = next(
+            (p for p in (stock_market_state.get("t212_positions") or [])
+             if _match_t212_ticker(p.get("ticker", ""))["symbol"] == sym),
+            None,
+        )
+        t212_ticker = (t212_pos.get("ticker") if t212_pos else None) or (meta.get("t212") if meta else "")
+        sell_qty = float(t212_pos["quantity"]) if t212_pos else float(plan.get("shares") or 0.0)
+        if not t212_ticker or sell_qty <= 0:
+            return {"executed": False, "reason": "Posizione non trovata su Trading 212 Demo"}
+
+        res = await place_t212_market_order(t212_ticker, -sell_qty)
+        if not res.get("ok"):
+            err = res.get("error", "Errore vendita")
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE monetise_stock_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+                    f"⚠️ Vendita automatica non eseguita ({plan.get('name')}): {err[:140]}",
+                )
+            return {"executed": False, "error": err}
+
+        exit_eur = float(plan.get("current_value_eur") or plan.get("goal_eur") or 1.01)
+        gain = round(exit_eur - float(plan.get("start_eur") or 1.00), 2)
+        msg = f"🎉 Vendita automatica eseguita su Trading 212 Demo: {plan.get('name')} → €{exit_eur:.2f} ({gain:+.2f}€)!"
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE monetise_stock_mission
+                SET status = 'IDLE', symbol = '', t212_ticker = '', name = '', shares = 0.0,
+                    entry_price_eur = 0.0, completed_steps_json = '[]',
+                    recalc_count = 0, recalc_reason = '',
+                    completed_missions_count = completed_missions_count + 1,
+                    total_realized_gain_eur = total_realized_gain_eur + $1,
+                    last_event_message = $2, updated_at = NOW()
+                WHERE id = 1
+                """,
+                gain, msg,
+            )
+        return {"executed": True, "action": "SELL", "message": msg, "order": res.get("order")}
+
+    # --- 3. AUTO SWITCH (recalculated reroute: sell old -> buy new) ---
+    if action_type == "SWITCH":
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow("SELECT * FROM monetise_stock_mission WHERE id = 1")
+        old_sym = row["symbol"] if row else ""
+        t212_pos = next(
+            (p for p in (stock_market_state.get("t212_positions") or [])
+             if _match_t212_ticker(p.get("ticker", ""))["symbol"] == old_sym),
+            None,
+        )
+        if t212_pos and float(t212_pos.get("quantity", 0)) > 0:
+            await place_t212_market_order(t212_pos["ticker"], -float(t212_pos["quantity"]))
+        new_sym = plan.get("symbol", "")
+        meta = STOCK_MAP.get(new_sym)
+        if meta and meta.get("t212"):
+            price = float(plan.get("live_price") or 1.0)
+            amt = max(1.00, float(plan.get("action_amount_eur") or lot_eur))
+            qty = math.ceil(((amt + 0.02) / price) * 10000.0) / 10000.0
+            res = await place_t212_market_order(meta["t212"], qty)
+            if res.get("ok"):
+                msg = f"🔄 Ricalcolo eseguito in automatico su Trading 212 Demo: spostato su {meta['name']} ({qty:.4f} azioni)!"
+                async with pool.acquire() as conn:
+                    await conn.execute(
+                        """
+                        UPDATE monetise_stock_mission
+                        SET symbol = $1, t212_ticker = $2, name = $3, shares = $4,
+                            entry_price_eur = $5, recalc_count = recalc_count + 1,
+                            last_event_message = $6, updated_at = NOW()
+                        WHERE id = 1
+                        """,
+                        new_sym, meta["t212"], meta["name"], qty, price, msg,
+                    )
+                return {"executed": True, "action": "SWITCH", "message": msg}
+    return {"executed": False, "reason": "unhandled"}
 
 
 async def confirm_stock_buy(pool: asyncpg.Pool, symbol: str, amount_eur: float = 1.00) -> Dict[str, Any]:
@@ -768,14 +982,14 @@ async def confirm_stock_buy(pool: asyncpg.Pool, symbol: str, amount_eur: float =
         await conn.execute(
             """
             UPDATE monetise_stock_mission
-            SET status = 'HOLDING', symbol = $1, name = $2, shares = $3,
-                entry_price_eur = $4, initial_eur = $5, goal_eur = $6,
-                started_at = NOW(), completed_steps_json = $7,
+            SET status = 'HOLDING', symbol = $1, t212_ticker = $2, name = $3, shares = $4,
+                entry_price_eur = $5, initial_eur = $6, goal_eur = $7,
+                started_at = NOW(), completed_steps_json = $8,
                 recalc_count = 0, recalc_reason = '',
-                last_event_message = $8, updated_at = NOW()
+                last_event_message = $9, updated_at = NOW()
             WHERE id = 1
             """,
-            symbol, meta["name"], shares, price, lot, goal, json.dumps([step1]), msg,
+            symbol, meta.get("t212", ""), meta["name"], shares, price, lot, goal, json.dumps([step1]), msg,
         )
     return await get_stock_plan_snapshot(pool, lot)
 
@@ -794,7 +1008,7 @@ async def confirm_stock_sell(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[
         await conn.execute(
             """
             UPDATE monetise_stock_mission
-            SET status = 'IDLE', symbol = '', name = '', shares = 0.0,
+            SET status = 'IDLE', symbol = '', t212_ticker = '', name = '', shares = 0.0,
                 entry_price_eur = 0.0, completed_steps_json = '[]',
                 recalc_count = 0, recalc_reason = '',
                 completed_missions_count = completed_missions_count + 1,
@@ -812,7 +1026,7 @@ async def reset_stock_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict
         await conn.execute(
             """
             UPDATE monetise_stock_mission
-            SET status = 'IDLE', symbol = '', name = '', shares = 0.0,
+            SET status = 'IDLE', symbol = '', t212_ticker = '', name = '', shares = 0.0,
                 entry_price_eur = 0.0, completed_steps_json = '[]',
                 recalc_count = 0, recalc_reason = '',
                 last_event_message = 'Missione azioni azzerata.', updated_at = NOW()
@@ -824,17 +1038,19 @@ async def reset_stock_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict
 
 async def background_stock_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, broadcast_fn) -> None:
     await refresh_stock_quotes()
-    await poll_trading212_positions()
+    await poll_trading212_positions(include_summary=True)
     await detect_t212_changes(pool)
+    await run_t212_demo_autopilot(pool, lot_eur=1.00, force=False)
     await broadcast_fn()
     tick = 0
     while not stop_event.is_set():
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=20.0)
+            await asyncio.wait_for(stop_event.wait(), timeout=30.0)
         except asyncio.TimeoutError:
             tick += 1
-            if tick % 3 == 0:
+            if tick % 2 == 0:
                 await refresh_stock_quotes()
-            await poll_trading212_positions()
+            await poll_trading212_positions(include_summary=(tick % 2 == 0))
             await detect_t212_changes(pool)
+            await run_t212_demo_autopilot(pool, lot_eur=1.00, force=False)
             await broadcast_fn()

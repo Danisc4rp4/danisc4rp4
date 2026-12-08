@@ -527,6 +527,7 @@
           </div>
 
           <div style="display:flex;gap:0.55rem;flex-wrap:wrap">
+            <button id="stock-auto-btn" type="button" class="btn btn-cyan" style="display:none" onclick="toggleStockAuto()"></button>
             <button id="stock-action-btn" type="button" class="btn btn-primary" style="display:none" onclick="confirmStockAction()"></button>
             <button id="stock-refresh-btn" type="button" class="btn" onclick="refreshStocksNow()">↻ Aggiorna Borsa</button>
           </div>
@@ -741,12 +742,43 @@
       }
     }
 
+    async function toggleStockAuto() {
+      const sp = latestState?.stock_plan;
+      if (!sp) return;
+      const nextVal = !sp.auto_trade_enabled;
+      try {
+        const res = await fetch("/api/monetise/stocks/auto-toggle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: nextVal })
+        });
+        if (res.ok) {
+          renderState(await res.json());
+          showToast(nextVal ? "🤖 Auto-Pilot Demo ATTIVO!" : "⏸️ Auto-Pilot Demo in pausa.");
+        }
+      } catch (err) {
+        showToast("Errore cambio modalità", false);
+      }
+    }
+
     async function confirmStockAction() {
       const sp = latestState?.stock_plan;
       if (!sp) return;
       const btn = document.getElementById("stock-action-btn");
       btn.disabled = true;
       try {
+        // If Trading 212 Demo is connected, execute the REAL Demo order via API!
+        if (sp.t212_connected && sp.t212_env === "demo") {
+          const res = await fetch("/api/monetise/stocks/execute-now", { method: "POST" });
+          const data = await res.json();
+          if (data.state) renderState(data.state);
+          if (data.execution?.executed) {
+            showToast(data.execution.message || "🤖 Ordine eseguito su Trading 212 Demo!");
+          } else {
+            showToast(data.execution?.error || data.execution?.reason || "Ordine non eseguito", false);
+          }
+          return;
+        }
         let res;
         if (sp.action_type === "BUY" || sp.action_type === "SWITCH") {
           res = await fetch("/api/monetise/stocks/confirm-buy", {
@@ -932,11 +964,20 @@
 
       const infoNote = document.getElementById("stock-info-note");
       const refreshBtn = document.getElementById("stock-refresh-btn");
+      const autoBtn = document.getElementById("stock-auto-btn");
       if (sp.t212_connected) {
         infoNote.style.borderColor = "rgba(16, 185, 129, 0.45)";
         infoNote.style.background = "rgba(16, 185, 129, 0.09)";
-        infoNote.innerHTML = `🟢 <strong>Trading 212 (${sp.t212_env.toUpperCase()}) connesso!</strong> Appena compri o vendi sull'app Trading 212 Demo, questa pagina rileva in automatico l'operazione ogni 20 secondi (oppure clicca <strong>Controlla ora</strong>).`;
+        const isAuto = !!sp.auto_trade_enabled;
+        infoNote.innerHTML = isAuto
+          ? `🤖 <strong>Trading 212 (${sp.t212_env.toUpperCase()}) Auto-Pilot ATTIVO!</strong> Monetise compra e vende automaticamente €1.00 → ≥ €1.01 sul tuo conto Demo appena scatta il segnale.`
+          : `⏸️ <strong>Trading 212 (${sp.t212_env.toUpperCase()}) connesso (Auto-Pilot in pausa).</strong> Puoi riattivare l'acquisto/vendita automatica qui sotto.`;
         if (!refreshBtn.disabled) refreshBtn.textContent = "↻ Controlla Trading 212 ora";
+        autoBtn.style.display = "inline-flex";
+        autoBtn.className = "btn " + (isAuto ? "btn-cyan" : "");
+        autoBtn.textContent = isAuto ? "🤖 Auto-Pilot Demo: ON" : "⏸️ Auto-Pilot Demo: OFF";
+      } else {
+        autoBtn.style.display = "none";
       }
 
       const evBanner = document.getElementById("stock-event-banner");
@@ -964,15 +1005,22 @@
         `${sp.completed_missions_count || 0}${sp.total_realized_gain_eur ? ` (${sp.total_realized_gain_eur >= 0 ? "+" : ""}€${sp.total_realized_gain_eur.toFixed(2)})` : ""}`;
 
       const actBtn = document.getElementById("stock-action-btn");
+      const isT212Demo = sp.t212_connected && sp.t212_env === "demo";
       if (sp.action_type === "BUY") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = `✓ Ho comprato €${sp.action_amount_eur.toFixed(2)} di ${sp.name}`;
+        actBtn.textContent = isT212Demo
+          ? `🤖 Compra ora €${sp.action_amount_eur.toFixed(2)} di ${sp.name} su Demo`
+          : `✓ Ho comprato €${sp.action_amount_eur.toFixed(2)} di ${sp.name}`;
       } else if (sp.action_type === "SWITCH") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = `✓ Ho spostato su ${sp.name}`;
+        actBtn.textContent = isT212Demo
+          ? `🤖 Sposta ora su ${sp.name} su Demo`
+          : `✓ Ho spostato su ${sp.name}`;
       } else if (sp.action_type === "SELL") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = `✓ Ho venduto ${sp.name} — Chiudi missione`;
+        actBtn.textContent = isT212Demo
+          ? `🤖 Vendi ora ${sp.name} su Demo`
+          : `✓ Ho venduto ${sp.name} — Chiudi missione`;
       } else {
         actBtn.style.display = "none";
       }

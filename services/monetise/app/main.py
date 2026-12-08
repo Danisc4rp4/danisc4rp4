@@ -60,6 +60,10 @@ class StockBuyRequest(BaseModel):
     amount_eur: float = Field(default=1.00, ge=0.50, le=100000.0)
 
 
+class StockAutoToggleRequest(BaseModel):
+    enabled: bool
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await engine.init_db()
@@ -186,11 +190,33 @@ async def reset_guided_mission():
 async def refresh_stocks_now():
     assert engine.pool is not None
     await stocks.refresh_stock_quotes()
-    await stocks.poll_trading212_positions()
+    await stocks.poll_trading212_positions(include_summary=True)
     det = await stocks.detect_t212_changes(engine.pool)
+    auto_res = await stocks.run_t212_demo_autopilot(engine.pool, lot_eur=1.00, force=False)
     await engine.broadcast_snapshot()
     snap = await engine.get_portfolio_snapshot()
-    return {"detection": det, "state": snap}
+    return {"detection": det, "auto": auto_res, "state": snap}
+
+
+@app.post("/api/monetise/stocks/auto-toggle")
+async def toggle_stock_auto_trade(body: StockAutoToggleRequest):
+    assert engine.pool is not None
+    await stocks.set_stock_auto_trade(engine.pool, body.enabled)
+    if body.enabled:
+        await stocks.run_t212_demo_autopilot(engine.pool, lot_eur=1.00, force=True)
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/stocks/execute-now")
+async def execute_stock_order_now():
+    assert engine.pool is not None
+    await stocks.refresh_stock_quotes()
+    await stocks.poll_trading212_positions(include_summary=False)
+    res = await stocks.run_t212_demo_autopilot(engine.pool, lot_eur=1.00, force=True)
+    await engine.broadcast_snapshot()
+    snap = await engine.get_portfolio_snapshot()
+    return {"execution": res, "state": snap}
 
 
 @app.post("/api/monetise/stocks/confirm-buy")
