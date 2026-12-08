@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import datetime as dt
 import json
 import math
@@ -26,7 +27,10 @@ STOCK_UNIVERSE: List[Dict[str, str]] = [
 
 STOCK_MAP: Dict[str, Dict[str, str]] = {s["symbol"]: s for s in STOCK_UNIVERSE}
 
-TRADING212_API_KEY = os.getenv("TRADING212_API_KEY", "").strip()
+TRADING212_CREDS = (
+    os.getenv("TRADING212_CREDS", "").strip()
+    or os.getenv("TRADING212_API_KEY", "").strip()
+)
 TRADING212_ENV = os.getenv("TRADING212_ENV", "demo").strip().lower()
 TRADING212_BASE = (
     "https://live.trading212.com/api/v0"
@@ -41,7 +45,32 @@ stock_market_state: Dict[str, Any] = {
     "t212_connected": False,
     "t212_env": TRADING212_ENV,
     "t212_positions": [],
+    "t212_cash_eur": None,
+    "t212_total_eur": None,
 }
+
+
+def _t212_auth_header() -> str | None:
+    if not TRADING212_CREDS:
+        return None
+    if ":" in TRADING212_CREDS:
+        b64 = base64.b64encode(TRADING212_CREDS.encode("utf-8")).decode("utf-8")
+        return f"Basic {b64}"
+    return TRADING212_CREDS
+
+
+def _match_t212_ticker(t212_ticker: str) -> Dict[str, str]:
+    """Map Trading 212 ticker (e.g. STLAMm_EQ, ENELm_EQ, SAPd_EQ, ASMLa_EQ, MCp_EQ) to our universe."""
+    raw = str(t212_ticker or "").strip()
+    prefix = raw.split("_")[0]
+    upper_prefix = prefix.upper()
+    # Try exact base match (stripping trailing lowercase exchange suffix like 'm', 'd', 'p', 'a', 'l')
+    stripped = prefix[:-1].upper() if len(prefix) > 2 and prefix[-1].islower() else upper_prefix
+    for s in STOCK_UNIVERSE:
+        sym_base = s["symbol"].split(".")[0].upper()
+        if sym_base in (upper_prefix, stripped):
+            return s
+    return {"symbol": raw, "name": stripped or raw, "exchange": "Trading 212", "sector": "Azioni"}
 
 
 def _empirical_hit_stats(series: List[float], target: float, direction: str) -> Dict[str, Any]:
@@ -157,28 +186,39 @@ async def refresh_stock_quotes() -> None:
 
 
 async def poll_trading212_positions() -> None:
-    """Optional read-only sync with Trading 212 API (Demo or Live) if TRADING212_API_KEY is set."""
-    if not TRADING212_API_KEY:
+    """Read-only sync with Trading 212 API (Demo or Live) using HTTP Basic Auth."""
+    auth_hdr = _t212_auth_header()
+    if not auth_hdr:
         stock_market_state["t212_connected"] = False
         return
     try:
         async with httpx.AsyncClient(
             timeout=8.0,
-            headers={"Authorization": TRADING212_API_KEY, "Accept": "application/json"},
+            headers={"Authorization": auth_hdr, "Accept": "application/json"},
         ) as client:
-            r = await client.get(f"{TRADING212_BASE}/equity/portfolio")
-            if r.status_code == 200:
-                positions = r.json() if isinstance(r.json(), list) else []
+            r_sum = await client.get(f"{TRADING212_BASE}/equity/account/summary")
+            r_port = await client.get(f"{TRADING212_BASE}/equity/portfolio")
+            if r_port.status_code == 200:
+                positions = r_port.json() if isinstance(r_port.json(), list) else []
                 stock_market_state["t212_connected"] = True
                 stock_market_state["t212_positions"] = positions
+            elif r_sum.status_code == 200:
+                stock_market_state["t212_connected"] = True
             else:
                 stock_market_state["t212_connected"] = False
+
+            if r_sum.status_code == 200:
+                sdata = r_sum.json()
+                stock_market_state["t212_cash_eur"] = round(
+                    float((sdata.get("cash") or {}).get("availableToTrade", 0.0)), 2
+                )
+                stock_market_state["t212_total_eur"] = round(float(sdata.get("totalValue", 0.0)), 2)
     except Exception:
         stock_market_state["t212_connected"] = False
 
 
 async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
-    """If Trading 212 read-only API is connected, auto-detect buys/sells of tracked stocks."""
+    """Auto-detect buys/sells on Trading 212 (Demo or Live) from /equity/portfolio."""
     if not stock_market_state.get("t212_connected"):
         return {"detected": False}
     positions = stock_market_state.get("t212_positions") or []
@@ -187,33 +227,33 @@ async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
         ticker = str(p.get("ticker", ""))
         qty = float(p.get("quantity", 0.0))
         avg_p = float(p.get("averagePrice", 0.0))
+        cur_p = float(p.get("currentPrice", avg_p))
         if qty > 0:
-            curr_map[ticker] = {"quantity": round(qty, 6), "averagePrice": round(avg_p, 4)}
+            curr_map[ticker] = {
+                "quantity": round(qty, 6),
+                "averagePrice": round(avg_p, 4),
+                "currentPrice": round(cur_p, 4),
+            }
 
     async with pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM monetise_stock_mission WHERE id = 1")
         if not row:
             return {"detected": False}
         prev_map: Dict[str, Any] = json.loads(row["last_t212_snapshot_json"] or "{}")
-        if not prev_map and curr_map:
-            await conn.execute(
-                "UPDATE monetise_stock_mission SET last_t212_snapshot_json = $1, updated_at = NOW() WHERE id = 1",
-                json.dumps(curr_map),
-            )
-            return {"detected": False}
-
-        # Check for new position or closed position
         status = row["status"]
+        env_label = "Trading 212 Demo" if TRADING212_ENV != "live" else "Trading 212"
+
+        # 1. Detect a new position (or first position when IDLE)
         for ticker, info in curr_map.items():
             prev_qty = float((prev_map.get(ticker) or {}).get("quantity", 0.0))
-            if info["quantity"] > prev_qty + 1e-5 and status == "IDLE":
-                # Match to our universe if possible
-                base = ticker.split("_")[0]
-                matched = next((s for s in STOCK_UNIVERSE if s["symbol"].startswith(base)), None)
-                sym = matched["symbol"] if matched else ticker
-                name = matched["name"] if matched else base
-                price = info["averagePrice"] or (stock_market_state["quotes"].get(sym, {}).get("price", 1.0))
-                lot_eur = round(info["quantity"] * price, 2) or 1.00
+            if info["quantity"] > prev_qty + 1e-6 and status == "IDLE":
+                matched = _match_t212_ticker(ticker)
+                sym = matched["symbol"]
+                name = matched["name"]
+                price = info["averagePrice"] or info["currentPrice"] or (
+                    stock_market_state["quotes"].get(sym, {}).get("price", 1.0)
+                )
+                lot_eur = max(0.50, round(info["quantity"] * price, 2))
                 goal_eur = round(lot_eur + 0.01, 2)
                 step = {
                     "step_num": 1,
@@ -224,11 +264,11 @@ async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
                     "amount_eur": lot_eur,
                     "shares": round(info["quantity"], 5),
                     "price_eur": round(price, 4),
-                    "instruction": f"Comprato €{lot_eur:.2f} di {name} ({sym}) su Trading 212",
+                    "instruction": f"Comprato €{lot_eur:.2f} di {name} ({sym}) su {env_label}",
                     "detail": f"Rilevato in automatico: {info['quantity']:.5f} azioni a €{price:.2f}.",
                     "progress_pct": 100,
                 }
-                msg = f"Rilevato acquisto su Trading 212: {name} (€{lot_eur:.2f})!"
+                msg = f"Rilevato acquisto su {env_label}: €{lot_eur:.2f} di {name}!"
                 await conn.execute(
                     """
                     UPDATE monetise_stock_mission
@@ -244,17 +284,18 @@ async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
                 )
                 return {"detected": True, "message": msg}
 
+        # 2. Detect closed position when HOLDING
         if status == "HOLDING":
             held_sym = row["symbol"]
-            base_held = held_sym.split(".")[0]
-            still_held = any(k.startswith(base_held) for k in curr_map.keys())
-            was_held = any(k.startswith(base_held) for k in prev_map.keys())
+            base_held = held_sym.split(".")[0].upper()
+            still_held = any(_match_t212_ticker(k)["symbol"].split(".")[0].upper() == base_held for k in curr_map.keys())
+            was_held = any(_match_t212_ticker(k)["symbol"].split(".")[0].upper() == base_held for k in prev_map.keys())
             if was_held and not still_held:
                 q = stock_market_state["quotes"].get(held_sym, {})
                 exit_price = float(q.get("price") or row["entry_price_eur"] or 1.0)
                 exit_eur = round(float(row["shares"]) * exit_price, 2)
                 gain = round(exit_eur - float(row["initial_eur"]), 2)
-                msg = f"Vendita {row['name']} rilevata su Trading 212! Risultato: €{exit_eur:.2f} ({gain:+.2f}€)."
+                msg = f"Vendita {row['name']} rilevata su {env_label}! Risultato: €{exit_eur:.2f} ({gain:+.2f}€)."
                 await conn.execute(
                     """
                     UPDATE monetise_stock_mission
@@ -344,7 +385,16 @@ def build_stock_guided_plan(
         completed_steps = list(mission.get("completed_steps") or [])
 
         q = stock_market_state["quotes"].get(sym)
-        live_price = float(q["price"]) if q else entry_price
+        t212_pos = next(
+            (p for p in (stock_market_state.get("t212_positions") or [])
+             if _match_t212_ticker(p.get("ticker", ""))["symbol"] == sym),
+            None,
+        )
+        live_price = (
+            float(t212_pos["currentPrice"])
+            if (t212_pos and float(t212_pos.get("currentPrice") or 0) > 0)
+            else (float(q["price"]) if q else entry_price)
+        )
         history = list(q.get("history") or []) if q else []
         current_value_eur = round(shares * live_price, 4)
         display_value_eur = round(current_value_eur, 2)
@@ -777,11 +827,14 @@ async def background_stock_worker(pool: asyncpg.Pool, stop_event: asyncio.Event,
     await poll_trading212_positions()
     await detect_t212_changes(pool)
     await broadcast_fn()
+    tick = 0
     while not stop_event.is_set():
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=60.0)
+            await asyncio.wait_for(stop_event.wait(), timeout=20.0)
         except asyncio.TimeoutError:
-            await refresh_stock_quotes()
+            tick += 1
+            if tick % 3 == 0:
+                await refresh_stock_quotes()
             await poll_trading212_positions()
             await detect_t212_changes(pool)
             await broadcast_fn()

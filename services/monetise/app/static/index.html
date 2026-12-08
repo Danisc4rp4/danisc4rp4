@@ -489,8 +489,8 @@
 
     <!-- ==================== TAB 2: STOCKS ==================== -->
     <div id="tab-stocks" class="tab-pane">
-      <div class="info-note">
-        💡 <strong>Nota su Wise e Azioni:</strong> in Italia Wise non permette di comprare singole azioni. Per mettere <strong>€1.00</strong> su azioni europee in Euro a <strong>€0 commissioni</strong> (così basta un semplice <strong>+1%</strong> per arrivare a €1.01), puoi usare un broker con frazioni da €1 come <strong>Trading 212</strong> (anche in modalità <strong>Conto Demo gratis</strong> per provare senza rischi).
+      <div id="stock-info-note" class="info-note">
+        💡 <strong>Nota su Wise e Azioni:</strong> in Italia Wise non permette di comprare singole azioni. Per mettere <strong>€1.00</strong> su azioni europee in Euro a <strong>€0 commissioni</strong> (così basta un semplice <strong>+1%</strong> per arrivare a €1.01), puoi usare <strong>Trading 212 Demo</strong>.
       </div>
 
       <!-- 1. STOCK HERO: PROSSIMA MOSSA -->
@@ -925,10 +925,19 @@
 
       document.getElementById("stock-hero-headline").textContent = sp.headline;
       document.getElementById("stock-hero-sub").textContent = sp.subheadline;
-      const syncTag = sp.t212_connected ? ` · Trading 212 (${sp.t212_env}) connesso` : "";
+      const syncTag = sp.t212_connected ? ` · Trading 212 (${sp.t212_env.toUpperCase()}) LIVE` : "";
       document.getElementById("stock-last-sync").textContent = sp.updated_at
-        ? "Ultimo prezzo Borsa: " + new Date(sp.updated_at).toLocaleTimeString() + syncTag
+        ? "Ultimo controllo: " + new Date(sp.updated_at).toLocaleTimeString() + syncTag
         : "Caricamento prezzi...";
+
+      const infoNote = document.getElementById("stock-info-note");
+      const refreshBtn = document.getElementById("stock-refresh-btn");
+      if (sp.t212_connected) {
+        infoNote.style.borderColor = "rgba(16, 185, 129, 0.45)";
+        infoNote.style.background = "rgba(16, 185, 129, 0.09)";
+        infoNote.innerHTML = `🟢 <strong>Trading 212 (${sp.t212_env.toUpperCase()}) connesso!</strong> Appena compri o vendi sull'app Trading 212 Demo, questa pagina rileva in automatico l'operazione ogni 20 secondi (oppure clicca <strong>Controlla ora</strong>).`;
+        if (!refreshBtn.disabled) refreshBtn.textContent = "↻ Controlla Trading 212 ora";
+      }
 
       const evBanner = document.getElementById("stock-event-banner");
       if (sp.last_event_message) {

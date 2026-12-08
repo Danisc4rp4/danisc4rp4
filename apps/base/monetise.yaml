@@ -40,6 +40,14 @@ spec:
                   name: wise-local-secret
                   key: WISE_API_TOKEN
                   optional: true
+            - name: TRADING212_CREDS
+              valueFrom:
+                secretKeyRef:
+                  name: t212-local-secret
+                  key: TRADING212_CREDS
+                  optional: true
+            - name: TRADING212_ENV
+              value: "demo"
           readinessProbe:
             httpGet:
               path: /api/monetise/health
