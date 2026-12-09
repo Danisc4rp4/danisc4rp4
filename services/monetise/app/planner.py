@@ -209,7 +209,10 @@ def build_guided_plan(
         gap_pct = round(((live_eur_curr - direct_exit_rate) / live_eur_curr) * 100.0, 2)
         fx_pnl_pct = round(((entry_rate - live_eur_curr) / entry_rate) * 100.0, 2) if entry_rate > 0 else 0.0
         recalc_threshold_pct = 1.2
-        recalc_used_pct = int(max(0, min(100, round((max(0.0, -fx_pnl_pct) / recalc_threshold_pct) * 100))))
+        drawdown = max(0.0, -fx_pnl_pct)
+        recalc_checks_done = int(drawdown // recalc_threshold_pct)
+        rem_drawdown = drawdown - (recalc_checks_done * recalc_threshold_pct)
+        recalc_used_pct = int(max(0, min(99, round((rem_drawdown / recalc_threshold_pct) * 100))))
 
         wait_step = {
             "step_num": len(completed_steps) + 1,
@@ -234,10 +237,10 @@ def build_guided_plan(
         }
 
         recalc_note = ""
-        if live_eur_curr > entry_rate * 1.012:
+        if recalc_checks_done >= 1:
             recalc_note = (
-                f"{curr} si è indebolito oltre il -1.2% dal tuo ingresso: il sistema sta monitorando "
-                f"un salto di recupero verso altre valute (es. USD/GBP/CHF) appena si apre un incrocio favorevole."
+                f"Ricalcolo #{recalc_checks_done} confermato ({fx_pnl_pct:.2f}%): tenere {curr} resta la scelta migliore "
+                f"al momento (target toccato {direct_stats['hits_90d']} giorni in 90g). Barra resettata sul prossimo -1.2%."
             )
 
         return {
