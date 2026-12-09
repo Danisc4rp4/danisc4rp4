@@ -857,8 +857,10 @@ async def get_earnings_dashboard(
     cr_open = round(float(bp.get("current_value_eur") or 0.0), 2) if bp.get("mode") == "ACTIVE_MISSION" else 0.0
     cr_unreal = round(cr_open - float(bp.get("start_eur") or 0.0), 2) if cr_open > 0 else 0.0
 
+    st_is_real = bool(sp.get("t212_connected") and sp.get("t212_env") == "live")
     total_realized = round(fx_gain + st_gain + cr_gain, 2)
-    real_money_gain = round(fx_gain + cr_gain, 2)
+    real_money_gain = round(fx_gain + cr_gain + (st_gain if st_is_real else 0.0), 2)
+    demo_gain = 0.0 if st_is_real else st_gain
     total_cycles = fx_cycles + st_cycles + cr_cycles
     total_open_eur = round(fx_open + st_open + cr_open, 2)
     total_unrealized = round(fx_unreal + st_unreal + cr_unreal, 2)
@@ -894,7 +896,7 @@ async def get_earnings_dashboard(
     return {
         "total_realized_gain_eur": total_realized,
         "real_money_gain_eur": real_money_gain,
-        "demo_gain_eur": st_gain,
+        "demo_gain_eur": demo_gain,
         "total_cycles": total_cycles,
         "total_open_value_eur": total_open_eur,
         "total_unrealized_pnl_eur": total_unrealized,
@@ -915,8 +917,8 @@ async def get_earnings_dashboard(
             {
                 "key": "stocks",
                 "title": "Azioni (Trading 212)",
-                "badge": "DEMO AUTO" if sp.get("t212_connected") else "GUIDATA",
-                "is_real": False,
+                "badge": "LIVE REALE" if st_is_real else ("DEMO AUTO" if sp.get("t212_connected") else "GUIDATA"),
+                "is_real": st_is_real,
                 "cycles": st_cycles,
                 "realized_gain_eur": st_gain,
                 "open_asset": f"{sp.get('name')} ({sp.get('symbol')})" if sp.get("mode") == "ACTIVE_MISSION" else "Nessuna",

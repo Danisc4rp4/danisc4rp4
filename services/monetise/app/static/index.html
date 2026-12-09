@@ -536,7 +536,7 @@
         <div class="kpi-card highlight">
           <div class="kpi-label">💶 Incassi Reali Netti</div>
           <div id="earn-real-gain" class="kpi-val mono pos">+€0.00</div>
-          <div class="kpi-sub">Kraken Pro + Wise (dopo tutte le fee)</div>
+          <div class="kpi-sub">Kraken Pro + Trading 212 + Wise (dopo tutte le fee)</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">📊 Totale Complessivo</div>
@@ -1096,11 +1096,11 @@
       const btn = document.getElementById("stock-action-btn");
       btn.disabled = true;
       try {
-        if (sp.t212_connected && sp.t212_env === "demo") {
+        if (sp.t212_connected) {
           const data = await apiAdmin("/api/monetise/stocks/execute-now", "POST", {});
           if (data.state) renderState(data.state);
           if (data.execution?.executed) {
-            showToast(data.execution.message || "🤖 Ordine eseguito su Trading 212 Demo!");
+            showToast(data.execution.message || "🤖 Ordine eseguito su Trading 212!");
           } else {
             showToast(data.execution?.error || data.execution?.reason || "Ordine non eseguito", false);
           }
@@ -1590,14 +1590,15 @@
         infoNote.style.borderColor = "rgba(16, 185, 129, 0.45)";
         infoNote.style.background = "rgba(16, 185, 129, 0.09)";
         const isAuto = !!sp.auto_trade_enabled;
+        const envTxt = sp.t212_env === "live" ? "LIVE REALE" : "DEMO";
         infoNote.innerHTML = isAuto
-          ? `🤖 <strong>Trading 212 (${sp.t212_env.toUpperCase()}) Auto-Pilot ATTIVO!</strong> Monetise compra e vende automaticamente €1.00 → ≥ €1.01 sul tuo conto Demo appena scatta il segnale.`
-          : `⏸️ <strong>Trading 212 (${sp.t212_env.toUpperCase()}) connesso (Auto-Pilot in pausa).</strong> Controlli riservati all'area privata <code>/admin</code>.`;
+          ? `🤖 <strong>Trading 212 (${envTxt}) Auto-Pilot ATTIVO!</strong> Monetise compra e vende automaticamente €1.00 → ≥ €1.01 (tetto sicurezza max €1.15/ordine).`
+          : `🟢 <strong>Trading 212 (${envTxt}) connesso (Auto-Pilot in pausa).</strong> Controlli riservati all'area privata <code>/admin</code>.`;
         if (!refreshBtn.disabled) refreshBtn.textContent = "↻ Controlla Trading 212 ora";
         if (adminToken) {
           autoBtn.style.display = "inline-flex";
           autoBtn.className = "btn " + (isAuto ? "btn-cyan" : "");
-          autoBtn.textContent = isAuto ? "🤖 Auto-Pilot Demo: ON" : "⏸️ Auto-Pilot Demo: OFF";
+          autoBtn.textContent = isAuto ? `🤖 Auto-Pilot ${envTxt}: ON` : `⏸️ Auto-Pilot ${envTxt}: OFF`;
         } else {
           autoBtn.style.display = "none";
         }
@@ -1630,21 +1631,22 @@
         `${sp.completed_missions_count || 0}${sp.total_realized_gain_eur ? ` (${sp.total_realized_gain_eur >= 0 ? "+" : ""}€${sp.total_realized_gain_eur.toFixed(2)})` : ""}`;
 
       const actBtn = document.getElementById("stock-action-btn");
-      const isT212Demo = sp.t212_connected && sp.t212_env === "demo";
+      const isT212Live = sp.t212_connected;
+      const t212Tag = sp.t212_env === "live" ? "Trading 212 Live" : "Demo";
       if (adminToken && sp.action_type === "BUY") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = isT212Demo
-          ? `🤖 Compra ora €${sp.action_amount_eur.toFixed(2)} di ${sp.name} su Demo`
+        actBtn.textContent = isT212Live
+          ? `🤖 Compra ora €${sp.action_amount_eur.toFixed(2)} di ${sp.name} su ${t212Tag}`
           : `✓ Ho comprato €${sp.action_amount_eur.toFixed(2)} di ${sp.name}`;
       } else if (adminToken && sp.action_type === "SWITCH") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = isT212Demo
-          ? `🤖 Sposta ora su ${sp.name} su Demo`
+        actBtn.textContent = isT212Live
+          ? `🤖 Sposta ora su ${sp.name} su ${t212Tag}`
           : `✓ Ho spostato su ${sp.name}`;
       } else if (adminToken && sp.action_type === "SELL") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = isT212Demo
-          ? `🤖 Vendi ora ${sp.name} su Demo`
+        actBtn.textContent = isT212Live
+          ? `🤖 Vendi ora ${sp.name} su ${t212Tag}`
           : `✓ Ho venduto ${sp.name} — Chiudi missione`;
       } else {
         actBtn.style.display = "none";

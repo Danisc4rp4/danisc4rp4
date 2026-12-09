@@ -47,7 +47,7 @@ spec:
                   key: TRADING212_CREDS
                   optional: true
             - name: TRADING212_ENV
-              value: "demo"
+              value: "live"
             - name: KRAKEN_CREDS
               valueFrom:
                 secretKeyRef:

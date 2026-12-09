@@ -31,7 +31,8 @@ TRADING212_CREDS = (
     os.getenv("TRADING212_CREDS", "").strip()
     or os.getenv("TRADING212_API_KEY", "").strip()
 )
-TRADING212_ENV = os.getenv("TRADING212_ENV", "demo").strip().lower()
+TRADING212_ENV = os.getenv("TRADING212_ENV", "live").strip().lower()
+MAX_STOCK_ORDER_EUR = 1.15  # Strict hard safety cap per real Trading 212 order
 TRADING212_BASE = (
     "https://live.trading212.com/api/v0"
     if TRADING212_ENV == "live"
@@ -239,9 +240,7 @@ async def poll_trading212_positions(include_summary: bool = False) -> None:
 
 
 async def place_t212_market_order(t212_ticker: str, quantity: float) -> Dict[str, Any]:
-    """Execute a real market order on Trading 212 DEMO (strictly locked to demo env for safety)."""
-    if TRADING212_ENV != "demo":
-        return {"ok": False, "error": "Ordini automatici abilitati solo in ambiente DEMO."}
+    """Execute a market order on Trading 212 (Live or Demo)."""
     auth_hdr = _t212_auth_header()
     if not auth_hdr:
         return {"ok": False, "error": "Credenziali Trading 212 non configurate."}
@@ -835,9 +834,10 @@ async def set_stock_auto_trade(pool: asyncpg.Pool, enabled: bool) -> None:
 
 
 async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, force: bool = False) -> Dict[str, Any]:
-    """Automatically execute BUY / SELL / SWITCH market orders on Trading 212 Demo when plan says ACTION_NOW."""
-    if TRADING212_ENV != "demo" or not stock_market_state.get("t212_connected"):
-        return {"executed": False, "reason": "Trading 212 Demo non connesso"}
+    """Automatically execute BUY / SELL / SWITCH market orders on Trading 212 (Live or Demo) with strict €1.15 safety cap."""
+    if not stock_market_state.get("t212_connected"):
+        return {"executed": False, "reason": "Trading 212 non connesso"}
+    env_label = "Trading 212 Live" if TRADING212_ENV == "live" else "Trading 212 Demo"
 
     now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
     if not force and (now_ts - float(stock_market_state.get("last_auto_attempt_ts", 0.0))) < 60.0:
@@ -865,13 +865,16 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
         lot = max(1.00, round(float(plan.get("action_amount_eur") or lot_eur), 2))
         # Round UP to 4 decimals with tiny +€0.02 buffer so Trading 212 never rejects < €1.00 min order
         qty = math.ceil(((lot + 0.02) / price) * 10000.0) / 10000.0
+        est_cost = round(qty * price, 2)
+        if est_cost > MAX_STOCK_ORDER_EUR:
+            return {"executed": False, "error": f"Costo €{est_cost:.2f} supera il tetto di sicurezza €{MAX_STOCK_ORDER_EUR:.2f}"}
         res = await place_t212_market_order(meta["t212"], qty)
         if not res.get("ok"):
             err = res.get("error", "Errore ordine")
             async with pool.acquire() as conn:
                 await conn.execute(
                     "UPDATE monetise_stock_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
-                    f"⚠️ Ordine Demo non eseguito ({meta['name']}): {err[:140]}",
+                    f"⚠️ Ordine {env_label} non eseguito ({meta['name']}): {err[:140]}",
                 )
             return {"executed": False, "error": err}
 
@@ -888,10 +891,10 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             "live_price": round(price, 4),
             "target_price": round(price, 4),
             "instruction": f"🤖 Comprato in automatico €{actual_eur:.2f} di {meta['name']} ({meta['t212']})",
-            "detail": f"Ordine market eseguito su Trading 212 Demo: {qty:.4f} azioni a €{price:.2f}.",
+            "detail": f"Ordine market eseguito su {env_label}: {qty:.4f} azioni a €{price:.2f}.",
             "progress_pct": 100,
         }
-        msg = f"🤖 Acquisto automatico eseguito su Trading 212 Demo: {qty:.4f} {meta['name']} (€{actual_eur:.2f})! Target vendita ≥ €{goal_eur:.2f}."
+        msg = f"🤖 Acquisto automatico eseguito su {env_label}: {qty:.4f} {meta['name']} (€{actual_eur:.2f})! Target vendita ≥ €{goal_eur:.2f}."
         async with pool.acquire() as conn:
             await conn.execute(
                 """
@@ -934,7 +937,7 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
 
         exit_eur = float(plan.get("current_value_eur") or plan.get("goal_eur") or 1.01)
         gain = round(exit_eur - float(plan.get("start_eur") or 1.00), 2)
-        msg = f"🎉 Vendita automatica eseguita su Trading 212 Demo: {plan.get('name')} → €{exit_eur:.2f} ({gain:+.2f}€)!"
+        msg = f"🎉 Vendita automatica eseguita su {env_label}: {plan.get('name')} → €{exit_eur:.2f} ({gain:+.2f}€)!"
         async with pool.acquire() as conn:
             await conn.execute(
                 """
@@ -952,9 +955,9 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             await conn.execute(
                 """
                 INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
-                VALUES ('stocks', 'Trading 212 Demo', $1, $2, $3, $4, $5)
+                VALUES ('stocks', $1, $2, $3, $4, $5, $6)
                 """,
-                f"{plan.get('name')} ({sym})", float(plan.get("start_eur") or 1.0), exit_eur, gain, msg,
+                env_label, f"{plan.get('name')} ({sym})", float(plan.get("start_eur") or 1.0), exit_eur, gain, msg,
             )
         return {"executed": True, "action": "SELL", "message": msg, "order": res.get("order")}
 
