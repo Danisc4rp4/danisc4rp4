@@ -44,6 +44,7 @@ stock_market_state: Dict[str, Any] = {
     "updated_at": None,
     "source": "Yahoo Finance Live (EUR Stocks · 90g)",
     "t212_connected": False,
+    "t212_last_poll_ok": False,
     "t212_env": TRADING212_ENV,
     "t212_positions": [],
     "t212_cash_eur": None,
@@ -206,6 +207,7 @@ async def refresh_stock_quotes() -> None:
 
 async def poll_trading212_positions(include_summary: bool = False) -> None:
     """Sync with Trading 212 API (Demo or Live) using HTTP Basic Auth, respecting rate limits."""
+    stock_market_state["t212_last_poll_ok"] = False
     auth_hdr = _t212_auth_header()
     if not auth_hdr:
         stock_market_state["t212_connected"] = False
@@ -219,9 +221,10 @@ async def poll_trading212_positions(include_summary: bool = False) -> None:
             if r_port.status_code == 200:
                 positions = r_port.json() if isinstance(r_port.json(), list) else []
                 stock_market_state["t212_connected"] = True
+                stock_market_state["t212_last_poll_ok"] = True
                 stock_market_state["t212_positions"] = positions
             elif r_port.status_code == 429:
-                # Temporary rate limit — keep existing connection status & positions
+                # Temporary rate limit — keep existing connection status & positions, NEVER trigger close detection
                 pass
             else:
                 stock_market_state["t212_connected"] = False
@@ -281,8 +284,8 @@ async def place_t212_market_order(t212_ticker: str, quantity: float) -> Dict[str
 
 
 async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
-    """Auto-detect buys/sells on Trading 212 (Demo or Live) from /equity/portfolio."""
-    if not stock_market_state.get("t212_connected"):
+    """Auto-detect buys/sells on Trading 212 (Demo or Live) ONLY from confirmed HTTP 200 portfolio snapshots."""
+    if not stock_market_state.get("t212_connected") or not stock_market_state.get("t212_last_poll_ok"):
         return {"detected": False}
     positions = stock_market_state.get("t212_positions") or []
     curr_map: Dict[str, Dict[str, float]] = {}
