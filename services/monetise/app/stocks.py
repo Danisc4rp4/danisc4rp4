@@ -359,6 +359,13 @@ async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
                     """,
                     gain, json.dumps(curr_map), msg,
                 )
+                await conn.execute(
+                    """
+                    INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
+                    VALUES ('stocks', $1, $2, $3, $4, $5, $6)
+                    """,
+                    env_label, f"{row['name']} ({held_sym})", float(row["initial_eur"]), exit_eur, gain, msg,
+                )
                 return {"detected": True, "message": msg}
 
         await conn.execute(
@@ -941,6 +948,13 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                 WHERE id = 1
                 """,
                 gain, msg,
+            )
+            await conn.execute(
+                """
+                INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
+                VALUES ('stocks', 'Trading 212 Demo', $1, $2, $3, $4, $5)
+                """,
+                f"{plan.get('name')} ({sym})", float(plan.get("start_eur") or 1.0), exit_eur, gain, msg,
             )
         return {"executed": True, "action": "SELL", "message": msg, "order": res.get("order")}
 

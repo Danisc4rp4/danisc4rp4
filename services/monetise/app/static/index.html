@@ -146,6 +146,77 @@
     }
     .info-note strong { color: #f8fafc; }
 
+    /* EARNINGS DASHBOARD */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 0.9rem;
+      margin-bottom: 1.35rem;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.15rem 1.25rem;
+    }
+    .kpi-card.highlight {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: linear-gradient(145deg, rgba(16, 185, 129, 0.12), rgba(15, 23, 42, 0.92));
+    }
+    .kpi-label {
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    .kpi-val {
+      font-size: 1.65rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .kpi-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 0.25rem;
+    }
+    .sec-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.35rem;
+    }
+    .sec-card {
+      background: rgba(5, 8, 17, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.15rem 1.25rem;
+    }
+    .sec-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.7rem;
+    }
+    .sec-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      padding: 0.28rem 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+    }
+    .sec-row:last-child { border-bottom: 0; }
+    .chart-wrap {
+      width: 100%;
+      height: 170px;
+      background: rgba(5, 8, 17, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 0.75rem;
+      margin-top: 0.75rem;
+    }
+
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -453,9 +524,70 @@
 
     <!-- MODE TABS -->
     <div class="mode-tabs" role="tablist">
+      <button id="tab-btn-earnings" type="button" class="mode-tab" onclick="switchTab('earnings')">💰 Incassi</button>
       <button id="tab-btn-fx" type="button" class="mode-tab active" onclick="switchTab('fx')">💱 Valute (Wise)</button>
       <button id="tab-btn-stocks" type="button" class="mode-tab" onclick="switchTab('stocks')">📈 Azioni (€1 → €1.01)</button>
       <button id="tab-btn-btc" type="button" class="mode-tab" onclick="switchTab('btc')">🪙 Cripto (€1 → €1.01)</button>
+    </div>
+
+    <!-- ==================== TAB 0: EARNINGS DASHBOARD ==================== -->
+    <div id="tab-earnings" class="tab-pane">
+      <div class="kpi-grid">
+        <div class="kpi-card highlight">
+          <div class="kpi-label">💶 Incassi Reali Netti</div>
+          <div id="earn-real-gain" class="kpi-val mono pos">+€0.00</div>
+          <div class="kpi-sub">Kraken Pro + Wise (dopo tutte le fee)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">📊 Totale Complessivo</div>
+          <div id="earn-total-gain" class="kpi-val mono">€0.00</div>
+          <div id="earn-demo-sub" class="kpi-sub">Include Trading 212 Demo</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">🔄 Cicli Completati</div>
+          <div id="earn-total-cycles" class="kpi-val mono">0</div>
+          <div id="earn-avg-cycle" class="kpi-sub">Media: €0.00 / ciclo</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">⚡ Posizioni Aperte Live</div>
+          <div id="earn-open-val" class="kpi-val mono">€0.00</div>
+          <div id="earn-open-pnl" class="kpi-sub">Non realizzato: €0.00</div>
+        </div>
+      </div>
+
+      <!-- 3-SECTION BREAKDOWN -->
+      <div id="earn-sections-grid" class="sec-grid"></div>
+
+      <!-- CUMULATIVE EARNINGS CHART -->
+      <section class="card">
+        <div class="steps-header" style="margin-bottom:0.4rem">
+          <h2>📈 Andamento Cumulativo Incassi</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Aggiornato in tempo reale via SSE</span>
+        </div>
+        <div id="earn-chart-wrap" class="chart-wrap"></div>
+      </section>
+
+      <!-- COMPLETED CYCLES LEDGER -->
+      <section class="card">
+        <div class="steps-header">
+          <h2>🧾 Registro Storico dei Cicli Chiusi</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Persistente in PostgreSQL</span>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Data / Ora</th>
+                <th>Sezione</th>
+                <th>Asset</th>
+                <th>Ingresso → Uscita</th>
+                <th>Incasso Netto</th>
+              </tr>
+            </thead>
+            <tbody id="earn-history-tbody"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
 
     <!-- ==================== TAB 1: WISE FX ==================== -->
@@ -713,11 +845,13 @@
     let activeTab = localStorage.getItem("monetise_active_tab") || "fx";
 
     function switchTab(tab) {
-      activeTab = (tab === "stocks" || tab === "btc") ? tab : "fx";
+      activeTab = (tab === "stocks" || tab === "btc" || tab === "earnings") ? tab : "fx";
       localStorage.setItem("monetise_active_tab", activeTab);
+      document.getElementById("tab-earnings").classList.toggle("active", activeTab === "earnings");
       document.getElementById("tab-fx").classList.toggle("active", activeTab === "fx");
       document.getElementById("tab-stocks").classList.toggle("active", activeTab === "stocks");
       document.getElementById("tab-btc").classList.toggle("active", activeTab === "btc");
+      document.getElementById("tab-btn-earnings").classList.toggle("active", activeTab === "earnings");
       document.getElementById("tab-btn-fx").classList.toggle("active", activeTab === "fx");
       document.getElementById("tab-btn-stocks").classList.toggle("active", activeTab === "stocks");
       document.getElementById("tab-btn-btc").classList.toggle("active", activeTab === "btc");
@@ -1164,6 +1298,102 @@
 
       renderStockPlan(data.stock_plan);
       renderBtcPlan(data.btc_plan);
+      renderEarnings(data.earnings);
+    }
+
+    function renderEarnings(e) {
+      if (!e) return;
+      const fmtSigned = (n) => `${n >= 0 ? "+" : "-"}€${Math.abs(Number(n || 0)).toFixed(2)}`;
+      const realEl = document.getElementById("earn-real-gain");
+      realEl.textContent = fmtSigned(e.real_money_gain_eur);
+      realEl.className = "kpi-val mono " + (e.real_money_gain_eur >= 0 ? "pos" : "neg");
+
+      const totEl = document.getElementById("earn-total-gain");
+      totEl.textContent = fmtSigned(e.total_realized_gain_eur);
+      totEl.className = "kpi-val mono " + (e.total_realized_gain_eur >= 0 ? "pos" : "neg");
+      document.getElementById("earn-demo-sub").textContent = `Demo Trading 212: ${fmtSigned(e.demo_gain_eur)}`;
+
+      document.getElementById("earn-total-cycles").textContent = String(e.total_cycles || 0);
+      document.getElementById("earn-avg-cycle").textContent = `Media: ${fmtSigned(e.avg_gain_per_cycle_eur)} / ciclo`;
+
+      document.getElementById("earn-open-val").textContent = `€${Number(e.total_open_value_eur || 0).toFixed(2)}`;
+      const unEl = document.getElementById("earn-open-pnl");
+      unEl.textContent = `Non realizzato: ${fmtSigned(e.total_unrealized_pnl_eur)}`;
+      unEl.className = "kpi-sub " + (e.total_unrealized_pnl_eur > 0 ? "pos" : (e.total_unrealized_pnl_eur < 0 ? "neg" : ""));
+
+      const iconMap = { crypto: "🪙", stocks: "📈", fx: "💱" };
+      document.getElementById("earn-sections-grid").innerHTML = (e.sections || []).map((s) => `
+        <div class="sec-card">
+          <div class="sec-card-top">
+            <strong>${iconMap[s.key] || "💰"} ${s.title}</strong>
+            <span class="pill ${s.is_real ? "live" : "wait"}">${s.badge}</span>
+          </div>
+          <div class="sec-row">
+            <span style="color:var(--muted)">Incasso netto</span>
+            <strong class="mono ${s.realized_gain_eur >= 0 ? "pos" : "neg"}">${fmtSigned(s.realized_gain_eur)}</strong>
+          </div>
+          <div class="sec-row">
+            <span style="color:var(--muted)">Cicli completati</span>
+            <strong class="mono">${s.cycles}</strong>
+          </div>
+          <div class="sec-row">
+            <span style="color:var(--muted)">Posizione aperta</span>
+            <strong class="mono">${s.open_asset}</strong>
+          </div>
+          <div class="sec-row">
+            <span style="color:var(--muted)">Valore / P&amp;L live</span>
+            <strong class="mono ${s.unrealized_pnl_eur >= 0 ? "pos" : "neg"}">${s.open_value_eur > 0 ? `€${s.open_value_eur.toFixed(2)} (${fmtSigned(s.unrealized_pnl_eur)})` : "—"}</strong>
+          </div>
+        </div>
+      `).join("");
+
+      // Clean inline SVG cumulative earnings chart
+      const pts = e.curve || [];
+      const wrap = document.getElementById("earn-chart-wrap");
+      if (pts.length <= 1) {
+        wrap.innerHTML = `<div style="height:100%;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:0.86rem">Il grafico si popolerà automaticamente man mano che i cicli si chiudono.</div>`;
+      } else {
+        const w = 860, h = 140, pad = 22;
+        const vals = pts.map((p) => Number(p.cum_eur || 0));
+        const minV = Math.min(0, ...vals) - 0.01;
+        const maxV = Math.max(0.02, ...vals) + 0.01;
+        const span = Math.max(0.01, maxV - minV);
+        const coords = pts.map((p, idx) => {
+          const x = pad + (idx / (pts.length - 1)) * (w - pad * 2);
+          const y = h - pad - ((Number(p.cum_eur || 0) - minV) / span) * (h - pad * 2);
+          return { x, y, p };
+        });
+        const poly = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+        const zeroY = h - pad - ((0 - minV) / span) * (h - pad * 2);
+        const dots = coords.map((c) => `
+          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="${c.p.cum_eur >= 0 ? "#10b981" : "#f43f5e"}">
+            <title>${c.p.label}: ${fmtSigned(c.p.gain_eur)} (totale ${fmtSigned(c.p.cum_eur)})</title>
+          </circle>
+        `).join("");
+        wrap.innerHTML = `
+          <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:100%;overflow:visible">
+            <line x1="${pad}" y1="${zeroY.toFixed(1)}" x2="${w - pad}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.28)" stroke-dasharray="4 4" />
+            <polyline fill="none" stroke="#10b981" stroke-width="2.6" stroke-linejoin="round" points="${poly}" />
+            ${dots}
+          </svg>
+        `;
+      }
+
+      const tbody = document.getElementById("earn-history-tbody");
+      const rows = e.history || [];
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:1.2rem">Nessun ciclo ancora registrato nello storico.</td></tr>`;
+      } else {
+        tbody.innerHTML = rows.map((r) => `
+          <tr>
+            <td class="mono" style="color:var(--muted)">${new Date(r.closed_at).toLocaleString("it-IT")}</td>
+            <td><strong>${iconMap[r.section] || ""} ${r.venue}</strong></td>
+            <td><strong>${r.asset}</strong></td>
+            <td class="mono">€${r.start_eur.toFixed(2)} → €${r.exit_eur.toFixed(2)}</td>
+            <td class="mono ${r.gain_eur >= 0 ? "pos" : "neg"}"><strong>${fmtSigned(r.gain_eur)}</strong></td>
+          </tr>
+        `).join("");
+      }
     }
 
     function renderBtcPlan(bp) {

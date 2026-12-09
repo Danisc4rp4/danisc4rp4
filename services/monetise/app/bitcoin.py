@@ -862,6 +862,13 @@ async def confirm_btc_sell(pool: asyncpg.Pool, lot_eur: float = 1.00, auto: bool
             """,
             gain, msg,
         )
+        await conn.execute(
+            """
+            INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
+            VALUES ('crypto', 'Kraken Sim', $1, $2, $3, $4, $5)
+            """,
+            f"{name} ({sym})", float(row["initial_eur"]), net_eur, gain, msg,
+        )
     return await get_btc_plan_snapshot(pool, lot_eur)
 
 
@@ -1001,6 +1008,13 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
                 WHERE id = 1
                 """,
                 gain, msg,
+            )
+            await conn.execute(
+                """
+                INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
+                VALUES ('crypto', 'Kraken Pro', $1, $2, $3, $4, $5)
+                """,
+                f"{coin['name']} ({sym})", float(plan.get("start_eur") or 1.0), exit_eur, gain, msg,
             )
         await poll_kraken_balances()
         return {"executed": True, "action": "SELL", "symbol": sym, "message": msg}

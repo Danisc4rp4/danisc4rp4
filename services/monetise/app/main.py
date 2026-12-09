@@ -39,6 +39,16 @@ FX_RATE_GAUGE = Gauge(
     "Live EUR mid-market exchange rate",
     ["currency"],
 )
+SECTION_GAIN_GAUGE = Gauge(
+    "monetise_section_realized_gain_eur",
+    "Total realized net EUR gain per Monetise section (fx, stocks, crypto)",
+    ["section"],
+)
+SECTION_CYCLES_GAUGE = Gauge(
+    "monetise_section_cycles_total",
+    "Total completed cycles per Monetise section (fx, stocks, crypto)",
+    ["section"],
+)
 
 
 class ConfigUpdate(BaseModel):
@@ -137,6 +147,9 @@ async def metrics():
         TRADES_GAUGE.set(snap["summary"]["trades_count"])
         for ccy, rate in engine.market_state["rates"].items():
             FX_RATE_GAUGE.labels(currency=ccy).set(rate)
+        for sec in (snap.get("earnings") or {}).get("sections", []):
+            SECTION_GAIN_GAUGE.labels(section=sec["key"]).set(sec["realized_gain_eur"])
+            SECTION_CYCLES_GAUGE.labels(section=sec["key"]).set(sec["cycles"])
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 

@@ -126,6 +126,18 @@ CREATE TABLE IF NOT EXISTS monetise_mission (
     total_realized_gain_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS monetise_cycle_history (
+    id SERIAL PRIMARY KEY,
+    closed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    section TEXT NOT NULL,
+    venue TEXT NOT NULL,
+    asset TEXT NOT NULL,
+    start_eur DOUBLE PRECISION NOT NULL,
+    exit_eur DOUBLE PRECISION NOT NULL,
+    gain_eur DOUBLE PRECISION NOT NULL,
+    note TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -806,9 +818,127 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         "trades": trades,
         "equity_curve": equity_curve,
         "multihop": multihop_report,
-        "guided_plan": await get_guided_plan_snapshot(),
-        "stock_plan": await stocks.get_stock_plan_snapshot(pool, lot_eur),
-        "btc_plan": await bitcoin.get_btc_plan_snapshot(pool, lot_eur),
+        "guided_plan": (gp := await get_guided_plan_snapshot()),
+        "stock_plan": (sp := await stocks.get_stock_plan_snapshot(pool, lot_eur)),
+        "btc_plan": (bp := await bitcoin.get_btc_plan_snapshot(pool, lot_eur)),
+        "earnings": await get_earnings_dashboard(gp, sp, bp),
+    }
+
+
+async def get_earnings_dashboard(
+    gp: Dict[str, Any],
+    sp: Dict[str, Any],
+    bp: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Unified earnings dashboard across Wise FX, Trading 212 Stocks, and Kraken Pro Crypto."""
+    assert pool is not None
+    async with pool.acquire() as conn:
+        hist_rows = await conn.fetch(
+            """
+            SELECT id, closed_at, section, venue, asset, start_eur, exit_eur, gain_eur, note
+            FROM monetise_cycle_history
+            ORDER BY closed_at DESC, id DESC
+            LIMIT 60
+            """
+        )
+
+    fx_gain = round(float(gp.get("total_realized_gain_eur") or 0.0), 2)
+    fx_cycles = int(gp.get("completed_missions_count") or 0)
+    fx_open = round(float(gp.get("current_value_eur") or 0.0), 2) if gp.get("mode") == "ACTIVE_MISSION" else 0.0
+    fx_unreal = round(fx_open - float(gp.get("start_eur") or 0.0), 2) if fx_open > 0 else 0.0
+
+    st_gain = round(float(sp.get("total_realized_gain_eur") or 0.0), 2)
+    st_cycles = int(sp.get("completed_missions_count") or 0)
+    st_open = round(float(sp.get("current_value_eur") or 0.0), 2) if sp.get("mode") == "ACTIVE_MISSION" else 0.0
+    st_unreal = round(st_open - float(sp.get("start_eur") or 0.0), 2) if st_open > 0 else 0.0
+
+    cr_gain = round(float(bp.get("total_realized_gain_eur") or 0.0), 2)
+    cr_cycles = int(bp.get("completed_missions_count") or 0)
+    cr_open = round(float(bp.get("current_value_eur") or 0.0), 2) if bp.get("mode") == "ACTIVE_MISSION" else 0.0
+    cr_unreal = round(cr_open - float(bp.get("start_eur") or 0.0), 2) if cr_open > 0 else 0.0
+
+    total_realized = round(fx_gain + st_gain + cr_gain, 2)
+    real_money_gain = round(fx_gain + cr_gain, 2)
+    total_cycles = fx_cycles + st_cycles + cr_cycles
+    total_open_eur = round(fx_open + st_open + cr_open, 2)
+    total_unrealized = round(fx_unreal + st_unreal + cr_unreal, 2)
+
+    history = [
+        {
+            "id": int(r["id"]),
+            "closed_at": r["closed_at"].isoformat(),
+            "section": r["section"],
+            "venue": r["venue"],
+            "asset": r["asset"],
+            "start_eur": round(float(r["start_eur"]), 2),
+            "exit_eur": round(float(r["exit_eur"]), 2),
+            "gain_eur": round(float(r["gain_eur"]), 2),
+            "note": r["note"],
+        }
+        for r in hist_rows
+    ]
+
+    # Build cumulative earnings curve (chronological)
+    cum = 0.0
+    curve = [{"label": "Start", "cum_eur": 0.0, "gain_eur": 0.0, "section": "start"}]
+    for item in reversed(history):
+        cum = round(cum + item["gain_eur"], 2)
+        curve.append({
+            "label": item["asset"],
+            "ts": item["closed_at"],
+            "cum_eur": cum,
+            "gain_eur": item["gain_eur"],
+            "section": item["section"],
+        })
+
+    return {
+        "total_realized_gain_eur": total_realized,
+        "real_money_gain_eur": real_money_gain,
+        "demo_gain_eur": st_gain,
+        "total_cycles": total_cycles,
+        "total_open_value_eur": total_open_eur,
+        "total_unrealized_pnl_eur": total_unrealized,
+        "avg_gain_per_cycle_eur": round(total_realized / total_cycles, 3) if total_cycles > 0 else 0.0,
+        "sections": [
+            {
+                "key": "crypto",
+                "title": "Cripto (Kraken Pro)",
+                "badge": "LIVE REALE" if bp.get("kraken_connected") else "SIMULAZIONE",
+                "is_real": bool(bp.get("kraken_connected")),
+                "cycles": cr_cycles,
+                "realized_gain_eur": cr_gain,
+                "open_asset": f"{bp.get('name')} ({bp.get('symbol')})" if bp.get("mode") == "ACTIVE_MISSION" else "Nessuna",
+                "open_value_eur": cr_open,
+                "unrealized_pnl_eur": cr_unreal,
+                "auto_pilot": bool(bp.get("auto_sim_enabled")),
+            },
+            {
+                "key": "stocks",
+                "title": "Azioni (Trading 212)",
+                "badge": "DEMO AUTO" if sp.get("t212_connected") else "GUIDATA",
+                "is_real": False,
+                "cycles": st_cycles,
+                "realized_gain_eur": st_gain,
+                "open_asset": f"{sp.get('name')} ({sp.get('symbol')})" if sp.get("mode") == "ACTIVE_MISSION" else "Nessuna",
+                "open_value_eur": st_open,
+                "unrealized_pnl_eur": st_unreal,
+                "auto_pilot": bool(sp.get("auto_trade_enabled")),
+            },
+            {
+                "key": "fx",
+                "title": "Valute (Wise)",
+                "badge": "LIVE READ-ONLY" if gp.get("wise_connected") else "OFFLINE",
+                "is_real": True,
+                "cycles": fx_cycles,
+                "realized_gain_eur": fx_gain,
+                "open_asset": gp.get("action_from") if gp.get("mode") == "ACTIVE_MISSION" else "In EUR",
+                "open_value_eur": fx_open,
+                "unrealized_pnl_eur": fx_unreal,
+                "auto_pilot": False,
+            },
+        ],
+        "curve": curve,
+        "history": history,
     }
 
 
