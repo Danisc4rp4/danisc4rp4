@@ -1067,8 +1067,10 @@
 
       const heroCard = document.getElementById("hero-card");
       const heroPill = document.getElementById("hero-pill");
+      const checkWiseBtn = document.getElementById("check-wise-btn");
       const isAction = plan.action_status === "ACTION_NOW";
       heroCard.className = "card hero-move " + (isAction ? "state-action" : "state-wait");
+      if (checkWiseBtn) checkWiseBtn.style.display = isAction ? "inline-flex" : "none";
 
       if (plan.recalculated && isAction) {
         heroPill.className = "pill recalc";
