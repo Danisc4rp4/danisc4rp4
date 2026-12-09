@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo, useEffect, useState } from "react";
+import { LANG_OPTIONS, LangCode, useI18n } from "@/lib/i18n";
 import {
   educationSelectors,
   experienceSelectors,
@@ -24,6 +25,7 @@ function useFrameFlash(frameKey: string): boolean {
 }
 
 export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
+  const { lang, setLang, t } = useI18n();
   const connected = useAppSelector((s) => s.liveSync.connected);
   const sseApiPod = useAppSelector((s) => s.liveSync.sseApiPod);
   const ssrApiPod = useAppSelector((s) => s.liveSync.ssrApiPod);
@@ -54,18 +56,18 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
         </div>
 
         <nav className="topnav">
-          <a href="#skills">Stack</a>
-          <a href="#projects">Projects</a>
-          <a href="#experience">Experience</a>
-          <a href="#education">Education</a>
+          <a href="#skills">{t("nav_stack")}</a>
+          <a href="#projects">{t("nav_projects")}</a>
+          <a href="#experience">{t("nav_experience")}</a>
+          <a href="#education">{t("nav_education")}</a>
           <a
             href="https://monetise.danisc4rp4.com"
             target="_blank"
             rel="noreferrer"
             className="btn-accent"
-            title="Live FX Multi-Currency Quant Engine"
+            title="Live Multi-Asset Lab"
           >
-            💱 FX Lab ↗
+            {t("nav_fx")}
           </a>
           <a
             href="https://grafana.danisc4rp4.com/d/danisc4rp4-visitors"
@@ -74,7 +76,7 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
             className="btn-metrics"
             title="Live World Map & GDPR-masked Visitors"
           >
-            🌍 Visitors Map ↗
+            {t("nav_visitors")}
           </a>
           <a
             href="https://grafana.danisc4rp4.com"
@@ -83,15 +85,28 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
             className="btn-ghost"
             title="Public real-time Prometheus & K3s Cluster Metrics"
           >
-            📊 K3s Metrics ↗
+            {t("nav_metrics")}
           </a>
           <button
             type="button"
             className="btn-ghost"
             onClick={() => window.print()}
           >
-            Print / PDF
+            {t("nav_print")}
           </button>
+          <select
+            aria-label="Language"
+            value={lang}
+            onChange={(e) => setLang(e.target.value as LangCode)}
+            className="btn-ghost"
+            style={{ cursor: "pointer", padding: "0.35rem 0.55rem" }}
+          >
+            {LANG_OPTIONS.map((opt) => (
+              <option key={opt.code} value={opt.code} style={{ background: "#0b1120", color: "#f8fafc" }}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </nav>
       </div>
     </header>
@@ -99,6 +114,7 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
 });
 
 export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
+  const { t } = useI18n();
   const profile = useAppSelector((s) => s.profile);
   const flashing = useFrameFlash("profile:1");
 
@@ -112,7 +128,7 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
           <div className="avatar-monogram">{profile.avatar_initials || "DS"}</div>
           <div className="exp-stat">
             <strong>{profile.years_experience}</strong>
-            <span>Years Exp.</span>
+            <span>{t("years_exp")}</span>
           </div>
         </div>
 
@@ -120,10 +136,10 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
           <div className="hero-badges">
             {profile.available_for_hire ? (
               <span className="avail-badge open">
-                <span className="avail-dot" /> Open to SRE / Platform Opportunities
+                <span className="avail-dot" /> {t("avail_open")}
               </span>
             ) : (
-              <span className="avail-badge closed">Currently Engaged</span>
+              <span className="avail-badge closed">{t("avail_closed")}</span>
             )}
             {profile.location && (
               <span className="meta-chip">📍 {profile.location}</span>
@@ -143,7 +159,7 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
                 rel="noreferrer"
                 className="btn-primary"
               >
-                GitHub Profile ↗
+                {t("btn_github")}
               </a>
             )}
             <a
@@ -152,7 +168,7 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
               rel="noreferrer"
               className="btn-metrics"
             >
-              💱 Monetise FX Lab ↗
+              {t("btn_monetise")}
             </a>
             <a
               href="https://grafana.danisc4rp4.com/d/danisc4rp4-visitors"
@@ -160,7 +176,7 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
               rel="noreferrer"
               className="btn-metrics"
             >
-              🌍 Live Visitors Map ↗
+              {t("btn_visitors")}
             </a>
             <a
               href="https://grafana.danisc4rp4.com"
@@ -168,7 +184,7 @@ export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
               rel="noreferrer"
               className="btn-secondary"
             >
-              📊 K3s Metrics ↗
+              {t("btn_metrics")}
             </a>
             {profile.email && (
               <a href={`mailto:${profile.email}`} className="btn-secondary">
@@ -240,13 +256,14 @@ const SkillGroupCardFrame = memo(function SkillGroupCardFrame({
 });
 
 export const SkillsMatrixSection = memo(function SkillsMatrixSection() {
+  const { t } = useI18n();
   const ids = useAppSelector(skillGroupSelectors.selectIds);
 
   return (
     <section id="skills" className="cv-section">
       <div className="section-heading">
-        <span className="eyebrow">CORE COMPETENCIES</span>
-        <h2>Technical Stack &amp; Engineering Matrix</h2>
+        <span className="eyebrow">{t("eyebrow_skills")}</span>
+        <h2>{t("title_skills")}</h2>
       </div>
       <div className="grid-2">
         {ids.map((id) => (
@@ -262,6 +279,7 @@ const ProjectCardFrame = memo(function ProjectCardFrame({
 }: {
   id: number;
 }) {
+  const { t } = useI18n();
   const project = useAppSelector((s) => projectSelectors.selectById(s, id));
   const flashing = useFrameFlash(`projects:${id}`);
 
@@ -274,19 +292,19 @@ const ProjectCardFrame = memo(function ProjectCardFrame({
         <div>
           <div className="project-title-row">
             <h3>{project.title}</h3>
-            {project.featured && <span className="featured-pill">FEATURED</span>}
+            {project.featured && <span className="featured-pill">{t("featured")}</span>}
           </div>
           {project.subtitle && <p className="project-sub">{project.subtitle}</p>}
         </div>
         <div className="project-links">
           {project.repo_url && (
             <a href={project.repo_url} target="_blank" rel="noreferrer">
-              Code ↗
+              {t("code_link")}
             </a>
           )}
           {project.live_url && (
             <a href={project.live_url} target="_blank" rel="noreferrer">
-              Live ↗
+              {t("live_link")}
             </a>
           )}
         </div>
@@ -296,7 +314,7 @@ const ProjectCardFrame = memo(function ProjectCardFrame({
 
       {project.architecture_notes && (
         <div className="arch-callout">
-          <strong>Architecture:</strong> {project.architecture_notes}
+          <strong>{t("arch_label")}</strong> {project.architecture_notes}
         </div>
       )}
 
@@ -314,13 +332,14 @@ const ProjectCardFrame = memo(function ProjectCardFrame({
 });
 
 export const ProjectsShowcaseSection = memo(function ProjectsShowcaseSection() {
+  const { t } = useI18n();
   const ids = useAppSelector(projectSelectors.selectIds);
 
   return (
     <section id="projects" className="cv-section">
       <div className="section-heading">
-        <span className="eyebrow">OPEN SOURCE &amp; ARCHITECTURE</span>
-        <h2>Featured Infrastructure &amp; Platform Projects</h2>
+        <span className="eyebrow">{t("eyebrow_projects")}</span>
+        <h2>{t("title_projects")}</h2>
       </div>
       <div className="stack-list">
         {ids.map((id) => (
@@ -336,6 +355,7 @@ const ExperienceCardFrame = memo(function ExperienceCardFrame({
 }: {
   id: number;
 }) {
+  const { t } = useI18n();
   const exp = useAppSelector((s) => experienceSelectors.selectById(s, id));
   const flashing = useFrameFlash(`experiences:${id}`);
 
@@ -348,7 +368,7 @@ const ExperienceCardFrame = memo(function ExperienceCardFrame({
         <div>
           <div className="role-row">
             <h3>{exp.role}</h3>
-            {exp.is_current && <span className="current-pill">CURRENT</span>}
+            {exp.is_current && <span className="current-pill">{t("current")}</span>}
           </div>
           <p className="company-line">
             <strong>{exp.company}</strong>
@@ -383,13 +403,14 @@ const ExperienceCardFrame = memo(function ExperienceCardFrame({
 
 export const ExperienceTimelineSection = memo(
   function ExperienceTimelineSection() {
+    const { t } = useI18n();
     const ids = useAppSelector(experienceSelectors.selectIds);
 
     return (
       <section id="experience" className="cv-section">
         <div className="section-heading">
-          <span className="eyebrow">CAREER TRACK</span>
-          <h2>Professional Experience</h2>
+          <span className="eyebrow">{t("eyebrow_exp")}</span>
+          <h2>{t("title_exp")}</h2>
         </div>
         <div className="stack-list">
           {ids.map((id) => (
@@ -430,14 +451,15 @@ const EducationCardFrame = memo(function EducationCardFrame({
 });
 
 export const EducationSection = memo(function EducationSection() {
+  const { t } = useI18n();
   const ids = useAppSelector(educationSelectors.selectIds);
   if (ids.length === 0) return null;
 
   return (
     <section id="education" className="cv-section">
       <div className="section-heading">
-        <span className="eyebrow">CREDENTIALS &amp; FOCUS</span>
-        <h2>Education &amp; Specializations</h2>
+        <span className="eyebrow">{t("eyebrow_edu")}</span>
+        <h2>{t("title_edu")}</h2>
       </div>
       <div className="stack-list">
         {ids.map((id) => (
@@ -449,6 +471,7 @@ export const EducationSection = memo(function EducationSection() {
 });
 
 export const ArchitectureFooter = memo(function ArchitectureFooter() {
+  const { t } = useI18n();
   const webPod = useAppSelector((s) => s.liveSync.webPod);
   const ssrApiPod = useAppSelector((s) => s.liveSync.ssrApiPod);
   const sseApiPod = useAppSelector((s) => s.liveSync.sseApiPod);
@@ -457,12 +480,8 @@ export const ArchitectureFooter = memo(function ArchitectureFooter() {
     <footer className="site-footer no-print">
       <div className="container footer-inner">
         <div>
-          <strong>danisc4rp4 K3s Cloud-Native Portfolio</strong>
-          <p>
-            Direct SSR via Kubernetes DNS · Zero-middleware L7 Traefik routing ·
-            PostgreSQL <code>LISTEN/NOTIFY</code> → FastAPI SSE → Redux granular
-            entity frames.
-          </p>
+          <strong>{t("footer_title")}</strong>
+          <p>{t("footer_desc")}</p>
         </div>
         <div className="footer-pods">
           <span>Web SSR Pod: <code>{webPod || "next-ssr"}</code></span>

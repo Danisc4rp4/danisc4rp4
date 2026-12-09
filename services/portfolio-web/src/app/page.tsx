@@ -1,5 +1,8 @@
 import os from "os";
+import { headers } from "next/headers";
 import { fetchSSRPortfolio } from "@/lib/api";
+import { detectLangFromHeaders } from "@/lib/locale";
+import { LanguageProvider } from "@/lib/i18n";
 import { StoreProvider } from "@/components/StoreProvider";
 import {
   ArchitectureFooter,
@@ -14,20 +17,26 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function PortfolioPage() {
-  const initialCV = await fetchSSRPortfolio();
+  const [initialCV, hdrs] = await Promise.all([fetchSSRPortfolio(), headers()]);
   const webPod = process.env.HOSTNAME || os.hostname();
+  const initialLang = detectLangFromHeaders(
+    hdrs.get("cf-ipcountry"),
+    hdrs.get("accept-language")
+  );
 
   return (
-    <StoreProvider initialCV={initialCV} webPod={webPod}>
-      <LiveTelemetryBar />
-      <main className="container cv-main">
-        <ProfileHeroFrame />
-        <SkillsMatrixSection />
-        <ProjectsShowcaseSection />
-        <ExperienceTimelineSection />
-        <EducationSection />
-      </main>
-      <ArchitectureFooter />
-    </StoreProvider>
+    <LanguageProvider initialLang={initialLang}>
+      <StoreProvider initialCV={initialCV} webPod={webPod}>
+        <LiveTelemetryBar />
+        <main className="container cv-main">
+          <ProfileHeroFrame />
+          <SkillsMatrixSection />
+          <ProjectsShowcaseSection />
+          <ExperienceTimelineSection />
+          <EducationSection />
+        </main>
+        <ArchitectureFooter />
+      </StoreProvider>
+    </LanguageProvider>
   );
 }

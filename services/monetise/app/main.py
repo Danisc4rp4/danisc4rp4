@@ -120,10 +120,45 @@ def verify_admin(authorization: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid ADMIN_TOKEN")
 
 
+COUNTRY_TO_LANG = {
+    "IT": "it", "SM": "it", "VA": "it",
+    "ES": "es", "MX": "es", "AR": "es", "CO": "es", "CL": "es", "PE": "es",
+    "FR": "fr", "BE": "fr", "LU": "fr", "MC": "fr",
+    "DE": "de", "AT": "de", "CH": "de",
+    "PL": "pl",
+    "NO": "no",
+}
+
+
+def detect_lang_from_request(request: Request) -> tuple[str, str]:
+    country = (request.headers.get("cf-ipcountry") or "").strip().upper()
+    if country in COUNTRY_TO_LANG:
+        return country, COUNTRY_TO_LANG[country]
+    # Fallback to Accept-Language if local dev without Cloudflare header
+    al = (request.headers.get("accept-language") or "").lower()
+    for code in ("it", "es", "fr", "de", "pl", "no", "en"):
+        if al.startswith(code):
+            return country or "XX", code
+    return country or "XX", "en"
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
-async def serve_terminal():
-    return HTMLResponse(UI_HTML_PATH.read_text(encoding="utf-8"))
+async def serve_terminal(request: Request):
+    country, lang = detect_lang_from_request(request)
+    html = UI_HTML_PATH.read_text(encoding="utf-8")
+    html = html.replace(
+        '<html lang="it">',
+        f'<html lang="{lang}" data-ip-lang="{lang}" data-ip-country="{country}">',
+        1,
+    )
+    return HTMLResponse(html)
+
+
+@app.get("/api/monetise/locale")
+async def get_locale(request: Request):
+    country, lang = detect_lang_from_request(request)
+    return {"country": country, "lang": lang}
 
 
 @app.get("/api/monetise/health")

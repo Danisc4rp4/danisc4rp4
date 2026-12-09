@@ -488,7 +488,16 @@
         <span id="sse-badge" class="pill live"><span class="dot"></span> WISE LIVE</span>
       </div>
       <div class="nav-actions">
-        <a href="https://danisc4rp4.com" class="btn">← Portfolio CV</a>
+        <select id="lang-select" aria-label="Language" onchange="setLanguage(this.value)" style="padding:0.46rem 0.65rem;font-size:0.84rem;font-weight:600;border-radius:10px;background:var(--card-hi);border:1px solid var(--border);color:var(--text);cursor:pointer">
+          <option value="it">🇮🇹 Italiano</option>
+          <option value="en">🇬🇧 English</option>
+          <option value="es">🇪🇸 Español</option>
+          <option value="fr">🇫🇷 Français</option>
+          <option value="de">🇩🇪 Deutsch</option>
+          <option value="pl">🇵🇱 Polski</option>
+          <option value="no">🇳🇴 Norsk</option>
+        </select>
+        <a id="nav-cv" href="https://danisc4rp4.com" class="btn">← Portfolio CV</a>
         <a href="https://grafana.danisc4rp4.com" target="_blank" rel="noreferrer" class="btn">📊 Grafana ↗</a>
       </div>
     </div>
@@ -844,6 +853,172 @@
     let latestState = null;
     let activeTab = localStorage.getItem("monetise_active_tab") || "fx";
 
+    const I18N = {
+      it: {
+        tab_earnings: "💰 Incassi", tab_fx: "💱 Valute (Wise)", tab_stocks: "📈 Azioni (€1 → €1.01)", tab_btc: "🪙 Cripto (€1 → €1.01)",
+        earn_real: "💶 Incassi Reali Netti", earn_total: "📊 Totale Complessivo", earn_cycles: "🔄 Cicli Completati", earn_open: "⚡ Posizioni Aperte Live",
+        earn_chart: "📈 Andamento Cumulativo Incassi", earn_ledger: "🧾 Registro Storico dei Cicli Chiusi",
+        th_date: "Data / Ora", th_section: "Sezione", th_asset: "Asset", th_inout: "Ingresso → Uscita", th_net: "Incasso Netto",
+        fx_roadmap: "🗺️ Prospetto del Programma (dall'inizio alla fine)",
+        st_roadmap: "🗺️ Prospetto del Programma Azioni (dall'inizio alla fine)",
+        cr_roadmap: "🗺️ Prospetto del Programma Cripto (dall'inizio alla fine)",
+        bar_buy: "🏷️ Convenienza rispetto agli ultimi 90g",
+        bar_sell: "📈 Avanzamento verso il prezzo target",
+        bar_recalc: "🛡️ Avvicinamento ricalcolo",
+        tip_buy: "Indica quanto il prezzo di oggi è a sconto rispetto agli ultimi 90 giorni (più è alta, più conviene entrare adesso). Non è un timer.",
+        tip_sell: "Indica quanto manca al prezzo target di vendita per incassare almeno +€0.01 netti. Al 100% scatta la vendita (nessuna scadenza temporale).",
+        tip_recalc: "Resta a 0% finché sei sopra il prezzo di acquisto. Al 100% scatta il controllo ricalcolo automatico e la barra si resetta.",
+        stat_start: "Somma Piano", stat_goal: "Obiettivo Minimo", stat_curr: "Valore Attuale", stat_done: "Cicli Completati",
+      },
+      en: {
+        tab_earnings: "💰 Earnings", tab_fx: "💱 Currencies (Wise)", tab_stocks: "📈 Stocks (€1 → €1.01)", tab_btc: "🪙 Crypto (€1 → €1.01)",
+        earn_real: "💶 Real Net Earnings", earn_total: "📊 Total Combined", earn_cycles: "🔄 Completed Cycles", earn_open: "⚡ Live Open Positions",
+        earn_chart: "📈 Cumulative Earnings Trend", earn_ledger: "🧾 Completed Cycles Ledger",
+        th_date: "Date / Time", th_section: "Section", th_asset: "Asset", th_inout: "Entry → Exit", th_net: "Net Profit",
+        fx_roadmap: "🗺️ Program Roadmap (start to finish)",
+        st_roadmap: "🗺️ Stocks Roadmap (start to finish)",
+        cr_roadmap: "🗺️ Crypto Roadmap (start to finish)",
+        bar_buy: "🏷️ Discount vs last 90 days",
+        bar_sell: "📈 Progress toward target sell price",
+        bar_recalc: "🛡️ Recalculation threshold",
+        tip_buy: "Shows how discounted today's price is compared to the last 90 days (higher = better entry). Not a countdown timer.",
+        tip_sell: "Shows how close the live price is to the target sell price for ≥ +€0.01 net profit. At 100% it sells (no expiration timer).",
+        tip_recalc: "Stays at 0% while above entry price. At 100% an automatic recalculation runs and the bar resets for the next step.",
+        stat_start: "Plan Amount", stat_goal: "Min Target", stat_curr: "Current Value", stat_done: "Completed Cycles",
+      },
+      es: {
+        tab_earnings: "💰 Ganancias", tab_fx: "💱 Divisas (Wise)", tab_stocks: "📈 Acciones (€1 → €1.01)", tab_btc: "🪙 Cripto (€1 → €1.01)",
+        earn_real: "💶 Ganancias Reales Netas", earn_total: "📊 Total Combinado", earn_cycles: "🔄 Ciclos Completados", earn_open: "⚡ Posiciones Abiertas",
+        earn_chart: "📈 Evolución Acumulada", earn_ledger: "🧾 Historial de Ciclos Cerrados",
+        th_date: "Fecha / Hora", th_section: "Sección", th_asset: "Activo", th_inout: "Entrada → Salida", th_net: "Ganancia Neta",
+        fx_roadmap: "🗺️ Hoja de Ruta (inicio a fin)",
+        st_roadmap: "🗺️ Hoja de Ruta Acciones",
+        cr_roadmap: "🗺️ Hoja de Ruta Cripto",
+        bar_buy: "🏷️ Descuento vs últimos 90 días",
+        bar_sell: "📈 Progreso hacia precio objetivo",
+        bar_recalc: "🛡️ Umbral de recálculo",
+        tip_buy: "Muestra qué tan barato está el precio hoy respecto a los últimos 90 días. No es un temporizador.",
+        tip_sell: "Muestra cuánto falta para el precio objetivo de venta (+€0.01 neto). Al 100% vende (sin vencimiento).",
+        tip_recalc: "Se mantiene en 0% sobre el precio de compra. Al 100% recalcula automáticamente y reinicia la barra.",
+        stat_start: "Importe Plan", stat_goal: "Objetivo Mín.", stat_curr: "Valor Actual", stat_done: "Ciclos Cerrados",
+      },
+      fr: {
+        tab_earnings: "💰 Gains", tab_fx: "💱 Devises (Wise)", tab_stocks: "📈 Actions (€1 → €1.01)", tab_btc: "🪙 Crypto (€1 → €1.01)",
+        earn_real: "💶 Gains Réels Nets", earn_total: "📊 Total Combiné", earn_cycles: "🔄 Cycles Terminés", earn_open: "⚡ Positions Ouvertes",
+        earn_chart: "📈 Courbe Cumulée des Gains", earn_ledger: "🧾 Historique des Cycles Fermés",
+        th_date: "Date / Heure", th_section: "Section", th_asset: "Actif", th_inout: "Entrée → Sortie", th_net: "Gain Net",
+        fx_roadmap: "🗺️ Feuille de Route (début à fin)",
+        st_roadmap: "🗺️ Feuille de Route Actions",
+        cr_roadmap: "🗺️ Feuille de Route Crypto",
+        bar_buy: "🏷️ Décote sur 90 jours",
+        bar_sell: "📈 Progression vers le prix cible",
+        bar_recalc: "🛡️ Seuil de recalcul",
+        tip_buy: "Indique la décote du prix actuel par rapport aux 90 derniers jours. Ce n'est pas un compte à rebours.",
+        tip_sell: "Indique la distance au prix cible de vente (+€0.01 net). À 100%, la vente se déclenche (sans expiration).",
+        tip_recalc: "Reste à 0% au-dessus du prix d'achat. À 100%, un recalcul automatique s'exécute et la barre se réinitialise.",
+        stat_start: "Montant Plan", stat_goal: "Objectif Min.", stat_curr: "Valeur Actuelle", stat_done: "Cycles Terminés",
+      },
+      de: {
+        tab_earnings: "💰 Einnahmen", tab_fx: "💱 Währungen (Wise)", tab_stocks: "📈 Aktien (€1 → €1.01)", tab_btc: "🪙 Krypto (€1 → €1.01)",
+        earn_real: "💶 Reale Netto-Einnahmen", earn_total: "📊 Gesamtübersicht", earn_cycles: "🔄 Abgeschlossene Zyklen", earn_open: "⚡ Offene Positionen",
+        earn_chart: "📈 Kumulierte Einnahmen", earn_ledger: "🧾 Verlauf geschlossener Zyklen",
+        th_date: "Datum / Zeit", th_section: "Bereich", th_asset: "Asset", th_inout: "Einstieg → Ausstieg", th_net: "Nettogewinn",
+        fx_roadmap: "🗺️ Ablaufplan (Start bis Ziel)",
+        st_roadmap: "🗺️ Aktien-Ablaufplan",
+        cr_roadmap: "🗺️ Krypto-Ablaufplan",
+        bar_buy: "🏷️ Rabatt vs. letzte 90 Tage",
+        bar_sell: "📈 Fortschritt zum Zielpreis",
+        bar_recalc: "🛡️ Neuberechnungsschwelle",
+        tip_buy: "Zeigt den Preisrabatt im Vergleich zu den letzten 90 Tagen. Kein Ablauf-Timer.",
+        tip_sell: "Zeigt den Fortschritt bis zum Zielpreis für ≥ +€0.01 Nettogewinn. Bei 100% wird verkauft.",
+        tip_recalc: "Bleibt bei 0% über dem Kaufpreis. Bei 100% wird automatisch neu berechnet und zurückgesetzt.",
+        stat_start: "Einsatz", stat_goal: "Mindestziel", stat_curr: "Aktueller Wert", stat_done: "Zyklen",
+      },
+      pl: {
+        tab_earnings: "💰 Zyski", tab_fx: "💱 Waluty (Wise)", tab_stocks: "📈 Akcje (€1 → €1.01)", tab_btc: "🪙 Krypto (€1 → €1.01)",
+        earn_real: "💶 Realne Zyski Netto", earn_total: "📊 Łącznie", earn_cycles: "🔄 Zakończone Cykle", earn_open: "⚡ Otwarte Pozycje",
+        earn_chart: "📈 Skumulowany Zysk", earn_ledger: "🧾 Historia Zamkniętych Cykli",
+        th_date: "Data / Czas", th_section: "Sekcja", th_asset: "Aktywo", th_inout: "Wejście → Wyjście", th_net: "Zysk Netto",
+        fx_roadmap: "🗺️ Plan Działania (od początku do końca)",
+        st_roadmap: "🗺️ Plan Akcji",
+        cr_roadmap: "🗺️ Plan Krypto",
+        bar_buy: "🏷️ Okazja cenowa (ostatnie 90 dni)",
+        bar_sell: "📈 Postęp do ceny sprzedaży",
+        bar_recalc: "🛡️ Próg przeliczenia",
+        tip_buy: "Pokazuje jak atrakcyjna jest dzisiejsza cena względem ostatnich 90 dni. To nie jest licznik czasu.",
+        tip_sell: "Pokazuje ile brakuje do ceny sprzedaży (+€0.01 netto). Przy 100% następuje sprzedaż (bez wygaśnięcia).",
+        tip_recalc: "Pozostaje na 0% powyżej ceny zakupu. Przy 100% następuje automatyczne przeliczenie i reset paska.",
+        stat_start: "Kwota Planu", stat_goal: "Cel Min.", stat_curr: "Wartość", stat_done: "Cykle",
+      },
+      no: {
+        tab_earnings: "💰 Inntekter", tab_fx: "💱 Valuta (Wise)", tab_stocks: "📈 Aksjer (€1 → €1.01)", tab_btc: "🪙 Krypto (€1 → €1.01)",
+        earn_real: "💶 Reell Netto Gevinst", earn_total: "📊 Totalt Samlet", earn_cycles: "🔄 Fullførte Sykluser", earn_open: "⚡ Åpne Posisjoner",
+        earn_chart: "📈 Akkumulert Gevinst", earn_ledger: "🧾 Historikk over Lukkede Sykluser",
+        th_date: "Dato / Tid", th_section: "Seksjon", th_asset: "Aktiv", th_inout: "Inn → Ut", th_net: "Netto Gevinst",
+        fx_roadmap: "🗺️ Programplan (start til slutt)",
+        st_roadmap: "🗺️ Aksjeplan",
+        cr_roadmap: "🗺️ Kryptoplan",
+        bar_buy: "🏷️ Rabatt mot siste 90 dager",
+        bar_sell: "📈 Fremgang mot salgsmål",
+        bar_recalc: "🛡️ Terskel for omberegning",
+        tip_buy: "Viser hvor gunstig dagens pris er sammenlignet med siste 90 dager. Ikke en nedtelling.",
+        tip_sell: "Viser hvor nær prisen er salgsmålet for ≥ +€0.01 netto. Ved 100% selges posisjonen (ingen utløpstid).",
+        tip_recalc: "Forblir 0% over kjøpspris. Ved 100% kjøres automatisk omberegning og baren nullstilles.",
+        stat_start: "Planbeløp", stat_goal: "Minstemål", stat_curr: "Nåverdi", stat_done: "Sykluser",
+      },
+    };
+
+    const ipDetectedLang = document.documentElement.dataset.ipLang || "en";
+    let currentLang = localStorage.getItem("danisc4rp4_lang") || (I18N[ipDetectedLang] ? ipDetectedLang : "en");
+
+    function t(key) {
+      return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
+    }
+
+    function setLanguage(lang) {
+      currentLang = I18N[lang] ? lang : "en";
+      localStorage.setItem("danisc4rp4_lang", currentLang);
+      document.documentElement.lang = currentLang;
+      applyI18n();
+      if (latestState) renderState(latestState);
+    }
+
+    function applyI18n() {
+      const sel = document.getElementById("lang-select");
+      if (sel) sel.value = currentLang;
+      const setTxt = (id, key) => { const el = document.getElementById(id); if (el) el.textContent = t(key); };
+      setTxt("tab-btn-earnings", "tab_earnings");
+      setTxt("tab-btn-fx", "tab_fx");
+      setTxt("tab-btn-stocks", "tab_stocks");
+      setTxt("tab-btn-btc", "tab_btc");
+      const kpiLabels = document.querySelectorAll("#tab-earnings .kpi-label");
+      if (kpiLabels.length >= 4) {
+        kpiLabels[0].textContent = t("earn_real");
+        kpiLabels[1].textContent = t("earn_total");
+        kpiLabels[2].textContent = t("earn_cycles");
+        kpiLabels[3].textContent = t("earn_open");
+      }
+      const earnH2 = document.querySelectorAll("#tab-earnings h2");
+      if (earnH2.length >= 2) {
+        earnH2[0].textContent = t("earn_chart");
+        earnH2[1].textContent = t("earn_ledger");
+      }
+      const earnTh = document.querySelectorAll("#tab-earnings thead th");
+      if (earnTh.length >= 5) {
+        earnTh[0].textContent = t("th_date");
+        earnTh[1].textContent = t("th_section");
+        earnTh[2].textContent = t("th_asset");
+        earnTh[3].textContent = t("th_inout");
+        earnTh[4].textContent = t("th_net");
+      }
+      const fxH2 = document.querySelector("#tab-fx .steps-header h2");
+      if (fxH2) fxH2.textContent = t("fx_roadmap");
+      const stH2 = document.querySelector("#tab-stocks .steps-header h2");
+      if (stH2) stH2.textContent = t("st_roadmap");
+      const crH2 = document.querySelector("#tab-btc .steps-header h2");
+      if (crH2) crH2.textContent = t("cr_roadmap");
+    }
+
     function switchTab(tab) {
       activeTab = (tab === "stocks" || tab === "btc" || tab === "earnings") ? tab : "fx";
       localStorage.setItem("monetise_active_tab", activeTab);
@@ -1151,12 +1326,8 @@
       if (st.status !== "WAITING" && st.status !== "ACTION_NOW") return "";
       const pct = Math.max(0, Math.min(100, Number(st.progress_pct || 0)));
       const isBuySignal = st.status === "ACTION_NOW" && (st.action === "BUY" || st.from_currency === "EUR");
-      const mainLabel = isBuySignal
-        ? "🏷️ Convenienza rispetto agli ultimi 90g"
-        : "📈 Avanzamento verso il prezzo target";
-      const mainTip = isBuySignal
-        ? "Indica quanto il prezzo di oggi è a sconto rispetto agli ultimi 90 giorni (più è alta, più conviene entrare adesso). Non è un timer."
-        : "Indica quanto manca al prezzo target di vendita per incassare almeno +€0.01 netti. Al 100% scatta la vendita (non c'è scadenza temporale).";
+      const mainLabel = isBuySignal ? t("bar_buy") : t("bar_sell");
+      const mainTip = isBuySignal ? t("tip_buy") : t("tip_sell");
 
       let html = `
         <div class="prog-group">
@@ -1174,11 +1345,11 @@
         const thr = st.recalc_threshold_pct;
         const pnl = Number(st.pnl_pct || 0);
         const pnlTxt = `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%`;
-        const warnTip = `Soglia di ricalcolo automatico (-${thr.toFixed(1)}%): resta a 0% finché sei sopra il prezzo di acquisto. Se il prezzo scende fino a -${thr.toFixed(1)}% (100%), Monetise ricalcola automaticamente se conviene spostarsi su un'alternativa più veloce.`;
+        const warnTip = t("tip_recalc");
         html += `
           <div class="prog-item" data-tip="${warnTip}" title="${warnTip}">
             <div class="prog-label-row">
-              <span>🛡️ Avvicinamento ricalcolo (-${thr.toFixed(1)}%) ⓘ</span>
+              <span>${t("bar_recalc")} (-${thr.toFixed(1)}%) ⓘ</span>
               <strong class="mono ${pnl < 0 ? "neg" : "pos"}">${used}% (${pnlTxt})</strong>
             </div>
             <div class="prog-track"><div class="prog-fill warn" style="width:${used > 0 ? Math.max(4, used) : 0}%"></div></div>
@@ -1702,6 +1873,7 @@
     }
 
     async function boot() {
+      applyI18n();
       switchTab(activeTab);
       syncOperatorUI();
       if (!adminToken && (window.location.pathname === "/admin" || window.location.hash === "#admin")) {
