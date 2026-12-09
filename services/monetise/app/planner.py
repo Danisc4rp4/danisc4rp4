@@ -3,6 +3,7 @@ import math
 from typing import Any, Callable, Dict, List
 
 from .quant_core import (
+    compute_entry_score,
     compute_progress_pct,
     compute_rolling_drawdown_bar,
     empirical_hit_stats as _empirical_hit_stats,
@@ -266,12 +267,19 @@ def build_guided_plan(
         exit_rate_2step = round(amt_ccy / req_gross, 4) if req_gross > 0 else live
         stats_2step = _empirical_hit_stats(hist_vals, exit_rate_2step, "lte")
 
-        # How cheap is `ccy` today compared to its real 90-day range? (percentile 0..100, higher = cheaper today = better entry!)
+        # How cheap is `ccy` today compared to its real 90-day range? (higher = cheaper today = better entry!)
         cheaper_days = sum(1 for v in hist_vals if v <= live)
         cheapness_pct = int(round((cheaper_days / len(hist_vals)) * 100))
+        prev_rate = hist_vals[-2] if len(hist_vals) >= 2 else live
+        # Positive day_chg means `ccy` is rebounding (strengthening vs EUR) today
+        day_chg_pct = ((prev_rate - live) / prev_rate * 100.0) if prev_rate > 0 else 0.0
 
-        # Score combines: (1) how cheap the currency is TODAY vs 90d history + (2) how often the >=€1.01 exit rate was actually hit in the last 90 days!
-        score = cheapness_pct * 0.6 + stats_2step["hit_rate_pct"] * 1.4
+        # Shared Dip + Rebound Momentum score from quant_core.py
+        score = compute_entry_score(
+            stats_2step["hits_90d"],
+            100 - cheapness_pct,
+            day_change_pct=day_chg_pct,
+        )
 
         cand = {
             "ccy": ccy,
