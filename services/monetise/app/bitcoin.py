@@ -919,6 +919,11 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
     crypto_market_state["last_auto_attempt_ts"] = now_ts
 
     if action_type == "BUY":
+        # HARD SAFETY GUARD: never buy if ANY real crypto holding worth > €1.00 already exists on Kraken!
+        for held_sym, held_amt in (crypto_market_state.get("kraken_balances") or {}).items():
+            held_p = float((crypto_market_state["coins"].get(held_sym) or {}).get("price") or 0.0)
+            if held_amt * held_p >= 1.00:
+                return {"executed": False, "reason": f"Posizione {held_sym} già aperta su Kraken — doppio acquisto bloccato"}
         sym = plan.get("symbol", "")
         coin = crypto_market_state["coins"].get(sym)
         if not coin:

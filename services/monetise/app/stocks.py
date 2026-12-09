@@ -869,6 +869,9 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
 
     # --- 1. AUTO BUY (€1.00+ fractional shares) ---
     if action_type == "BUY":
+        # HARD SAFETY GUARD: never buy if ANY real position is already open on Trading 212!
+        if stock_market_state.get("t212_positions"):
+            return {"executed": False, "reason": "Posizione già aperta su Trading 212 — doppio acquisto bloccato"}
         sym = plan.get("symbol", "")
         meta = STOCK_MAP.get(sym)
         if not meta or not meta.get("t212"):
@@ -892,7 +895,8 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                 )
             return {"executed": False, "error": err}
 
-        actual_eur = round(qty * price, 2)
+        actual_qty = float(res.get("executed_qty") or qty)
+        actual_eur = round(actual_qty * price, 2)
         goal_eur = round(actual_eur + 0.01, 2)
         step1 = {
             "step_num": 1,
@@ -901,14 +905,14 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             "symbol": sym,
             "name": meta["name"],
             "amount_eur": actual_eur,
-            "shares": round(qty, 5),
+            "shares": round(actual_qty, 5),
             "live_price": round(price, 4),
             "target_price": round(price, 4),
             "instruction": f"🤖 Comprato in automatico €{actual_eur:.2f} di {meta['name']} ({meta['t212']})",
-            "detail": f"Ordine market eseguito su {env_label}: {qty:.4f} azioni a €{price:.2f}.",
+            "detail": f"Ordine market eseguito su {env_label}: {actual_qty:.4f} azioni a €{price:.2f}.",
             "progress_pct": 100,
         }
-        msg = f"🤖 Acquisto automatico eseguito su {env_label}: {qty:.4f} {meta['name']} (€{actual_eur:.2f})! Target vendita ≥ €{goal_eur:.2f}."
+        msg = f"🤖 Acquisto automatico eseguito su {env_label}: {actual_qty:.4f} {meta['name']} (€{actual_eur:.2f})! Target vendita ≥ €{goal_eur:.2f}."
         async with pool.acquire() as conn:
             await conn.execute(
                 """
@@ -920,7 +924,7 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                     last_event_message = $9, updated_at = NOW()
                 WHERE id = 1
                 """,
-                sym, meta["t212"], meta["name"], qty, price, actual_eur, goal_eur,
+                sym, meta["t212"], meta["name"], actual_qty, price, actual_eur, goal_eur,
                 json.dumps([step1]), msg,
             )
         return {"executed": True, "action": "BUY", "message": msg, "order": res.get("order")}
