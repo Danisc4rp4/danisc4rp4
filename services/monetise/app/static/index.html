@@ -374,7 +374,7 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-logo">💱 MONETISE <span style="color:var(--cyan)">· Valute &amp; Azioni</span></div>
+        <div class="brand-logo">💱 MONETISE <span style="color:var(--cyan)">· Valute, Azioni &amp; Bitcoin</span></div>
         <span id="sse-badge" class="pill live"><span class="dot"></span> WISE LIVE</span>
       </div>
       <div class="nav-actions">
@@ -393,6 +393,7 @@
           <button type="button" class="btn" onclick="loadWiseAccount()">↻ Aggiorna Saldi Wise</button>
           <button type="button" class="btn btn-danger" onclick="resetMission()">↺ Azzera Missione Wise</button>
           <button type="button" class="btn btn-danger" onclick="resetStockMission()">↺ Azzera Missione Azioni</button>
+          <button type="button" class="btn btn-danger" onclick="resetBtcMission()">↺ Azzera Missione Bitcoin</button>
           <button type="button" class="btn" onclick="lockOperator()">Blocca</button>
         </div>
       </div>
@@ -415,6 +416,7 @@
     <div class="mode-tabs" role="tablist">
       <button id="tab-btn-fx" type="button" class="mode-tab active" onclick="switchTab('fx')">💱 Valute (Wise)</button>
       <button id="tab-btn-stocks" type="button" class="mode-tab" onclick="switchTab('stocks')">📈 Azioni (€1 → €1.01)</button>
+      <button id="tab-btn-btc" type="button" class="mode-tab" onclick="switchTab('btc')">₿ Bitcoin (€1 → €1.01)</button>
     </div>
 
     <!-- ==================== TAB 1: WISE FX ==================== -->
@@ -563,6 +565,83 @@
         </div>
       </details>
     </div>
+
+    <!-- ==================== TAB 3: BITCOIN ==================== -->
+    <div id="tab-btc" class="tab-pane">
+      <div id="btc-info-note" class="info-note">
+        ₿ <strong>Bitcoin Live 24/7 (Kraken EUR):</strong> Bitcoin scambia 24 ore su 24 (anche nel weekend). Con un exchange Pro a basse commissioni in Euro (es. <strong>Kraken Pro ~0.40%</strong>, senza fee fisse da €0.99), basta un <strong>+1.9%</strong> per andare da €1.00 a ≥ €1.01. Puoi anche attivare l'<strong>Auto-Simulazione 24/7</strong> qui sotto per provarlo in tempo reale.
+      </div>
+
+      <!-- 1. BTC HERO: PROSSIMA MOSSA -->
+      <section id="btc-hero-card" class="card hero-move state-wait">
+        <div class="hero-eyebrow">
+          <span id="btc-hero-pill" class="pill wait"><span class="dot"></span> ANALISI BITCOIN IN CORSO...</span>
+          <span id="btc-last-sync" class="mono" style="font-size:0.76rem;color:var(--muted)">Prezzo Kraken ogni 20s</span>
+        </div>
+
+        <div id="btc-event-banner" class="event-banner"></div>
+        <div id="btc-recalc-banner" class="recalc-banner"></div>
+
+        <h1 id="btc-hero-headline" class="hero-title">Caricamento prezzo live Bitcoin...</h1>
+        <p id="btc-hero-sub" class="hero-sub">Sto leggendo il prezzo BTC/EUR 24/7 e gli ultimi 90 giorni di candele giornaliere da Kraken.</p>
+
+        <div class="hero-footer">
+          <div class="mini-stats">
+            <div class="mini-stat">
+              <span>BTC/EUR Live</span>
+              <strong id="btc-stat-price" class="mono">—</strong>
+            </div>
+            <div class="mini-stat">
+              <span>Obiettivo Minimo</span>
+              <strong id="btc-stat-goal" class="mono pos">≥ €1.01</strong>
+            </div>
+            <div class="mini-stat">
+              <span>Valore Netto</span>
+              <strong id="btc-stat-curr" class="mono">€1.00</strong>
+            </div>
+            <div class="mini-stat">
+              <span>Cicli Completati</span>
+              <strong id="btc-stat-done" class="mono">0</strong>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:0.55rem;flex-wrap:wrap">
+            <button id="btc-auto-btn" type="button" class="btn" onclick="toggleBtcAuto()">⏸️ Auto-Sim 24/7: OFF</button>
+            <button id="btc-action-btn" type="button" class="btn btn-primary" style="display:none" onclick="confirmBtcAction()"></button>
+            <button id="btc-refresh-btn" type="button" class="btn" onclick="refreshBtcNow()">↻ Aggiorna BTC</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. BTC PROSPETTO COMPLETO -->
+      <section class="card">
+        <div class="steps-header">
+          <h2>🗺️ Prospetto del Programma Bitcoin (dall'inizio alla fine)</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">BTC/EUR 24/7 · Fee Pro 0.40%/leg · Storico reale 90g</span>
+        </div>
+        <div id="btc-steps-list" class="steps-list"></div>
+      </section>
+
+      <!-- 3. BTC STATS COLLAPSIBLE -->
+      <details class="advanced-box">
+        <summary>₿ Mostra statistiche live Bitcoin/EUR (24h e 90 giorni)</summary>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Prezzo Live</th>
+                <th>Variazione 24h</th>
+                <th>Min / Max 24h</th>
+                <th>Min / Max 90g</th>
+                <th>Media 20g</th>
+                <th>Posizione 90g</th>
+              </tr>
+            </thead>
+            <tbody id="btc-tbody"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
   </main>
 
   <!-- Admin Token Modal (only triggered at /admin) -->
@@ -591,12 +670,14 @@
     let activeTab = localStorage.getItem("monetise_active_tab") || "fx";
 
     function switchTab(tab) {
-      activeTab = tab === "stocks" ? "stocks" : "fx";
+      activeTab = (tab === "stocks" || tab === "btc") ? tab : "fx";
       localStorage.setItem("monetise_active_tab", activeTab);
       document.getElementById("tab-fx").classList.toggle("active", activeTab === "fx");
       document.getElementById("tab-stocks").classList.toggle("active", activeTab === "stocks");
+      document.getElementById("tab-btc").classList.toggle("active", activeTab === "btc");
       document.getElementById("tab-btn-fx").classList.toggle("active", activeTab === "fx");
       document.getElementById("tab-btn-stocks").classList.toggle("active", activeTab === "stocks");
+      document.getElementById("tab-btn-btc").classList.toggle("active", activeTab === "btc");
     }
 
     function showToast(msg, ok = true) {
@@ -711,6 +792,80 @@
         showToast("Missione azzerata!");
       } catch (err) {
         showToast(err.message, false);
+      }
+    }
+
+    async function resetBtcMission() {
+      if (!confirm("Vuoi azzerare la missione Bitcoin attuale?")) return;
+      try {
+        const snap = await apiAdmin("/api/monetise/bitcoin/reset", "POST", {});
+        renderState(snap);
+        showToast("Missione Bitcoin azzerata!");
+      } catch (err) {
+        showToast(err.message, false);
+      }
+    }
+
+    async function refreshBtcNow() {
+      const btn = document.getElementById("btc-refresh-btn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Aggiorno BTC...";
+      try {
+        const res = await fetch("/api/monetise/bitcoin/refresh", { method: "POST" });
+        const data = await res.json();
+        if (data.state) renderState(data.state);
+        showToast("Prezzo Bitcoin aggiornato!");
+      } catch (err) {
+        showToast("Errore aggiornamento BTC", false);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "↻ Aggiorna BTC";
+      }
+    }
+
+    async function toggleBtcAuto() {
+      const bp = latestState?.btc_plan;
+      if (!bp) return;
+      const nextVal = !bp.auto_sim_enabled;
+      try {
+        const res = await fetch("/api/monetise/bitcoin/auto-toggle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: nextVal })
+        });
+        if (res.ok) {
+          renderState(await res.json());
+          showToast(nextVal ? "🤖 Auto-Simulazione Bitcoin 24/7 ATTIVA!" : "⏸️ Auto-Simulazione Bitcoin in pausa.");
+        }
+      } catch (err) {
+        showToast("Errore cambio modalità", false);
+      }
+    }
+
+    async function confirmBtcAction() {
+      const bp = latestState?.btc_plan;
+      if (!bp) return;
+      const btn = document.getElementById("btc-action-btn");
+      btn.disabled = true;
+      try {
+        let res;
+        if (bp.action_type === "BUY") {
+          res = await fetch("/api/monetise/bitcoin/confirm-buy", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ amount_eur: bp.start_eur || 1.0 })
+          });
+        } else if (bp.action_type === "SELL") {
+          res = await fetch("/api/monetise/bitcoin/confirm-sell", { method: "POST" });
+        }
+        if (res && res.ok) {
+          renderState(await res.json());
+          showToast(bp.action_type === "SELL" ? "🎉 Vendita Bitcoin registrata!" : "✓ Acquisto Bitcoin registrato!");
+        }
+      } catch (err) {
+        showToast("Errore operazione Bitcoin", false);
+      } finally {
+        btn.disabled = false;
       }
     }
 
@@ -932,6 +1087,127 @@
       `).join("");
 
       renderStockPlan(data.stock_plan);
+      renderBtcPlan(data.btc_plan);
+    }
+
+    function renderBtcPlan(bp) {
+      if (!bp) return;
+      const heroCard = document.getElementById("btc-hero-card");
+      const heroPill = document.getElementById("btc-hero-pill");
+      const isAction = bp.action_status === "ACTION_NOW";
+      heroCard.className = "card hero-move " + (isAction ? "state-action" : "state-wait");
+
+      if (bp.action_status === "RECALCULATED") {
+        heroPill.className = "pill recalc";
+        heroPill.innerHTML = '<span class="dot"></span> 🔄 CALO RILEVATO — ATTESA RECUPERO';
+      } else if (bp.action_type === "BUY") {
+        heroPill.className = "pill live";
+        heroPill.innerHTML = '<span class="dot"></span> 🟢 PROSSIMA MOSSA: COMPRA BITCOIN';
+      } else if (bp.action_type === "SELL") {
+        heroPill.className = "pill live";
+        heroPill.innerHTML = '<span class="dot"></span> 🟢 PROSSIMA MOSSA: VENDI BITCOIN';
+      } else {
+        heroPill.className = "pill wait";
+        heroPill.innerHTML = '<span class="dot"></span> ⏳ ASPETTA — MONITORAGGIO 24/7';
+      }
+
+      document.getElementById("btc-hero-headline").textContent = bp.headline;
+      document.getElementById("btc-hero-sub").textContent = bp.subheadline;
+      document.getElementById("btc-last-sync").textContent = bp.updated_at
+        ? "Kraken 24/7: " + new Date(bp.updated_at).toLocaleTimeString()
+        : "Caricamento...";
+
+      const evBanner = document.getElementById("btc-event-banner");
+      if (bp.last_event_message) {
+        evBanner.style.display = "block";
+        evBanner.textContent = bp.last_event_message;
+      } else {
+        evBanner.style.display = "none";
+      }
+
+      const recBanner = document.getElementById("btc-recalc-banner");
+      if (bp.recalc_reason) {
+        recBanner.style.display = "block";
+        recBanner.textContent = "🔄 " + bp.recalc_reason;
+      } else {
+        recBanner.style.display = "none";
+      }
+
+      document.getElementById("btc-stat-price").textContent = bp.price_eur
+        ? `€${bp.price_eur.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : "—";
+      document.getElementById("btc-stat-goal").textContent = `≥ €${bp.goal_eur.toFixed(2)}`;
+      const curEl = document.getElementById("btc-stat-curr");
+      curEl.textContent = `€${bp.current_value_eur.toFixed(2)}`;
+      curEl.className = "mono " + (bp.current_value_eur >= bp.goal_eur ? "pos" : (bp.current_value_eur < bp.start_eur ? "neg" : ""));
+      document.getElementById("btc-stat-done").textContent =
+        `${bp.completed_missions_count || 0}${bp.total_realized_gain_eur ? ` (${bp.total_realized_gain_eur >= 0 ? "+" : ""}€${bp.total_realized_gain_eur.toFixed(2)})` : ""}`;
+
+      const autoBtn = document.getElementById("btc-auto-btn");
+      autoBtn.className = "btn " + (bp.auto_sim_enabled ? "btn-cyan" : "");
+      autoBtn.textContent = bp.auto_sim_enabled ? "🤖 Auto-Sim 24/7: ON" : "⏸️ Auto-Sim 24/7: OFF";
+
+      const actBtn = document.getElementById("btc-action-btn");
+      if (bp.action_type === "BUY") {
+        actBtn.style.display = "inline-flex";
+        actBtn.textContent = `✓ Ho comprato €${bp.start_eur.toFixed(2)} di Bitcoin`;
+      } else if (bp.action_type === "SELL") {
+        actBtn.style.display = "inline-flex";
+        actBtn.textContent = `✓ Ho venduto Bitcoin — Chiudi ciclo`;
+      } else {
+        actBtn.style.display = "none";
+      }
+
+      document.getElementById("btc-steps-list").innerHTML = (bp.steps || []).map((st) => {
+        let cardCls = "";
+        let badgeCls = "wait";
+        let badgeTxt = "🔒 SUCCESSIVA";
+        let numTxt = st.step_num;
+
+        if (st.status === "DONE") {
+          cardCls = "step-done";
+          badgeCls = "done";
+          badgeTxt = "✅ FATTO";
+          numTxt = "✓";
+        } else if (st.status === "ACTION_NOW") {
+          cardCls = "step-now";
+          badgeCls = "live";
+          badgeTxt = "👉 FAI ORA";
+        } else if (st.status === "WAITING") {
+          badgeCls = "wait";
+          badgeTxt = "⏳ IN ATTESA PREZZO";
+        }
+
+        const progHtml = st.status === "WAITING" || st.status === "ACTION_NOW"
+          ? `<div class="prog-track"><div class="prog-fill" style="width:${Math.max(4, st.progress_pct || 0)}%"></div></div>`
+          : "";
+
+        return `
+          <div class="step-card ${cardCls}">
+            <div class="step-num">${numTxt}</div>
+            <div>
+              <div class="step-title">${st.instruction}</div>
+              <div class="step-detail">${st.detail}</div>
+              ${progHtml}
+            </div>
+            <div class="step-badge-col">
+              <span class="pill ${badgeCls}">${badgeTxt}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const fmt = (n) => n ? "€" + Number(n).toLocaleString("it-IT", { maximumFractionDigits: 0 }) : "—";
+      document.getElementById("btc-tbody").innerHTML = `
+        <tr>
+          <td class="mono"><strong>${fmt(bp.price_eur)}</strong></td>
+          <td class="mono ${bp.change_24h_pct >= 0 ? "pos" : "neg"}">${bp.change_24h_pct >= 0 ? "+" : ""}${Number(bp.change_24h_pct || 0).toFixed(2)}%</td>
+          <td class="mono">${fmt(bp.low_24h)} / ${fmt(bp.high_24h)}</td>
+          <td class="mono">${fmt(bp.low_90d)} / ${fmt(bp.high_90d)}</td>
+          <td class="mono">${fmt(bp.sma20)}</td>
+          <td class="mono">${bp.percentile_90d}%</td>
+        </tr>
+      `;
     }
 
     function renderStockPlan(sp) {

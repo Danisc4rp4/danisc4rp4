@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
 from pydantic import BaseModel, Field
 
-from . import engine, stocks
+from . import bitcoin, engine, stocks
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
@@ -64,6 +64,10 @@ class StockAutoToggleRequest(BaseModel):
     enabled: bool
 
 
+class BtcBuyRequest(BaseModel):
+    amount_eur: float = Field(default=1.00, ge=0.50, le=100000.0)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await engine.init_db()
@@ -73,12 +77,16 @@ async def lifespan(_app: FastAPI):
     stock_worker = asyncio.create_task(
         stocks.background_stock_worker(engine.pool, stop_event, engine.broadcast_snapshot)
     )
+    btc_worker = asyncio.create_task(
+        bitcoin.background_btc_worker(engine.pool, stop_event, engine.broadcast_snapshot)
+    )
     try:
         yield
     finally:
         stop_event.set()
         worker.cancel()
         stock_worker.cancel()
+        btc_worker.cancel()
         await engine.close_db()
 
 
@@ -242,6 +250,53 @@ async def confirm_stock_sell():
 async def reset_stock_mission():
     assert engine.pool is not None
     await stocks.reset_stock_mission(engine.pool)
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/bitcoin/refresh")
+async def refresh_btc_now():
+    assert engine.pool is not None
+    await bitcoin.refresh_btc_market(include_history=False)
+    auto_res = await bitcoin.run_btc_auto_sim_step(engine.pool, lot_eur=1.00)
+    await engine.broadcast_snapshot()
+    snap = await engine.get_portfolio_snapshot()
+    return {"auto": auto_res, "state": snap}
+
+
+@app.post("/api/monetise/bitcoin/confirm-buy")
+async def confirm_btc_buy(body: BtcBuyRequest):
+    assert engine.pool is not None
+    try:
+        await bitcoin.confirm_btc_buy(engine.pool, body.amount_eur, auto=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/bitcoin/confirm-sell")
+async def confirm_btc_sell():
+    assert engine.pool is not None
+    await bitcoin.confirm_btc_sell(engine.pool, auto=False)
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/bitcoin/auto-toggle")
+async def toggle_btc_auto_sim(body: StockAutoToggleRequest):
+    assert engine.pool is not None
+    await bitcoin.set_btc_auto_sim(engine.pool, body.enabled)
+    if body.enabled:
+        await bitcoin.run_btc_auto_sim_step(engine.pool, lot_eur=1.00)
+    await engine.broadcast_snapshot()
+    return await engine.get_portfolio_snapshot()
+
+
+@app.post("/api/monetise/bitcoin/reset", dependencies=[Depends(verify_admin)])
+async def reset_btc_mission():
+    assert engine.pool is not None
+    await bitcoin.reset_btc_mission(engine.pool)
     await engine.broadcast_snapshot()
     return await engine.get_portfolio_snapshot()
 
