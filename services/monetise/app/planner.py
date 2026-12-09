@@ -207,6 +207,9 @@ def build_guided_plan(
         moved = entry_rate - live_eur_curr
         prog = int(max(0, min(99, round((moved / total_span) * 100))))
         gap_pct = round(((live_eur_curr - direct_exit_rate) / live_eur_curr) * 100.0, 2)
+        fx_pnl_pct = round(((entry_rate - live_eur_curr) / entry_rate) * 100.0, 2) if entry_rate > 0 else 0.0
+        recalc_threshold_pct = 1.2
+        recalc_used_pct = int(max(0, min(100, round((max(0.0, -fx_pnl_pct) / recalc_threshold_pct) * 100))))
 
         wait_step = {
             "step_num": len(completed_steps) + 1,
@@ -224,6 +227,9 @@ def build_guided_plan(
                 f"(manca {gap_pct:+.2f}% · toccato {direct_stats['hits_90d']} giorni negli ultimi 90g)"
             ),
             "progress_pct": prog,
+            "pnl_pct": fx_pnl_pct,
+            "recalc_threshold_pct": recalc_threshold_pct,
+            "recalc_used_pct": recalc_used_pct,
             "hits_90d": direct_stats["hits_90d"],
         }
 
