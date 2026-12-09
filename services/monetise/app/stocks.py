@@ -463,22 +463,35 @@ def build_stock_guided_plan(
              if _match_t212_ticker(p.get("ticker", ""))["symbol"] == sym),
             None,
         )
-        live_price = (
-            float(t212_pos["currentPrice"])
-            if (t212_pos and float(t212_pos.get("currentPrice") or 0) > 0)
-            else (float(q["price"]) if q else entry_price)
-        )
+        # Always trust Trading 212's real execution averagePrice, quantity, currentPrice, and ppl when available!
+        if t212_pos and float(t212_pos.get("quantity") or 0) > 0:
+            shares = float(t212_pos["quantity"])
+            if float(t212_pos.get("averagePrice") or 0) > 0:
+                entry_price = float(t212_pos["averagePrice"])
+                start_eur = round(shares * entry_price, 2)
+                m_goal_eur = round(start_eur + 0.01, 2)
+            live_price = float(t212_pos.get("currentPrice") or entry_price)
+            t212_ppl = float(t212_pos.get("ppl") or 0.0)
+        else:
+            live_price = float(q["price"]) if q else entry_price
+            t212_ppl = None
+
         history = list(q.get("history") or []) if q else []
         current_value_eur = round(shares * live_price, 4)
         display_value_eur = round(current_value_eur, 2)
         pnl_pct = ((live_price - entry_price) / entry_price * 100.0) if entry_price > 0 else 0.0
 
-        # Target sell price to guarantee >= m_goal_eur
-        target_sell_price = round((m_goal_eur + 0.001) / shares, 4) if shares > 0 else entry_price * 1.011
+        # Target sell price with +€0.015 buffer above real cost to clear bid-ask spread & guarantee >= +€0.01 net!
+        target_sell_price = round((start_eur + 0.015) / shares, 4) if shares > 0 else entry_price * 1.015
         exit_stats = _empirical_hit_stats(history, target_sell_price, "gte")
 
-        # 1. Target reached right now -> SELL NOW!
-        if display_value_eur >= m_goal_eur:
+        # 1. Target reached right now -> SELL ONLY when real net profit >= +€0.01 (never round-up break-even!)
+        ready_to_sell = (
+            (t212_ppl >= 0.01 and current_value_eur >= start_eur + 0.015)
+            if t212_ppl is not None
+            else (current_value_eur >= start_eur + 0.015)
+        )
+        if ready_to_sell:
             step_sell = {
                 "step_num": len(completed_steps) + 1,
                 "status": "ACTION_NOW",
