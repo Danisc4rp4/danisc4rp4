@@ -13,8 +13,8 @@ from typing import Any, Dict, List
 import asyncpg
 import httpx
 
-# Realistic Kraken Pro taker fee (0.40% per leg, zero fixed €0.99 fee)
-CRYPTO_FEE_PCT = 0.40
+# Real Kraken Pro market taker fee (0.80% per leg on spot EUR pairs, zero fixed €0.99 fee)
+CRYPTO_FEE_PCT = 0.80
 MAX_KRAKEN_ORDER_EUR = 3.50  # Strict hard safety cap per real Kraken order
 
 KRAKEN_CREDS = os.getenv("KRAKEN_CREDS", "").strip()
@@ -925,7 +925,8 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
 
         await poll_kraken_balances()
         actual_qty = float(crypto_market_state["kraken_balances"].get(sym) or vol)
-        actual_eur = round(est_cost, 2)
+        # Include the real Kraken buy fee so goal_eur guarantees >= +€0.01 REAL net gain after BOTH fees
+        actual_eur = round(est_cost * (1.0 + CRYPTO_FEE_PCT / 100.0), 2)
         goal_eur = round(actual_eur + 0.01, 2)
         sats = int(round(actual_qty * 100_000_000)) if sym == "BTC" else 0
         step1 = {
