@@ -9,6 +9,15 @@ from typing import Any, Dict, List
 import asyncpg
 import httpx
 
+from .quant_core import (
+    compute_progress_pct,
+    compute_rolling_drawdown_bar,
+    compute_target_sell_price,
+    empirical_hit_stats as _empirical_hit_stats,
+    is_sell_ready,
+    percentile_rank as _percentile_rank,
+)
+
 # Curated liquid EUR-denominated European blue-chip stocks.
 # Trading EUR stocks on a €0-commission EUR fractional broker (e.g. Trading 212 Invest / Demo)
 # has €0.00 trading fee and €0.00 FX fee — so €1.00 -> €1.01 requires only +1.05%!
@@ -85,31 +94,6 @@ def _match_t212_ticker(t212_ticker: str) -> Dict[str, str]:
         if sym_base in (upper_prefix, stripped):
             return s
     return {"symbol": raw, "name": stripped or raw, "exchange": "Trading 212", "sector": "Azioni"}
-
-
-def _empirical_hit_stats(series: List[float], target: float, direction: str) -> Dict[str, Any]:
-    if not series:
-        return {"hits_90d": 0, "total_days": 0, "hit_rate_pct": 0, "est_days": None}
-    if direction == "gte":
-        hits = sum(1 for v in series if v >= target)
-    else:
-        hits = sum(1 for v in series if v <= target)
-    total = len(series)
-    rate_pct = int(round((hits / total) * 100)) if total > 0 else 0
-    est_days = max(2, int(round(total / max(1, hits)))) if hits > 0 else None
-    return {
-        "hits_90d": hits,
-        "total_days": total,
-        "hit_rate_pct": rate_pct,
-        "est_days": est_days,
-    }
-
-
-def _percentile_rank(series: List[float], value: float) -> int:
-    if not series:
-        return 50
-    below = sum(1 for x in series if x <= value)
-    return int(round((below / len(series)) * 100))
 
 
 async def init_stock_tables(conn: asyncpg.Connection) -> None:
@@ -481,17 +465,12 @@ def build_stock_guided_plan(
         display_value_eur = round(current_value_eur, 2)
         pnl_pct = ((live_price - entry_price) / entry_price * 100.0) if entry_price > 0 else 0.0
 
-        # Target sell price with +€0.015 buffer above real cost to clear bid-ask spread & guarantee >= +€0.01 net!
-        target_sell_price = round((start_eur + 0.015) / shares, 4) if shares > 0 else entry_price * 1.015
+        # Target sell price using shared quant_core (clears bid-ask spread & guarantees >= +€0.01 real net!)
+        target_sell_price = round(compute_target_sell_price(start_eur, shares, exit_fee_pct=0.0), 4) if shares > 0 else entry_price * 1.015
         exit_stats = _empirical_hit_stats(history, target_sell_price, "gte")
 
-        # 1. Target reached right now -> SELL ONLY when real net profit >= +€0.01 (never round-up break-even!)
-        ready_to_sell = (
-            (t212_ppl >= 0.01 and current_value_eur >= start_eur + 0.015)
-            if t212_ppl is not None
-            else (current_value_eur >= start_eur + 0.015)
-        )
-        if ready_to_sell:
+        # 1. Target reached right now -> shared single source of truth sell guard!
+        if is_sell_ready(current_value_eur, start_eur, broker_ppl_eur=t212_ppl):
             step_sell = {
                 "step_num": len(completed_steps) + 1,
                 "status": "ACTION_NOW",
@@ -617,14 +596,11 @@ def build_stock_guided_plan(
             }
 
         # 3. Otherwise HOLD & WAIT for target_sell_price
-        span = max(1e-6, target_sell_price - entry_price)
-        progress = int(max(0, min(99, round(((live_price - entry_price) / span) * 100))))
-        recalc_threshold_pct = 3.5
-        drawdown = max(0.0, -pnl_pct)
-        recalc_checks_done = int(drawdown // recalc_threshold_pct)
-        # Reset the drawdown bar after each confirmed hold recalculation so it tracks the NEXT -3.5% step
-        rem_drawdown = drawdown - (recalc_checks_done * recalc_threshold_pct)
-        recalc_used_pct = int(max(0, min(99, round((rem_drawdown / recalc_threshold_pct) * 100))))
+        progress = compute_progress_pct(live_price, entry_price, target_sell_price, inverse=False)
+        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=3.5)
+        recalc_threshold_pct = dd["recalc_threshold_pct"]
+        recalc_checks_done = dd["recalc_checks_done"]
+        recalc_used_pct = dd["recalc_used_pct"]
         missing_pct = max(0.0, ((target_sell_price - live_price) / live_price) * 100.0) if live_price > 0 else 0.0
         est_txt = f" (~{exit_stats['est_days']}g stimati)" if exit_stats.get("est_days") else ""
         step_wait = {

@@ -13,6 +13,15 @@ from typing import Any, Dict, List
 import asyncpg
 import httpx
 
+from .quant_core import (
+    compute_progress_pct,
+    compute_rolling_drawdown_bar,
+    compute_target_sell_price,
+    empirical_hit_stats as _empirical_hit_stats,
+    is_sell_ready,
+    percentile_rank as _percentile_rank,
+)
+
 # Real Kraken Pro market taker fee (0.80% per leg on spot EUR pairs, zero fixed €0.99 fee)
 CRYPTO_FEE_PCT = 0.80
 MAX_KRAKEN_ORDER_EUR = 3.50  # Strict hard safety cap per real Kraken order
@@ -162,28 +171,6 @@ def _normalize_symbol(wsname: str, base: str) -> str:
     if sym == "XETC":
         return "ETC"
     return sym
-
-
-def _empirical_hit_stats(series: List[float], target: float) -> Dict[str, Any]:
-    if not series:
-        return {"hits_90d": 0, "total_days": 0, "hit_rate_pct": 0, "est_days": None}
-    hits = sum(1 for v in series if v >= target)
-    total = len(series)
-    rate_pct = int(round((hits / total) * 100)) if total > 0 else 0
-    est_days = max(1, int(round(total / max(1, hits)))) if hits > 0 else None
-    return {
-        "hits_90d": hits,
-        "total_days": total,
-        "hit_rate_pct": rate_pct,
-        "est_days": est_days,
-    }
-
-
-def _percentile_rank(series: List[float], value: float) -> int:
-    if not series:
-        return 50
-    below = sum(1 for x in series if x <= value)
-    return int(round((below / len(series)) * 100))
 
 
 def _fmt_price(p: float) -> str:
@@ -536,13 +523,12 @@ def build_btc_guided_plan(
         net_now = round(exact_net_now, 2)
         pnl_pct = ((sell_price - entry_price) / entry_price * 100.0) if entry_price > 0 else 0.0
 
-        # Require unrounded +€0.015 buffer above real cost (including buy fee) to guarantee >= +€0.01 REAL cash
-        req_gross = (start_eur + 0.015) / fee_mult
-        target_sell_price = req_gross / qty
+        # Target sell price & sell readiness via shared quant_core!
+        target_sell_price = compute_target_sell_price(start_eur, qty, exit_fee_pct=CRYPTO_FEE_PCT)
         stats = _empirical_hit_stats(highs or closes, target_sell_price)
 
-        # 1. Target reached -> SELL ONLY when unrounded real net >= start_eur + 0.015 (never round-up break-even!)
-        if exact_net_now >= start_eur + 0.015:
+        # 1. Target reached -> shared single source of truth sell guard!
+        if is_sell_ready(exact_net_now, start_eur):
             step_sell = {
                 "step_num": len(completed_steps) + 1,
                 "status": "ACTION_NOW",
@@ -635,13 +621,11 @@ def build_btc_guided_plan(
             }
 
         # 3. Otherwise HOLD & WAIT
-        span = max(1e-9, target_sell_price - entry_price)
-        progress = int(max(0, min(99, round(((price - entry_price) / span) * 100))))
-        recalc_threshold_pct = 5.0
-        drawdown = max(0.0, -pnl_pct)
-        recalc_checks_done = int(drawdown // recalc_threshold_pct)
-        rem_drawdown = drawdown - (recalc_checks_done * recalc_threshold_pct)
-        recalc_used_pct = int(max(0, min(99, round((rem_drawdown / recalc_threshold_pct) * 100))))
+        progress = compute_progress_pct(sell_price, entry_price, target_sell_price, inverse=False)
+        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=5.0)
+        recalc_threshold_pct = dd["recalc_threshold_pct"]
+        recalc_checks_done = dd["recalc_checks_done"]
+        recalc_used_pct = dd["recalc_used_pct"]
         missing_pct = max(0.0, ((target_sell_price - price) / price) * 100.0)
         est_txt = f" (~{stats['est_days']}g stimati)" if stats.get("est_days") else ""
         step_wait = {

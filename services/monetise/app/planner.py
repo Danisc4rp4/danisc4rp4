@@ -2,24 +2,12 @@ import datetime as dt
 import math
 from typing import Any, Callable, Dict, List
 
-
-def _empirical_hit_stats(series: List[float], target: float, direction: str) -> Dict[str, Any]:
-    """Count how many days in the last 90-day real ECB history actually reached `target`."""
-    if not series:
-        return {"hits_90d": 0, "hit_rate_pct": 0, "est_days": None}
-    if direction == "gte":
-        hits = sum(1 for v in series if v >= target)
-    else:
-        hits = sum(1 for v in series if v <= target)
-    total = len(series)
-    rate_pct = int(round((hits / total) * 100)) if total > 0 else 0
-    est_days = max(2, int(round(total / max(1, hits)))) if hits > 0 else None
-    return {
-        "hits_90d": hits,
-        "total_days": total,
-        "hit_rate_pct": rate_pct,
-        "est_days": est_days,
-    }
+from .quant_core import (
+    compute_progress_pct,
+    compute_rolling_drawdown_bar,
+    empirical_hit_stats as _empirical_hit_stats,
+    is_sell_ready,
+)
 
 
 def _realistic_target_from_history(series: List[float], q: float, fallback: float) -> float:
@@ -78,16 +66,17 @@ def build_guided_plan(
         live_eur_curr = float(live_rates.get(curr, 1.0))
         gross_eur_now = amt / live_eur_curr if live_eur_curr > 0 else 0.0
         exit_fee = fee_fn(max(0.01, gross_eur_now), "wise")
-        net_eur_now = round(max(0.0, gross_eur_now - exit_fee), 2)
+        exact_net_eur_now = max(0.0, gross_eur_now - exit_fee)
+        net_eur_now = round(exact_net_eur_now, 2)
 
-        # Exact EUR/curr rate needed to cash out >= goal_eur
-        req_gross_eur = goal_eur + fee_fn(goal_eur, "wise")
+        # Exact EUR/curr rate needed to cash out >= start_eur + €0.015 unrounded net
+        req_gross_eur = start_eur + 0.015 + fee_fn(goal_eur, "wise")
         direct_exit_rate = round(amt / req_gross_eur, 4) if req_gross_eur > 0 else live_eur_curr
         eur_curr_hist = _pair_series("EUR", curr)
         direct_stats = _empirical_hit_stats(eur_curr_hist, direct_exit_rate, "lte")
 
-        # If we can close right now with >= +€0.01 net -> ACTION NOW!
-        if net_eur_now >= goal_eur:
+        # If we can close right now with unrounded real profit -> ACTION NOW!
+        if is_sell_ready(exact_net_eur_now, start_eur):
             step_now = {
                 "step_num": len(completed_steps) + 1,
                 "status": "ACTION_NOW",
@@ -203,16 +192,13 @@ def build_guided_plan(
         # 3. Otherwise WAIT patiently while showing exact progress bar toward EUR exit
         # Progress from entry_rate down toward direct_exit_rate
         entry_rate = float(active_mission.get("entry_rate", live_eur_curr))
-        total_span = max(0.0001, entry_rate - direct_exit_rate)
-        moved = entry_rate - live_eur_curr
-        prog = int(max(0, min(99, round((moved / total_span) * 100))))
+        prog = compute_progress_pct(live_eur_curr, entry_rate, direct_exit_rate, inverse=True)
         gap_pct = round(((live_eur_curr - direct_exit_rate) / live_eur_curr) * 100.0, 2)
         fx_pnl_pct = round(((entry_rate - live_eur_curr) / entry_rate) * 100.0, 2) if entry_rate > 0 else 0.0
-        recalc_threshold_pct = 1.2
-        drawdown = max(0.0, -fx_pnl_pct)
-        recalc_checks_done = int(drawdown // recalc_threshold_pct)
-        rem_drawdown = drawdown - (recalc_checks_done * recalc_threshold_pct)
-        recalc_used_pct = int(max(0, min(99, round((rem_drawdown / recalc_threshold_pct) * 100))))
+        dd = compute_rolling_drawdown_bar(fx_pnl_pct, threshold_pct=1.2)
+        recalc_threshold_pct = dd["recalc_threshold_pct"]
+        recalc_checks_done = dd["recalc_checks_done"]
+        recalc_used_pct = dd["recalc_used_pct"]
 
         wait_step = {
             "step_num": len(completed_steps) + 1,

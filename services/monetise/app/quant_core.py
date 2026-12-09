@@ -1,0 +1,100 @@
+"""Shared single-source-of-truth financial & statistical calculation engine
+used across Wise FX (planner.py), Trading 212 Stocks (stocks.py), and Kraken Crypto (bitcoin.py).
+
+Any bugfix or safety refinement made here automatically applies to ALL three asset classes.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+# Unrounded net profit buffer above real entry cost (including entry fee) required before selling.
+# Prevents round(..., 2) break-even sells (e.g. €1.0351 rounding to €1.04) and clears bid-ask spread,
+# guaranteeing at least +€0.01 REAL net profit on every closed cycle.
+DEFAULT_MIN_NET_BUFFER_EUR = 0.015
+
+
+def empirical_hit_stats(series: List[float], target: float, direction: str = "gte") -> Dict[str, Any]:
+    """Count how many days in the 90-day real history actually reached `target`."""
+    if not series:
+        return {"hits_90d": 0, "total_days": 0, "hit_rate_pct": 0, "est_days": None}
+    if direction == "lte":
+        hits = sum(1 for v in series if v <= target)
+    else:
+        hits = sum(1 for v in series if v >= target)
+    total = len(series)
+    rate_pct = int(round((hits / total) * 100)) if total > 0 else 0
+    est_days = max(1, int(round(total / max(1, hits)))) if hits > 0 else None
+    return {
+        "hits_90d": hits,
+        "total_days": total,
+        "hit_rate_pct": rate_pct,
+        "est_days": est_days,
+    }
+
+
+def percentile_rank(series: List[float], value: float) -> int:
+    """Return 0..100 percentile of `value` inside `series`."""
+    if not series:
+        return 50
+    below = sum(1 for x in series if x <= value)
+    return int(round((below / len(series)) * 100))
+
+
+def compute_target_sell_price(
+    start_eur: float,
+    qty: float,
+    exit_fee_pct: float = 0.0,
+    exit_fixed_fee_eur: float = 0.0,
+    min_net_buffer_eur: float = DEFAULT_MIN_NET_BUFFER_EUR,
+) -> float:
+    """Exact asset sell price needed to clear exit fees + spread and bank >= +€0.01 real net profit."""
+    if qty <= 0:
+        return 0.0
+    fee_mult = max(0.01, 1.0 - (exit_fee_pct / 100.0))
+    req_gross_eur = (start_eur + min_net_buffer_eur + exit_fixed_fee_eur) / fee_mult
+    return req_gross_eur / qty
+
+
+def is_sell_ready(
+    exact_net_eur: float,
+    start_eur: float,
+    min_net_buffer_eur: float = DEFAULT_MIN_NET_BUFFER_EUR,
+    broker_ppl_eur: float | None = None,
+) -> bool:
+    """Single bulletproof sell condition across all platforms (never triggers on round-up break-even!)."""
+    if exact_net_eur < (start_eur + min_net_buffer_eur):
+        return False
+    if broker_ppl_eur is not None and broker_ppl_eur < 0.01:
+        return False
+    return True
+
+
+def compute_progress_pct(
+    current_val: float,
+    entry_val: float,
+    target_val: float,
+    inverse: bool = False,
+) -> int:
+    """Progress 0..99% from entry toward target (set inverse=True for descending EUR/CCY exit rates)."""
+    if inverse:
+        span = max(1e-9, entry_val - target_val)
+        moved = entry_val - current_val
+    else:
+        span = max(1e-9, target_val - entry_val)
+        moved = current_val - entry_val
+    return int(max(0, min(99, round((moved / span) * 100))))
+
+
+def compute_rolling_drawdown_bar(pnl_pct: float, threshold_pct: float) -> Dict[str, Any]:
+    """Compute rolling drawdown bar (0..99%) that resets automatically after each confirmed hold check."""
+    thr = max(0.1, float(threshold_pct))
+    drawdown = max(0.0, -float(pnl_pct))
+    checks_done = int(drawdown // thr)
+    rem_drawdown = drawdown - (checks_done * thr)
+    used_pct = int(max(0, min(99, round((rem_drawdown / thr) * 100))))
+    return {
+        "recalc_threshold_pct": thr,
+        "recalc_checks_done": checks_done,
+        "recalc_used_pct": used_pct,
+    }
