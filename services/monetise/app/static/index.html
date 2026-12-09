@@ -374,7 +374,7 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-logo">💱 MONETISE <span style="color:var(--cyan)">· Valute, Azioni &amp; Bitcoin</span></div>
+        <div class="brand-logo">💱 MONETISE <span style="color:var(--cyan)">· Valute, Azioni &amp; Cripto</span></div>
         <span id="sse-badge" class="pill live"><span class="dot"></span> WISE LIVE</span>
       </div>
       <div class="nav-actions">
@@ -393,7 +393,7 @@
           <button type="button" class="btn" onclick="loadWiseAccount()">↻ Aggiorna Saldi Wise</button>
           <button type="button" class="btn btn-danger" onclick="resetMission()">↺ Azzera Missione Wise</button>
           <button type="button" class="btn btn-danger" onclick="resetStockMission()">↺ Azzera Missione Azioni</button>
-          <button type="button" class="btn btn-danger" onclick="resetBtcMission()">↺ Azzera Missione Bitcoin</button>
+          <button type="button" class="btn btn-danger" onclick="resetBtcMission()">↺ Azzera Missione Cripto</button>
           <button type="button" class="btn" onclick="lockOperator()">Blocca</button>
         </div>
       </div>
@@ -416,7 +416,7 @@
     <div class="mode-tabs" role="tablist">
       <button id="tab-btn-fx" type="button" class="mode-tab active" onclick="switchTab('fx')">💱 Valute (Wise)</button>
       <button id="tab-btn-stocks" type="button" class="mode-tab" onclick="switchTab('stocks')">📈 Azioni (€1 → €1.01)</button>
-      <button id="tab-btn-btc" type="button" class="mode-tab" onclick="switchTab('btc')">₿ Bitcoin (€1 → €1.01)</button>
+      <button id="tab-btn-btc" type="button" class="mode-tab" onclick="switchTab('btc')">🪙 Cripto (€1 → €1.01)</button>
     </div>
 
     <!-- ==================== TAB 1: WISE FX ==================== -->
@@ -566,30 +566,30 @@
       </details>
     </div>
 
-    <!-- ==================== TAB 3: BITCOIN ==================== -->
+    <!-- ==================== TAB 3: CRYPTO (ALL VERIFIED EUR) ==================== -->
     <div id="tab-btc" class="tab-pane">
       <div id="btc-info-note" class="info-note">
-        ₿ <strong>Bitcoin Live 24/7 (Kraken EUR):</strong> Bitcoin scambia 24 ore su 24 (anche nel weekend). Con un exchange Pro a basse commissioni in Euro (es. <strong>Kraken Pro ~0.40%</strong>, senza fee fisse da €0.99), basta un <strong>+1.9%</strong> per andare da €1.00 a ≥ €1.01. Puoi anche attivare l'<strong>Auto-Simulazione 24/7</strong> qui sotto per provarlo in tempo reale.
+        🪙 <strong>Tutte le Criptovalute Verificate (Kraken EU · 24/7):</strong> scansiona in tempo reale tutte le criptovalute verificate e listate in Euro (escluse stablecoin e fiat) e sceglie la migliore per passare da <strong>€1.00 a ≥ €1.01 netti</strong> dopo commissioni Kraken Pro (~0.40%).
       </div>
 
-      <!-- 1. BTC HERO: PROSSIMA MOSSA -->
+      <!-- 1. CRYPTO HERO: PROSSIMA MOSSA -->
       <section id="btc-hero-card" class="card hero-move state-wait">
         <div class="hero-eyebrow">
-          <span id="btc-hero-pill" class="pill wait"><span class="dot"></span> ANALISI BITCOIN IN CORSO...</span>
-          <span id="btc-last-sync" class="mono" style="font-size:0.76rem;color:var(--muted)">Prezzo Kraken ogni 20s</span>
+          <span id="btc-hero-pill" class="pill wait"><span class="dot"></span> ANALISI CRIPTO IN CORSO...</span>
+          <span id="btc-last-sync" class="mono" style="font-size:0.76rem;color:var(--muted)">Scansione Kraken ogni 20s</span>
         </div>
 
         <div id="btc-event-banner" class="event-banner"></div>
         <div id="btc-recalc-banner" class="recalc-banner"></div>
 
-        <h1 id="btc-hero-headline" class="hero-title">Caricamento prezzo live Bitcoin...</h1>
-        <p id="btc-hero-sub" class="hero-sub">Sto leggendo il prezzo BTC/EUR 24/7 e gli ultimi 90 giorni di candele giornaliere da Kraken.</p>
+        <h1 id="btc-hero-headline" class="hero-title">Caricamento criptovalute verificate...</h1>
+        <p id="btc-hero-sub" class="hero-sub">Sto analizzando tutte le criptovalute verificate in Euro su Kraken 24/7 e lo storico a 90 giorni.</p>
 
         <div class="hero-footer">
           <div class="mini-stats">
             <div class="mini-stat">
-              <span>BTC/EUR Live</span>
-              <strong id="btc-stat-price" class="mono">—</strong>
+              <span>Cripto Verificate</span>
+              <strong id="btc-stat-count" class="mono">—</strong>
             </div>
             <div class="mini-stat">
               <span>Obiettivo Minimo</span>
@@ -608,33 +608,37 @@
           <div style="display:flex;gap:0.55rem;flex-wrap:wrap">
             <button id="btc-auto-btn" type="button" class="btn" onclick="toggleBtcAuto()">⏸️ Auto-Sim 24/7: OFF</button>
             <button id="btc-action-btn" type="button" class="btn btn-primary" style="display:none" onclick="confirmBtcAction()"></button>
-            <button id="btc-refresh-btn" type="button" class="btn" onclick="refreshBtcNow()">↻ Aggiorna BTC</button>
+            <button id="btc-refresh-btn" type="button" class="btn" onclick="refreshBtcNow()">↻ Aggiorna Cripto</button>
           </div>
         </div>
       </section>
 
-      <!-- 2. BTC PROSPETTO COMPLETO -->
+      <!-- 2. CRYPTO PROSPETTO COMPLETO -->
       <section class="card">
         <div class="steps-header">
-          <h2>🗺️ Prospetto del Programma Bitcoin (dall'inizio alla fine)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">BTC/EUR 24/7 · Fee Pro 0.40%/leg · Storico reale 90g</span>
+          <h2>🗺️ Prospetto del Programma Cripto (dall'inizio alla fine)</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Kraken EU Verified · Fee Pro 0.40%/leg · 24/7</span>
         </div>
         <div id="btc-steps-list" class="steps-list"></div>
       </section>
 
-      <!-- 3. BTC STATS COLLAPSIBLE -->
+      <!-- 3. ALL VERIFIED CRYPTOS COLLAPSIBLE -->
       <details class="advanced-box">
-        <summary>₿ Mostra statistiche live Bitcoin/EUR (24h e 90 giorni)</summary>
+        <summary id="btc-list-summary">🪙 Mostra tutte le criptovalute verificate listate in EUR</summary>
+        <div style="margin-top:0.85rem;display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap">
+          <input id="crypto-search" type="search" placeholder="🔍 Cerca cripto (es. BTC, ETH, SOL, XRP, ADA, DOGE...)" oninput="renderCryptoTable()" style="min-width:280px;flex:1" />
+        </div>
         <div style="overflow-x:auto">
           <table>
             <thead>
               <tr>
+                <th>Cripto Verificata</th>
                 <th>Prezzo Live</th>
-                <th>Variazione 24h</th>
-                <th>Min / Max 24h</th>
-                <th>Min / Max 90g</th>
-                <th>Media 20g</th>
-                <th>Posizione 90g</th>
+                <th>24h</th>
+                <th>Target ≥ €1.01</th>
+                <th>Toccato 90g</th>
+                <th>Spread</th>
+                <th>Volume 24h</th>
               </tr>
             </thead>
             <tbody id="btc-tbody"></tbody>
@@ -849,11 +853,11 @@
       btn.disabled = true;
       try {
         let res;
-        if (bp.action_type === "BUY") {
+        if (bp.action_type === "BUY" || bp.action_type === "SWITCH") {
           res = await fetch("/api/monetise/bitcoin/confirm-buy", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ amount_eur: bp.start_eur || 1.0 })
+            body: JSON.stringify({ symbol: bp.symbol, amount_eur: bp.start_eur || 1.0 })
           });
         } else if (bp.action_type === "SELL") {
           res = await fetch("/api/monetise/bitcoin/confirm-sell", { method: "POST" });
@@ -1099,13 +1103,13 @@
 
       if (bp.action_status === "RECALCULATED") {
         heroPill.className = "pill recalc";
-        heroPill.innerHTML = '<span class="dot"></span> 🔄 CALO RILEVATO — ATTESA RECUPERO';
+        heroPill.innerHTML = '<span class="dot"></span> 🔄 PIANO RICALCOLATO — CAMBIA CRIPTO';
       } else if (bp.action_type === "BUY") {
         heroPill.className = "pill live";
-        heroPill.innerHTML = '<span class="dot"></span> 🟢 PROSSIMA MOSSA: COMPRA BITCOIN';
+        heroPill.innerHTML = `<span class="dot"></span> 🟢 PROSSIMA MOSSA: COMPRA ${bp.symbol || "CRIPTO"}`;
       } else if (bp.action_type === "SELL") {
         heroPill.className = "pill live";
-        heroPill.innerHTML = '<span class="dot"></span> 🟢 PROSSIMA MOSSA: VENDI BITCOIN';
+        heroPill.innerHTML = `<span class="dot"></span> 🟢 PROSSIMA MOSSA: VENDI ${bp.symbol || "CRIPTO"}`;
       } else {
         heroPill.className = "pill wait";
         heroPill.innerHTML = '<span class="dot"></span> ⏳ ASPETTA — MONITORAGGIO 24/7';
@@ -1114,7 +1118,7 @@
       document.getElementById("btc-hero-headline").textContent = bp.headline;
       document.getElementById("btc-hero-sub").textContent = bp.subheadline;
       document.getElementById("btc-last-sync").textContent = bp.updated_at
-        ? "Kraken 24/7: " + new Date(bp.updated_at).toLocaleTimeString()
+        ? "Kraken EU 24/7: " + new Date(bp.updated_at).toLocaleTimeString()
         : "Caricamento...";
 
       const evBanner = document.getElementById("btc-event-banner");
@@ -1133,8 +1137,8 @@
         recBanner.style.display = "none";
       }
 
-      document.getElementById("btc-stat-price").textContent = bp.price_eur
-        ? `€${bp.price_eur.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      document.getElementById("btc-stat-count").textContent = bp.verified_liquid_count
+        ? `${bp.verified_liquid_count} EUR`
         : "—";
       document.getElementById("btc-stat-goal").textContent = `≥ €${bp.goal_eur.toFixed(2)}`;
       const curEl = document.getElementById("btc-stat-curr");
@@ -1150,10 +1154,13 @@
       const actBtn = document.getElementById("btc-action-btn");
       if (bp.action_type === "BUY") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = `✓ Ho comprato €${bp.start_eur.toFixed(2)} di Bitcoin`;
+        actBtn.textContent = `✓ Ho comprato €${bp.start_eur.toFixed(2)} di ${bp.name || bp.symbol}`;
+      } else if (bp.action_type === "SWITCH") {
+        actBtn.style.display = "inline-flex";
+        actBtn.textContent = `✓ Ho spostato su ${bp.name || bp.symbol}`;
       } else if (bp.action_type === "SELL") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = `✓ Ho venduto Bitcoin — Chiudi ciclo`;
+        actBtn.textContent = `✓ Ho venduto ${bp.name || bp.symbol} — Chiudi ciclo`;
       } else {
         actBtn.style.display = "none";
       }
@@ -1197,17 +1204,36 @@
         `;
       }).join("");
 
-      const fmt = (n) => n ? "€" + Number(n).toLocaleString("it-IT", { maximumFractionDigits: 0 }) : "—";
-      document.getElementById("btc-tbody").innerHTML = `
+      const sumEl = document.getElementById("btc-list-summary");
+      if (sumEl && bp.coins) {
+        sumEl.textContent = `🪙 Mostra tutte le ${bp.verified_liquid_count || bp.coins.length} criptovalute verificate listate in EUR (Kraken)`;
+      }
+      renderCryptoTable();
+    }
+
+    function renderCryptoTable() {
+      const bp = latestState?.btc_plan;
+      if (!bp || !bp.coins) return;
+      const q = (document.getElementById("crypto-search")?.value || "").trim().toLowerCase();
+      const filtered = q
+        ? bp.coins.filter((c) => c.symbol.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))
+        : bp.coins;
+      const fmtVol = (v) => v >= 1e6 ? `€${(v / 1e6).toFixed(1)}M` : `€${Math.round(v / 1e3)}k`;
+      document.getElementById("btc-tbody").innerHTML = filtered.map((c) => `
         <tr>
-          <td class="mono"><strong>${fmt(bp.price_eur)}</strong></td>
-          <td class="mono ${bp.change_24h_pct >= 0 ? "pos" : "neg"}">${bp.change_24h_pct >= 0 ? "+" : ""}${Number(bp.change_24h_pct || 0).toFixed(2)}%</td>
-          <td class="mono">${fmt(bp.low_24h)} / ${fmt(bp.high_24h)}</td>
-          <td class="mono">${fmt(bp.low_90d)} / ${fmt(bp.high_90d)}</td>
-          <td class="mono">${fmt(bp.sma20)}</td>
-          <td class="mono">${bp.percentile_90d}%</td>
+          <td>
+            <strong>${c.name}</strong>
+            <span class="mono" style="color:var(--muted);font-size:0.78rem">${c.symbol}</span>
+            ${c.is_dip ? '<span class="pill live" style="margin-left:0.35rem;padding:0.1rem 0.45rem;font-size:0.66rem">SCONTO</span>' : ""}
+          </td>
+          <td class="mono">${c.price_fmt}</td>
+          <td class="mono ${c.change_24h_pct >= 0 ? "pos" : "neg"}">${c.change_24h_pct >= 0 ? "+" : ""}${c.change_24h_pct.toFixed(2)}%</td>
+          <td class="mono" style="color:var(--cyan)">≥ ${c.target_price_fmt}</td>
+          <td class="mono">${c.has_hist ? `${c.hits_90d}/${c.total_days}g` : "—"}</td>
+          <td class="mono" style="color:var(--muted)">${c.spread_pct.toFixed(2)}%</td>
+          <td class="mono">${fmtVol(c.vol_eur_24h)}</td>
         </tr>
-      `;
+      `).join("");
     }
 
     function renderStockPlan(sp) {

@@ -65,6 +65,7 @@ class StockAutoToggleRequest(BaseModel):
 
 
 class BtcBuyRequest(BaseModel):
+    symbol: str | None = None
     amount_eur: float = Field(default=1.00, ge=0.50, le=100000.0)
 
 
@@ -268,7 +269,7 @@ async def refresh_btc_now():
 async def confirm_btc_buy(body: BtcBuyRequest):
     assert engine.pool is not None
     try:
-        await bitcoin.confirm_btc_buy(engine.pool, body.amount_eur, auto=False)
+        await bitcoin.confirm_btc_buy(engine.pool, body.amount_eur, auto=False, symbol=body.symbol)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     await engine.broadcast_snapshot()
