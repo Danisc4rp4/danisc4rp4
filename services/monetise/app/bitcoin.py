@@ -634,7 +634,10 @@ def build_btc_guided_plan(
         span = max(1e-9, target_sell_price - entry_price)
         progress = int(max(0, min(99, round(((price - entry_price) / span) * 100))))
         recalc_threshold_pct = 5.0
-        recalc_used_pct = int(max(0, min(100, round((max(0.0, -pnl_pct) / recalc_threshold_pct) * 100))))
+        drawdown = max(0.0, -pnl_pct)
+        recalc_checks_done = int(drawdown // recalc_threshold_pct)
+        rem_drawdown = drawdown - (recalc_checks_done * recalc_threshold_pct)
+        recalc_used_pct = int(max(0, min(99, round((rem_drawdown / recalc_threshold_pct) * 100))))
         missing_pct = max(0.0, ((target_sell_price - price) / price) * 100.0)
         est_txt = f" (~{stats['est_days']}g stimati)" if stats.get("est_days") else ""
         step_wait = {
@@ -652,10 +655,10 @@ def build_btc_guided_plan(
             "hits_90d": stats["hits_90d"],
         }
         hold_recalc_note = (
-            f"Controllo ricalcolo effettuato ({pnl_pct:.2f}%): tenere {name} ({sym}) resta la scelta migliore "
-            f"(target {_fmt_price(target_sell_price)} toccato {stats['hits_90d']} giorni su {stats['total_days']} negli ultimi 90g — "
-            f"nessun'altra cripto verificata offre un recupero più probabile)."
-            if pnl_pct <= -5.0
+            f"Ricalcolo #{recalc_checks_done} confermato ({pnl_pct:.2f}%): tenere {name} ({sym}) resta la scelta migliore "
+            f"(target {_fmt_price(target_sell_price)} toccato {stats['hits_90d']} giorni su {stats['total_days']} negli ultimi 90g). "
+            f"Barra resettata sul prossimo -5.0%."
+            if recalc_checks_done >= 1
             else ""
         )
         return {

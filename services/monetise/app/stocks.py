@@ -584,7 +584,11 @@ def build_stock_guided_plan(
         span = max(1e-6, target_sell_price - entry_price)
         progress = int(max(0, min(99, round(((live_price - entry_price) / span) * 100))))
         recalc_threshold_pct = 3.5
-        recalc_used_pct = int(max(0, min(100, round((max(0.0, -pnl_pct) / recalc_threshold_pct) * 100))))
+        drawdown = max(0.0, -pnl_pct)
+        recalc_checks_done = int(drawdown // recalc_threshold_pct)
+        # Reset the drawdown bar after each confirmed hold recalculation so it tracks the NEXT -3.5% step
+        rem_drawdown = drawdown - (recalc_checks_done * recalc_threshold_pct)
+        recalc_used_pct = int(max(0, min(99, round((rem_drawdown / recalc_threshold_pct) * 100))))
         missing_pct = max(0.0, ((target_sell_price - live_price) / live_price) * 100.0) if live_price > 0 else 0.0
         est_txt = f" (~{exit_stats['est_days']}g stimati)" if exit_stats.get("est_days") else ""
         step_wait = {
@@ -606,10 +610,10 @@ def build_stock_guided_plan(
             "hits_90d": exit_stats["hits_90d"],
         }
         hold_recalc_note = (
-            f"Controllo ricalcolo effettuato ({pnl_pct:.2f}%): tenere {name} resta la scelta migliore "
-            f"(target €{target_sell_price:.2f} toccato {exit_stats['hits_90d']} giorni su {exit_stats['total_days']} negli ultimi 90g — "
-            f"nessun altro titolo ha probabilità migliori di recupero)."
-            if pnl_pct <= -3.5
+            f"Ricalcolo #{recalc_checks_done} confermato ({pnl_pct:.2f}%): tenere {name} resta la scelta migliore "
+            f"(target €{target_sell_price:.2f} toccato {exit_stats['hits_90d']} giorni su {exit_stats['total_days']} negli ultimi 90g). "
+            f"Barra resettata sul prossimo -3.5%."
+            if recalc_checks_done >= 1
             else ""
         )
         return {
