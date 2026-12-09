@@ -201,13 +201,12 @@ async def refresh_stocks_now():
     await stocks.refresh_stock_quotes()
     await stocks.poll_trading212_positions(include_summary=True)
     det = await stocks.detect_t212_changes(engine.pool)
-    auto_res = await stocks.run_t212_demo_autopilot(engine.pool, lot_eur=1.00, force=False)
     await engine.broadcast_snapshot()
     snap = await engine.get_portfolio_snapshot()
-    return {"detection": det, "auto": auto_res, "state": snap}
+    return {"detection": det, "state": snap}
 
 
-@app.post("/api/monetise/stocks/auto-toggle")
+@app.post("/api/monetise/stocks/auto-toggle", dependencies=[Depends(verify_admin)])
 async def toggle_stock_auto_trade(body: StockAutoToggleRequest):
     assert engine.pool is not None
     await stocks.set_stock_auto_trade(engine.pool, body.enabled)
@@ -217,7 +216,7 @@ async def toggle_stock_auto_trade(body: StockAutoToggleRequest):
     return await engine.get_portfolio_snapshot()
 
 
-@app.post("/api/monetise/stocks/execute-now")
+@app.post("/api/monetise/stocks/execute-now", dependencies=[Depends(verify_admin)])
 async def execute_stock_order_now():
     assert engine.pool is not None
     await stocks.refresh_stock_quotes()
@@ -228,7 +227,7 @@ async def execute_stock_order_now():
     return {"execution": res, "state": snap}
 
 
-@app.post("/api/monetise/stocks/confirm-buy")
+@app.post("/api/monetise/stocks/confirm-buy", dependencies=[Depends(verify_admin)])
 async def confirm_stock_buy(body: StockBuyRequest):
     assert engine.pool is not None
     try:
@@ -239,7 +238,7 @@ async def confirm_stock_buy(body: StockBuyRequest):
     return await engine.get_portfolio_snapshot()
 
 
-@app.post("/api/monetise/stocks/confirm-sell")
+@app.post("/api/monetise/stocks/confirm-sell", dependencies=[Depends(verify_admin)])
 async def confirm_stock_sell():
     assert engine.pool is not None
     await stocks.confirm_stock_sell(engine.pool)
@@ -260,13 +259,12 @@ async def refresh_btc_now():
     assert engine.pool is not None
     await bitcoin.refresh_btc_market(include_history=False)
     await bitcoin.poll_kraken_balances()
-    auto_res = await bitcoin.run_btc_auto_sim_step(engine.pool, lot_eur=1.00)
     await engine.broadcast_snapshot()
     snap = await engine.get_portfolio_snapshot()
-    return {"auto": auto_res, "state": snap}
+    return {"state": snap}
 
 
-@app.post("/api/monetise/bitcoin/execute-now")
+@app.post("/api/monetise/bitcoin/execute-now", dependencies=[Depends(verify_admin)])
 async def execute_kraken_now():
     assert engine.pool is not None
     await bitcoin.refresh_btc_market(include_history=False)
@@ -277,7 +275,7 @@ async def execute_kraken_now():
     return {"execution": res, "state": snap}
 
 
-@app.post("/api/monetise/bitcoin/confirm-buy")
+@app.post("/api/monetise/bitcoin/confirm-buy", dependencies=[Depends(verify_admin)])
 async def confirm_btc_buy(body: BtcBuyRequest):
     assert engine.pool is not None
     try:
@@ -288,7 +286,7 @@ async def confirm_btc_buy(body: BtcBuyRequest):
     return await engine.get_portfolio_snapshot()
 
 
-@app.post("/api/monetise/bitcoin/confirm-sell")
+@app.post("/api/monetise/bitcoin/confirm-sell", dependencies=[Depends(verify_admin)])
 async def confirm_btc_sell():
     assert engine.pool is not None
     await bitcoin.confirm_btc_sell(engine.pool, auto=False)
@@ -296,7 +294,7 @@ async def confirm_btc_sell():
     return await engine.get_portfolio_snapshot()
 
 
-@app.post("/api/monetise/bitcoin/auto-toggle")
+@app.post("/api/monetise/bitcoin/auto-toggle", dependencies=[Depends(verify_admin)])
 async def toggle_btc_auto_sim(body: StockAutoToggleRequest):
     assert engine.pool is not None
     await bitcoin.set_btc_auto_sim(engine.pool, body.enabled)

@@ -606,7 +606,7 @@
           </div>
 
           <div style="display:flex;gap:0.55rem;flex-wrap:wrap">
-            <button id="btc-auto-btn" type="button" class="btn" onclick="toggleBtcAuto()">⏸️ Auto-Sim 24/7: OFF</button>
+            <button id="btc-auto-btn" type="button" class="btn" style="display:none" onclick="toggleBtcAuto()">⏸️ Auto-Sim 24/7: OFF</button>
             <button id="btc-action-btn" type="button" class="btn btn-primary" style="display:none" onclick="confirmBtcAction()"></button>
             <button id="btc-refresh-btn" type="button" class="btn" onclick="refreshBtcNow()">↻ Aggiorna Cripto</button>
           </div>
@@ -745,6 +745,7 @@
         panel.classList.remove("unlocked");
         document.getElementById("wise-jars-grid").innerHTML = "";
       }
+      if (latestState) renderState(latestState);
     }
 
     async function loadWiseAccount() {
@@ -829,32 +830,25 @@
 
     async function toggleBtcAuto() {
       const bp = latestState?.btc_plan;
-      if (!bp) return;
+      if (!bp || !adminToken) return;
       const nextVal = !bp.auto_sim_enabled;
       try {
-        const res = await fetch("/api/monetise/bitcoin/auto-toggle", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled: nextVal })
-        });
-        if (res.ok) {
-          renderState(await res.json());
-          showToast(nextVal ? "🤖 Auto-Simulazione Bitcoin 24/7 ATTIVA!" : "⏸️ Auto-Simulazione Bitcoin in pausa.");
-        }
+        const snap = await apiAdmin("/api/monetise/bitcoin/auto-toggle", "POST", { enabled: nextVal });
+        renderState(snap);
+        showToast(nextVal ? "🤖 Auto-Pilot Cripto ATTIVO!" : "⏸️ Auto-Pilot Cripto in pausa.");
       } catch (err) {
-        showToast("Errore cambio modalità", false);
+        showToast(err.message || "Errore cambio modalità", false);
       }
     }
 
     async function confirmBtcAction() {
       const bp = latestState?.btc_plan;
-      if (!bp) return;
+      if (!bp || !adminToken) return;
       const btn = document.getElementById("btc-action-btn");
       btn.disabled = true;
       try {
         if (bp.kraken_connected) {
-          const res = await fetch("/api/monetise/bitcoin/execute-now", { method: "POST" });
-          const data = await res.json();
+          const data = await apiAdmin("/api/monetise/bitcoin/execute-now", "POST", {});
           if (data.state) renderState(data.state);
           if (data.execution?.executed) {
             showToast(data.execution.message || "🤖 Ordine eseguito su Kraken Pro!");
@@ -863,22 +857,20 @@
           }
           return;
         }
-        let res;
+        let snap;
         if (bp.action_type === "BUY" || bp.action_type === "SWITCH") {
-          res = await fetch("/api/monetise/bitcoin/confirm-buy", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ symbol: bp.symbol, amount_eur: bp.start_eur || 1.0 })
+          snap = await apiAdmin("/api/monetise/bitcoin/confirm-buy", "POST", {
+            symbol: bp.symbol, amount_eur: bp.start_eur || 1.0
           });
         } else if (bp.action_type === "SELL") {
-          res = await fetch("/api/monetise/bitcoin/confirm-sell", { method: "POST" });
+          snap = await apiAdmin("/api/monetise/bitcoin/confirm-sell", "POST", {});
         }
-        if (res && res.ok) {
-          renderState(await res.json());
+        if (snap) {
+          renderState(snap);
           showToast(bp.action_type === "SELL" ? "🎉 Vendita Cripto registrata!" : "✓ Acquisto Cripto registrato!");
         }
       } catch (err) {
-        showToast("Errore operazione Cripto", false);
+        showToast(err.message || "Errore operazione Cripto", false);
       } finally {
         btn.disabled = false;
       }
@@ -914,33 +906,25 @@
 
     async function toggleStockAuto() {
       const sp = latestState?.stock_plan;
-      if (!sp) return;
+      if (!sp || !adminToken) return;
       const nextVal = !sp.auto_trade_enabled;
       try {
-        const res = await fetch("/api/monetise/stocks/auto-toggle", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled: nextVal })
-        });
-        if (res.ok) {
-          renderState(await res.json());
-          showToast(nextVal ? "🤖 Auto-Pilot Demo ATTIVO!" : "⏸️ Auto-Pilot Demo in pausa.");
-        }
+        const snap = await apiAdmin("/api/monetise/stocks/auto-toggle", "POST", { enabled: nextVal });
+        renderState(snap);
+        showToast(nextVal ? "🤖 Auto-Pilot Demo ATTIVO!" : "⏸️ Auto-Pilot Demo in pausa.");
       } catch (err) {
-        showToast("Errore cambio modalità", false);
+        showToast(err.message || "Errore cambio modalità", false);
       }
     }
 
     async function confirmStockAction() {
       const sp = latestState?.stock_plan;
-      if (!sp) return;
+      if (!sp || !adminToken) return;
       const btn = document.getElementById("stock-action-btn");
       btn.disabled = true;
       try {
-        // If Trading 212 Demo is connected, execute the REAL Demo order via API!
         if (sp.t212_connected && sp.t212_env === "demo") {
-          const res = await fetch("/api/monetise/stocks/execute-now", { method: "POST" });
-          const data = await res.json();
+          const data = await apiAdmin("/api/monetise/stocks/execute-now", "POST", {});
           if (data.state) renderState(data.state);
           if (data.execution?.executed) {
             showToast(data.execution.message || "🤖 Ordine eseguito su Trading 212 Demo!");
@@ -949,25 +933,20 @@
           }
           return;
         }
-        let res;
+        let snap;
         if (sp.action_type === "BUY" || sp.action_type === "SWITCH") {
-          res = await fetch("/api/monetise/stocks/confirm-buy", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ symbol: sp.symbol, amount_eur: sp.action_amount_eur || 1.0 })
+          snap = await apiAdmin("/api/monetise/stocks/confirm-buy", "POST", {
+            symbol: sp.symbol, amount_eur: sp.action_amount_eur || 1.0
           });
         } else if (sp.action_type === "SELL") {
-          res = await fetch("/api/monetise/stocks/confirm-sell", { method: "POST" });
+          snap = await apiAdmin("/api/monetise/stocks/confirm-sell", "POST", {});
         }
-        if (res && res.ok) {
-          const snap = await res.json();
+        if (snap) {
           renderState(snap);
           showToast(sp.action_type === "SELL" ? "🎉 Vendita registrata — missione completata!" : "✓ Acquisto registrato! Monitoro il target di vendita.");
-        } else {
-          showToast("Errore salvataggio operazione", false);
         }
       } catch (err) {
-        showToast("Errore di rete", false);
+        showToast(err.message || "Errore operazione Azioni", false);
       } finally {
         btn.disabled = false;
       }
@@ -1165,24 +1144,28 @@
         btcInfo.style.background = "rgba(16, 185, 129, 0.09)";
         btcInfo.innerHTML = bp.auto_sim_enabled
           ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Compra e vende automaticamente al minimo Kraken (tetto sicurezza max €3.50/ordine, prelievi disabilitati) puntando a ≥ +€0.01 netti.`
-          : `🟢 <strong>Kraken Pro LIVE connesso!</strong> Puoi comprare/vendere con 1 click qui sotto oppure attivare <strong>Auto-Pilot Kraken: ON</strong> (tetto max €3.50/ordine, prelievi disabilitati).`;
+          : `🟢 <strong>Kraken Pro LIVE connesso!</strong> I comandi di acquisto/vendita sono protetti e visibili solo nella tua area privata <code>/admin</code>.`;
+      }
+      if (adminToken) {
+        autoBtn.style.display = "inline-flex";
         autoBtn.className = "btn " + (bp.auto_sim_enabled ? "btn-cyan" : "");
-        autoBtn.textContent = bp.auto_sim_enabled ? "🤖 Auto-Pilot Kraken: ON" : "⏸️ Auto-Pilot Kraken: OFF";
+        autoBtn.textContent = bp.kraken_connected
+          ? (bp.auto_sim_enabled ? "🤖 Auto-Pilot Kraken: ON" : "⏸️ Auto-Pilot Kraken: OFF")
+          : (bp.auto_sim_enabled ? "🤖 Auto-Sim 24/7: ON" : "⏸️ Auto-Sim 24/7: OFF");
       } else {
-        autoBtn.className = "btn " + (bp.auto_sim_enabled ? "btn-cyan" : "");
-        autoBtn.textContent = bp.auto_sim_enabled ? "🤖 Auto-Sim 24/7: ON" : "⏸️ Auto-Sim 24/7: OFF";
+        autoBtn.style.display = "none";
       }
 
       const actBtn = document.getElementById("btc-action-btn");
-      if (bp.action_type === "BUY") {
+      if (adminToken && bp.action_type === "BUY") {
         actBtn.style.display = "inline-flex";
         actBtn.textContent = bp.kraken_connected
           ? `🤖 Compra ora €${bp.start_eur.toFixed(2)} di ${bp.name || bp.symbol} su Kraken`
           : `✓ Ho comprato €${bp.start_eur.toFixed(2)} di ${bp.name || bp.symbol}`;
-      } else if (bp.action_type === "SWITCH") {
+      } else if (adminToken && bp.action_type === "SWITCH") {
         actBtn.style.display = "inline-flex";
         actBtn.textContent = `✓ Ho spostato su ${bp.name || bp.symbol}`;
-      } else if (bp.action_type === "SELL") {
+      } else if (adminToken && bp.action_type === "SELL") {
         actBtn.style.display = "inline-flex";
         actBtn.textContent = bp.kraken_connected
           ? `🤖 Vendi ora ${bp.name || bp.symbol} su Kraken`
@@ -1299,11 +1282,15 @@
         const isAuto = !!sp.auto_trade_enabled;
         infoNote.innerHTML = isAuto
           ? `🤖 <strong>Trading 212 (${sp.t212_env.toUpperCase()}) Auto-Pilot ATTIVO!</strong> Monetise compra e vende automaticamente €1.00 → ≥ €1.01 sul tuo conto Demo appena scatta il segnale.`
-          : `⏸️ <strong>Trading 212 (${sp.t212_env.toUpperCase()}) connesso (Auto-Pilot in pausa).</strong> Puoi riattivare l'acquisto/vendita automatica qui sotto.`;
+          : `⏸️ <strong>Trading 212 (${sp.t212_env.toUpperCase()}) connesso (Auto-Pilot in pausa).</strong> Controlli riservati all'area privata <code>/admin</code>.`;
         if (!refreshBtn.disabled) refreshBtn.textContent = "↻ Controlla Trading 212 ora";
-        autoBtn.style.display = "inline-flex";
-        autoBtn.className = "btn " + (isAuto ? "btn-cyan" : "");
-        autoBtn.textContent = isAuto ? "🤖 Auto-Pilot Demo: ON" : "⏸️ Auto-Pilot Demo: OFF";
+        if (adminToken) {
+          autoBtn.style.display = "inline-flex";
+          autoBtn.className = "btn " + (isAuto ? "btn-cyan" : "");
+          autoBtn.textContent = isAuto ? "🤖 Auto-Pilot Demo: ON" : "⏸️ Auto-Pilot Demo: OFF";
+        } else {
+          autoBtn.style.display = "none";
+        }
       } else {
         autoBtn.style.display = "none";
       }
@@ -1334,17 +1321,17 @@
 
       const actBtn = document.getElementById("stock-action-btn");
       const isT212Demo = sp.t212_connected && sp.t212_env === "demo";
-      if (sp.action_type === "BUY") {
+      if (adminToken && sp.action_type === "BUY") {
         actBtn.style.display = "inline-flex";
         actBtn.textContent = isT212Demo
           ? `🤖 Compra ora €${sp.action_amount_eur.toFixed(2)} di ${sp.name} su Demo`
           : `✓ Ho comprato €${sp.action_amount_eur.toFixed(2)} di ${sp.name}`;
-      } else if (sp.action_type === "SWITCH") {
+      } else if (adminToken && sp.action_type === "SWITCH") {
         actBtn.style.display = "inline-flex";
         actBtn.textContent = isT212Demo
           ? `🤖 Sposta ora su ${sp.name} su Demo`
           : `✓ Ho spostato su ${sp.name}`;
-      } else if (sp.action_type === "SELL") {
+      } else if (adminToken && sp.action_type === "SELL") {
         actBtn.style.display = "inline-flex";
         actBtn.textContent = isT212Demo
           ? `🤖 Vendi ora ${sp.name} su Demo`
