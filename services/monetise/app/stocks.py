@@ -583,6 +583,8 @@ def build_stock_guided_plan(
         # 3. Otherwise HOLD & WAIT for target_sell_price
         span = max(1e-6, target_sell_price - entry_price)
         progress = int(max(0, min(99, round(((live_price - entry_price) / span) * 100))))
+        recalc_threshold_pct = 3.5
+        recalc_used_pct = int(max(0, min(100, round((max(0.0, -pnl_pct) / recalc_threshold_pct) * 100))))
         missing_pct = max(0.0, ((target_sell_price - live_price) / live_price) * 100.0) if live_price > 0 else 0.0
         est_txt = f" (~{exit_stats['est_days']}g stimati)" if exit_stats.get("est_days") else ""
         step_wait = {
@@ -598,6 +600,9 @@ def build_stock_guided_plan(
             "instruction": f"Quando {name} ({sym}) sale a ≥ €{target_sell_price:.2f}, vendi tutto",
             "detail": f"Prezzo attuale €{live_price:.2f} (manca +{missing_pct:.2f}%). Toccato {exit_stats['hits_90d']} giorni su {exit_stats['total_days']} negli ultimi 90g{est_txt}.",
             "progress_pct": progress,
+            "pnl_pct": round(pnl_pct, 2),
+            "recalc_threshold_pct": recalc_threshold_pct,
+            "recalc_used_pct": recalc_used_pct,
             "hits_90d": exit_stats["hits_90d"],
         }
         return {

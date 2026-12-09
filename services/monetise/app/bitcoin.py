@@ -633,6 +633,8 @@ def build_btc_guided_plan(
         # 3. Otherwise HOLD & WAIT
         span = max(1e-9, target_sell_price - entry_price)
         progress = int(max(0, min(99, round(((price - entry_price) / span) * 100))))
+        recalc_threshold_pct = 5.0
+        recalc_used_pct = int(max(0, min(100, round((max(0.0, -pnl_pct) / recalc_threshold_pct) * 100))))
         missing_pct = max(0.0, ((target_sell_price - price) / price) * 100.0)
         est_txt = f" (~{stats['est_days']}g stimati)" if stats.get("est_days") else ""
         step_wait = {
@@ -644,6 +646,9 @@ def build_btc_guided_plan(
             "instruction": f"Quando {name} ({sym}) sale a ≥ {_fmt_price(target_sell_price)}, vendi tutto in EUR",
             "detail": f"Prezzo attuale {_fmt_price(price)} (manca +{missing_pct:.2f}%). Toccato {stats['hits_90d']} giorni su {stats['total_days']} negli ultimi 90g{est_txt}.",
             "progress_pct": progress,
+            "pnl_pct": round(pnl_pct, 2),
+            "recalc_threshold_pct": recalc_threshold_pct,
+            "recalc_used_pct": recalc_used_pct,
             "hits_90d": stats["hits_90d"],
         }
         return {
