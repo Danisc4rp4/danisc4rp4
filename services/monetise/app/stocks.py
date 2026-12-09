@@ -240,30 +240,44 @@ async def poll_trading212_positions(include_summary: bool = False) -> None:
 
 
 async def place_t212_market_order(t212_ticker: str, quantity: float) -> Dict[str, Any]:
-    """Execute a market order on Trading 212 (Live or Demo)."""
+    """Execute a market order on Trading 212 (Live or Demo), auto-adapting to exact instrument quantity precision."""
     auth_hdr = _t212_auth_header()
     if not auth_hdr:
         return {"ok": False, "error": "Credenziali Trading 212 non configurate."}
-    payload = {"ticker": t212_ticker, "quantity": round(float(quantity), 4)}
+    headers = {
+        "Authorization": auth_hdr,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    # Start with 2 decimals for EU fractional stocks (positive rounds UP to guarantee >= €1, negative rounds toward zero)
+    def _fmt_qty(q: float, prec: int) -> float:
+        factor = 10 ** prec
+        if q >= 0:
+            return math.ceil(q * factor) / factor
+        return -math.floor(abs(q) * factor) / factor
+
+    prec = 2
     try:
-        async with httpx.AsyncClient(
-            timeout=10.0,
-            headers={
-                "Authorization": auth_hdr,
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-        ) as client:
-            r = await client.post(f"{TRADING212_BASE}/equity/orders/market", json=payload)
-            if r.status_code in (200, 201):
-                stock_market_state["last_order_error"] = ""
-                return {"ok": True, "order": r.json()}
-            err_txt = r.text[:220]
-            stock_market_state["last_order_error"] = f"HTTP {r.status_code}: {err_txt}"
-            return {"ok": False, "status_code": r.status_code, "error": err_txt}
+        async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
+            for _attempt in range(2):
+                payload = {"ticker": t212_ticker, "quantity": _fmt_qty(float(quantity), prec)}
+                r = await client.post(f"{TRADING212_BASE}/equity/orders/market", json=payload)
+                if r.status_code in (200, 201):
+                    stock_market_state["last_order_error"] = ""
+                    return {"ok": True, "order": r.json(), "executed_qty": payload["quantity"]}
+                err_txt = r.text[:220]
+                # Auto-adapt if Trading 212 specifies exact precision (e.g. "invalid quantity precision 4")
+                if "invalid quantity precision" in err_txt and _attempt == 0:
+                    digits = [int(tok) for tok in err_txt.replace('"', " ").split() if tok.isdigit()]
+                    if digits and 0 <= digits[-1] <= 6:
+                        prec = digits[-1]
+                        continue
+                stock_market_state["last_order_error"] = f"HTTP {r.status_code}: {err_txt}"
+                return {"ok": False, "status_code": r.status_code, "error": err_txt}
     except Exception as exc:
         stock_market_state["last_order_error"] = str(exc)
         return {"ok": False, "error": str(exc)}
+    return {"ok": False, "error": "Ordine non eseguito"}
 
 
 async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
