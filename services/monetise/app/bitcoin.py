@@ -651,6 +651,13 @@ def build_btc_guided_plan(
             "recalc_used_pct": recalc_used_pct,
             "hits_90d": stats["hits_90d"],
         }
+        hold_recalc_note = (
+            f"Controllo ricalcolo effettuato ({pnl_pct:.2f}%): tenere {name} ({sym}) resta la scelta migliore "
+            f"(target {_fmt_price(target_sell_price)} toccato {stats['hits_90d']} giorni su {stats['total_days']} negli ultimi 90g — "
+            f"nessun'altra cripto verificata offre un recupero più probabile)."
+            if pnl_pct <= -5.0
+            else ""
+        )
         return {
             **base_meta,
             "price_eur": price,
@@ -665,8 +672,8 @@ def build_btc_guided_plan(
             "goal_eur": m_goal_eur,
             "current_value_eur": net_now,
             "target_price_eur": target_sell_price,
-            "recalculated": False,
-            "recalc_reason": "",
+            "recalculated": bool(hold_recalc_note),
+            "recalc_reason": hold_recalc_note,
             "steps": completed_steps + [step_wait],
         }
 

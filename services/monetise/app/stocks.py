@@ -605,6 +605,13 @@ def build_stock_guided_plan(
             "recalc_used_pct": recalc_used_pct,
             "hits_90d": exit_stats["hits_90d"],
         }
+        hold_recalc_note = (
+            f"Controllo ricalcolo effettuato ({pnl_pct:.2f}%): tenere {name} resta la scelta migliore "
+            f"(target €{target_sell_price:.2f} toccato {exit_stats['hits_90d']} giorni su {exit_stats['total_days']} negli ultimi 90g — "
+            f"nessun altro titolo ha probabilità migliori di recupero)."
+            if pnl_pct <= -3.5
+            else ""
+        )
         return {
             "mode": "ACTIVE_MISSION",
             "action_status": "WAIT",
@@ -621,8 +628,8 @@ def build_stock_guided_plan(
             "goal_eur": m_goal_eur,
             "current_value_eur": display_value_eur,
             "pnl_pct": round(pnl_pct, 2),
-            "recalculated": False,
-            "recalc_reason": "",
+            "recalculated": bool(hold_recalc_note),
+            "recalc_reason": hold_recalc_note,
             "steps": completed_steps + [step_wait],
             "stocks": candidates,
             "t212_connected": stock_market_state["t212_connected"],
