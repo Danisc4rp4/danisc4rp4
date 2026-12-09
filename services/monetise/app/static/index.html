@@ -550,7 +550,7 @@
         <div class="kpi-card">
           <div class="kpi-label">📊 Totale Complessivo</div>
           <div id="earn-total-gain" class="kpi-val mono">€0.00</div>
-          <div id="earn-demo-sub" class="kpi-sub">Include Trading 212 Demo</div>
+          <div id="earn-demo-sub" class="kpi-sub">Kraken Pro + Trading 212 Live + Wise</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">🔄 Cicli Completati</div>
@@ -1482,7 +1482,10 @@
       const totEl = document.getElementById("earn-total-gain");
       totEl.textContent = fmtSigned(e.total_realized_gain_eur);
       totEl.className = "kpi-val mono " + (e.total_realized_gain_eur >= 0 ? "pos" : "neg");
-      document.getElementById("earn-demo-sub").textContent = `Demo Trading 212: ${fmtSigned(e.demo_gain_eur)}`;
+      const hasDemo = (e.sections || []).some((s) => !s.is_real);
+      document.getElementById("earn-demo-sub").textContent = hasDemo
+        ? `Include Demo: ${fmtSigned(e.demo_gain_eur)}`
+        : "100% Live Reale (Kraken + Trading 212 + Wise)";
 
       document.getElementById("earn-total-cycles").textContent = String(e.total_cycles || 0);
       document.getElementById("earn-avg-cycle").textContent = `Media: ${fmtSigned(e.avg_gain_per_cycle_eur)} / ciclo`;
