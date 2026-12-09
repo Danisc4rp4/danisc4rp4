@@ -526,19 +526,23 @@ def build_btc_guided_plan(
 
         coin = crypto_market_state["coins"].get(sym)
         price = float(coin["price"]) if coin else entry_price
+        # Market sell on Kraken executes at the real BID price (never last/ask)
+        sell_price = float(coin.get("bid") or price) if coin else price
         highs = list((coin or {}).get("history_highs") or [])
         closes = list((coin or {}).get("history_closes") or [])
 
-        gross_now = qty * price
-        net_now = round(gross_now * fee_mult, 2)
-        pnl_pct = ((price - entry_price) / entry_price * 100.0) if entry_price > 0 else 0.0
+        gross_now = qty * sell_price
+        exact_net_now = gross_now * fee_mult
+        net_now = round(exact_net_now, 2)
+        pnl_pct = ((sell_price - entry_price) / entry_price * 100.0) if entry_price > 0 else 0.0
 
-        req_gross = (m_goal_eur + 0.001) / fee_mult
+        # Require unrounded +€0.015 buffer above real cost (including buy fee) to guarantee >= +€0.01 REAL cash
+        req_gross = (start_eur + 0.015) / fee_mult
         target_sell_price = req_gross / qty
         stats = _empirical_hit_stats(highs or closes, target_sell_price)
 
-        # 1. Target reached -> SELL NOW!
-        if net_now >= m_goal_eur:
+        # 1. Target reached -> SELL ONLY when unrounded real net >= start_eur + 0.015 (never round-up break-even!)
+        if exact_net_now >= start_eur + 0.015:
             step_sell = {
                 "step_num": len(completed_steps) + 1,
                 "status": "ACTION_NOW",
