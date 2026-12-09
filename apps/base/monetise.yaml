@@ -48,6 +48,12 @@ spec:
                   optional: true
             - name: TRADING212_ENV
               value: "demo"
+            - name: KRAKEN_CREDS
+              valueFrom:
+                secretKeyRef:
+                  name: kraken-local-secret
+                  key: KRAKEN_CREDS
+                  optional: true
           readinessProbe:
             httpGet:
               path: /api/monetise/health

@@ -852,6 +852,17 @@
       const btn = document.getElementById("btc-action-btn");
       btn.disabled = true;
       try {
+        if (bp.kraken_connected) {
+          const res = await fetch("/api/monetise/bitcoin/execute-now", { method: "POST" });
+          const data = await res.json();
+          if (data.state) renderState(data.state);
+          if (data.execution?.executed) {
+            showToast(data.execution.message || "🤖 Ordine eseguito su Kraken Pro!");
+          } else {
+            showToast(data.execution?.error || data.execution?.reason || "Ordine non eseguito", false);
+          }
+          return;
+        }
         let res;
         if (bp.action_type === "BUY" || bp.action_type === "SWITCH") {
           res = await fetch("/api/monetise/bitcoin/confirm-buy", {
@@ -864,10 +875,10 @@
         }
         if (res && res.ok) {
           renderState(await res.json());
-          showToast(bp.action_type === "SELL" ? "🎉 Vendita Bitcoin registrata!" : "✓ Acquisto Bitcoin registrato!");
+          showToast(bp.action_type === "SELL" ? "🎉 Vendita Cripto registrata!" : "✓ Acquisto Cripto registrato!");
         }
       } catch (err) {
-        showToast("Errore operazione Bitcoin", false);
+        showToast("Errore operazione Cripto", false);
       } finally {
         btn.disabled = false;
       }
@@ -1148,19 +1159,34 @@
         `${bp.completed_missions_count || 0}${bp.total_realized_gain_eur ? ` (${bp.total_realized_gain_eur >= 0 ? "+" : ""}€${bp.total_realized_gain_eur.toFixed(2)})` : ""}`;
 
       const autoBtn = document.getElementById("btc-auto-btn");
-      autoBtn.className = "btn " + (bp.auto_sim_enabled ? "btn-cyan" : "");
-      autoBtn.textContent = bp.auto_sim_enabled ? "🤖 Auto-Sim 24/7: ON" : "⏸️ Auto-Sim 24/7: OFF";
+      const btcInfo = document.getElementById("btc-info-note");
+      if (bp.kraken_connected) {
+        btcInfo.style.borderColor = "rgba(16, 185, 129, 0.45)";
+        btcInfo.style.background = "rgba(16, 185, 129, 0.09)";
+        btcInfo.innerHTML = bp.auto_sim_enabled
+          ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Compra e vende automaticamente al minimo Kraken (tetto sicurezza max €3.50/ordine, prelievi disabilitati) puntando a ≥ +€0.01 netti.`
+          : `🟢 <strong>Kraken Pro LIVE connesso!</strong> Puoi comprare/vendere con 1 click qui sotto oppure attivare <strong>Auto-Pilot Kraken: ON</strong> (tetto max €3.50/ordine, prelievi disabilitati).`;
+        autoBtn.className = "btn " + (bp.auto_sim_enabled ? "btn-cyan" : "");
+        autoBtn.textContent = bp.auto_sim_enabled ? "🤖 Auto-Pilot Kraken: ON" : "⏸️ Auto-Pilot Kraken: OFF";
+      } else {
+        autoBtn.className = "btn " + (bp.auto_sim_enabled ? "btn-cyan" : "");
+        autoBtn.textContent = bp.auto_sim_enabled ? "🤖 Auto-Sim 24/7: ON" : "⏸️ Auto-Sim 24/7: OFF";
+      }
 
       const actBtn = document.getElementById("btc-action-btn");
       if (bp.action_type === "BUY") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = `✓ Ho comprato €${bp.start_eur.toFixed(2)} di ${bp.name || bp.symbol}`;
+        actBtn.textContent = bp.kraken_connected
+          ? `🤖 Compra ora €${bp.start_eur.toFixed(2)} di ${bp.name || bp.symbol} su Kraken`
+          : `✓ Ho comprato €${bp.start_eur.toFixed(2)} di ${bp.name || bp.symbol}`;
       } else if (bp.action_type === "SWITCH") {
         actBtn.style.display = "inline-flex";
         actBtn.textContent = `✓ Ho spostato su ${bp.name || bp.symbol}`;
       } else if (bp.action_type === "SELL") {
         actBtn.style.display = "inline-flex";
-        actBtn.textContent = `✓ Ho venduto ${bp.name || bp.symbol} — Chiudi ciclo`;
+        actBtn.textContent = bp.kraken_connected
+          ? `🤖 Vendi ora ${bp.name || bp.symbol} su Kraken`
+          : `✓ Ho venduto ${bp.name || bp.symbol} — Chiudi ciclo`;
       } else {
         actBtn.style.display = "none";
       }

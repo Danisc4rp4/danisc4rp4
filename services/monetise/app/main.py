@@ -259,10 +259,22 @@ async def reset_stock_mission():
 async def refresh_btc_now():
     assert engine.pool is not None
     await bitcoin.refresh_btc_market(include_history=False)
+    await bitcoin.poll_kraken_balances()
     auto_res = await bitcoin.run_btc_auto_sim_step(engine.pool, lot_eur=1.00)
     await engine.broadcast_snapshot()
     snap = await engine.get_portfolio_snapshot()
     return {"auto": auto_res, "state": snap}
+
+
+@app.post("/api/monetise/bitcoin/execute-now")
+async def execute_kraken_now():
+    assert engine.pool is not None
+    await bitcoin.refresh_btc_market(include_history=False)
+    await bitcoin.poll_kraken_balances()
+    res = await bitcoin.execute_kraken_order_now(engine.pool, lot_eur=1.00, force=True)
+    await engine.broadcast_snapshot()
+    snap = await engine.get_portfolio_snapshot()
+    return {"execution": res, "state": snap}
 
 
 @app.post("/api/monetise/bitcoin/confirm-buy")

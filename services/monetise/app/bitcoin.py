@@ -1,6 +1,13 @@
 import asyncio
+import base64
 import datetime as dt
+import hashlib
+import hmac
 import json
+import math
+import os
+import time
+import urllib.parse
 from typing import Any, Dict, List
 
 import asyncpg
@@ -8,6 +15,9 @@ import httpx
 
 # Realistic Kraken Pro taker fee (0.40% per leg, zero fixed €0.99 fee)
 CRYPTO_FEE_PCT = 0.40
+MAX_KRAKEN_ORDER_EUR = 3.50  # Strict hard safety cap per real Kraken order
+
+KRAKEN_CREDS = os.getenv("KRAKEN_CREDS", "").strip()
 
 # Exclude fiat currencies and pegged stablecoins (they don't swing +2% like real cryptos)
 EXCLUDED_BASES = {
@@ -35,13 +45,99 @@ FRIENDLY_NAMES: Dict[str, str] = {
 }
 
 crypto_market_state: Dict[str, Any] = {
-    "pairs_meta": {},   # kraken_pair -> {pair, altname, symbol, name}
-    "coins": {},        # symbol (e.g. "BTC") -> {symbol, name, pair, price, ask, bid, spread_pct, change_24h_pct, high_24h, low_24h, vol_eur_24h, high_90d, low_90d, sma20, percentile_90d, history_highs, history_closes}
+    "pairs_meta": {},   # kraken_pair -> {pair, altname, base, symbol, name, ordermin, costmin, lot_decimals}
+    "coins": {},        # symbol -> {...}
     "total_listed_eur": 0,
     "verified_liquid_count": 0,
     "updated_at": None,
     "source": "Kraken EU Verified Spot (EUR · 24/7)",
+    "kraken_connected": False,
+    "kraken_balances": {},  # normalized symbol -> float amount
+    "kraken_eur_cash": None,
+    "last_order_error": "",
+    "last_auto_attempt_ts": 0.0,
 }
+
+
+def _kraken_sign(path: str, data: Dict[str, Any]) -> Dict[str, str] | None:
+    if not KRAKEN_CREDS or ":" not in KRAKEN_CREDS:
+        return None
+    api_key, api_secret = KRAKEN_CREDS.split(":", 1)
+    nonce = str(int(time.time() * 1000))
+    data["nonce"] = nonce
+    postdata = urllib.parse.urlencode(data)
+    encoded = (nonce + postdata).encode("utf-8")
+    message = path.encode("utf-8") + hashlib.sha256(encoded).digest()
+    mac = hmac.new(base64.b64decode(api_secret), message, hashlib.sha512)
+    sig = base64.b64encode(mac.digest()).decode("utf-8")
+    return {
+        "API-Key": api_key,
+        "API-Sign": sig,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "_postdata": postdata,
+    }
+
+
+async def _kraken_private_post(path: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    signed = _kraken_sign(path, dict(data))
+    if not signed:
+        return {"error": ["KRAKEN_CREDS not configured"]}
+    postdata = signed.pop("_postdata")
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            r = await client.post(
+                "https://api.kraken.com" + path,
+                content=postdata.encode("utf-8"),
+                headers=signed,
+            )
+            if r.status_code == 200:
+                return r.json()
+            return {"error": [f"HTTP {r.status_code}: {r.text[:160]}"]}
+    except Exception as exc:
+        return {"error": [str(exc)]}
+
+
+async def poll_kraken_balances() -> None:
+    if not KRAKEN_CREDS or ":" not in KRAKEN_CREDS:
+        crypto_market_state["kraken_connected"] = False
+        return
+    res = await _kraken_private_post("/0/private/Balance", {})
+    if res.get("error"):
+        return
+    raw_bal = res.get("result") or {}
+    norm: Dict[str, float] = {}
+    eur_cash = 0.0
+    for asset, val_str in raw_bal.items():
+        val = float(val_str or 0.0)
+        if val <= 0:
+            continue
+        if asset in ("ZEUR", "EUR"):
+            eur_cash += val
+            continue
+        sym = _normalize_symbol("", asset)
+        norm[sym] = norm.get(sym, 0.0) + val
+    crypto_market_state["kraken_connected"] = True
+    crypto_market_state["kraken_balances"] = norm
+    crypto_market_state["kraken_eur_cash"] = round(eur_cash, 2)
+
+
+async def place_kraken_market_order(pair: str, side: str, volume: float, lot_decimals: int = 4) -> Dict[str, Any]:
+    vol_str = f"{round(float(volume), max(0, min(8, lot_decimals))):.{max(0, min(8, lot_decimals))}f}"
+    res = await _kraken_private_post(
+        "/0/private/AddOrder",
+        {
+            "pair": pair,
+            "type": side,
+            "ordertype": "market",
+            "volume": vol_str,
+        },
+    )
+    errs = res.get("error") or []
+    if errs:
+        crypto_market_state["last_order_error"] = "; ".join(errs)
+        return {"ok": False, "error": "; ".join(errs)}
+    crypto_market_state["last_order_error"] = ""
+    return {"ok": True, "result": res.get("result") or {}}
 
 
 def _normalize_symbol(wsname: str, base: str) -> str:
@@ -153,8 +249,12 @@ async def _load_kraken_eur_pairs(client: httpx.AsyncClient) -> None:
         meta_map[pair_key] = {
             "pair": pair_key,
             "altname": info.get("altname", pair_key),
+            "base": info.get("base", ""),
             "symbol": sym,
             "name": FRIENDLY_NAMES.get(sym, sym),
+            "ordermin": float(info.get("ordermin") or 0.0),
+            "costmin": float(info.get("costmin") or 0.45),
+            "lot_decimals": int(info.get("lot_decimals") or 4),
         }
     crypto_market_state["pairs_meta"] = meta_map
     crypto_market_state["total_listed_eur"] = len(meta_map)
@@ -222,6 +322,11 @@ async def refresh_btc_market(include_history: bool = True) -> None:
                     "symbol": sym,
                     "name": meta["name"],
                     "pair": pair_key,
+                    "altname": meta["altname"],
+                    "ordermin": meta["ordermin"],
+                    "costmin": meta["costmin"],
+                    "lot_decimals": meta["lot_decimals"],
+                    "min_eur": round(max(meta["ordermin"] * price, meta["costmin"]), 2),
                     "price": price,
                     "ask": ask,
                     "bid": bid,
@@ -287,18 +392,22 @@ async def refresh_btc_market(include_history: bool = True) -> None:
 
 
 def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
-    lot = max(1.00, round(float(lot_eur), 2))
-    goal_eur = round(lot + 0.01, 2)
+    base_lot = max(1.00, round(float(lot_eur), 2))
     fee_mult = 1.0 - (CRYPTO_FEE_PCT / 100.0)
+    kraken_live = bool(crypto_market_state.get("kraken_connected"))
 
     out: List[Dict[str, Any]] = []
     for c in crypto_market_state["coins"].values():
         price = float(c["price"])
         if price <= 0:
             continue
-        net_buy = lot * fee_mult
+        min_eur = float(c.get("min_eur") or 1.00)
+        # When connected to real Kraken Pro, use exact pair minimum (+3% buffer) capped at MAX_KRAKEN_ORDER_EUR
+        eff_lot = round(max(base_lot, min_eur * 1.03), 2) if kraken_live else base_lot
+        eff_goal = round(eff_lot + 0.01, 2)
+        net_buy = eff_lot * fee_mult
         qty = net_buy / price
-        req_gross = (goal_eur + 0.001) / fee_mult
+        req_gross = (eff_goal + 0.001) / fee_mult
         target_price = req_gross / qty
         req_move_pct = ((target_price - price) / price) * 100.0
 
@@ -312,9 +421,11 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
         sma20 = float(c.get("sma20") or price)
         below_sma_pct = ((price - sma20) / sma20 * 100.0) if sma20 > 0 else 0.0
 
-        # Good verified entry: has 90d history, tight spread (<0.30%), liquid (>€50k/24h), dip vs 90d or SMA20, target hit >= 10d
+        # Good verified entry: has 90d history, tight spread (<0.30%), liquid (>€50k/24h), under safety cap, dip vs 90d or SMA20, target hit >= 10d
+        within_cap = (eff_lot <= MAX_KRAKEN_ORDER_EUR) if kraken_live else True
         is_dip = (
             has_hist
+            and within_cap
             and c["vol_eur_24h"] >= 50000
             and c["spread_pct"] <= 0.30
             and (pct_rank <= 45 or below_sma_pct <= -1.2)
@@ -325,6 +436,11 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
             "symbol": c["symbol"],
             "name": c["name"],
             "pair": c["pair"],
+            "ordermin": float(c.get("ordermin") or 0.0),
+            "lot_decimals": int(c.get("lot_decimals") or 4),
+            "min_eur": round(min_eur, 2),
+            "eff_lot_eur": eff_lot,
+            "eff_goal_eur": eff_goal,
             "price": price,
             "price_fmt": _fmt_price(price),
             "change_24h_pct": c["change_24h_pct"],
@@ -368,6 +484,8 @@ def build_btc_guided_plan(
         "total_listed_eur": crypto_market_state.get("total_listed_eur", 0),
         "verified_liquid_count": crypto_market_state.get("verified_liquid_count", 0),
         "fee_pct_per_leg": CRYPTO_FEE_PCT,
+        "kraken_connected": bool(crypto_market_state.get("kraken_connected")),
+        "last_order_error": crypto_market_state.get("last_order_error", ""),
         "auto_sim_enabled": auto_sim,
         "updated_at": crypto_market_state.get("updated_at"),
         "source": crypto_market_state.get("source"),
@@ -549,6 +667,8 @@ def build_btc_guided_plan(
 
     # --- CASE B: IDLE (PICK THE #1 BEST VERIFIED CRYPTO RIGHT NOW) ---
     best = candidates[0]
+    eff_lot = float(best.get("eff_lot_eur") or lot)
+    eff_goal = float(best.get("eff_goal_eur") or goal_eur)
     if best["is_dip"]:
         est_txt = f" (~{best['est_days']}g stimati)" if best.get("est_days") else ""
         step1 = {
@@ -557,8 +677,8 @@ def build_btc_guided_plan(
             "action": "BUY",
             "symbol": best["symbol"],
             "name": best["name"],
-            "instruction": f"Compra €{lot:.2f} di {best['name']} ({best['symbol']}/EUR)",
-            "detail": f"Prezzo live {best['price_fmt']} (fee Kraken Pro {CRYPTO_FEE_PCT:.2f}%, spread {best['spread_pct']:.2f}%). Più conveniente del {100 - best['percentile_90d']}% degli ultimi 90g.",
+            "instruction": f"Compra €{eff_lot:.2f} di {best['name']} ({best['symbol']}/EUR)",
+            "detail": f"Prezzo live {best['price_fmt']} (minimo Kraken €{best['min_eur']:.2f}, fee {CRYPTO_FEE_PCT:.2f}%, spread {best['spread_pct']:.2f}%). Più conveniente del {100 - best['percentile_90d']}% degli ultimi 90g.",
             "progress_pct": max(15, 100 - best["percentile_90d"]),
             "hits_90d": best["hits_90d"],
         }
@@ -569,7 +689,7 @@ def build_btc_guided_plan(
             "symbol": best["symbol"],
             "name": best["name"],
             "instruction": f"Quando {best['name']} sale a ≥ {best['target_price_fmt']} (+{best['req_move_pct']:.2f}%), vendi tutto",
-            "detail": f"Incassi ≥ €{goal_eur:.2f} netti (+€0.01 minimo dopo fee). Prezzo già toccato {best['hits_90d']} giorni su {best['total_days']} negli ultimi 90g{est_txt}.",
+            "detail": f"Incassi ≥ €{eff_goal:.2f} netti (+€0.01 minimo dopo fee). Prezzo già toccato {best['hits_90d']} giorni su {best['total_days']} negli ultimi 90g{est_txt}.",
             "progress_pct": 0,
             "hits_90d": best["hits_90d"],
         }
@@ -581,15 +701,15 @@ def build_btc_guided_plan(
             "action_type": "BUY",
             "symbol": best["symbol"],
             "name": best["name"],
-            "headline": f"COMPRA ADESSO: €{lot:.2f} di {best['name']} ({best['symbol']})",
+            "headline": f"COMPRA ADESSO: €{eff_lot:.2f} di {best['name']} ({best['symbol']})",
             "subheadline": (
                 f"Migliore tra {crypto_market_state['verified_liquid_count']} cripto verificate in EUR su Kraken. "
-                f"Serve un +{best['req_move_pct']:.2f}% (a {best['target_price_fmt']}) per chiudere a ≥ €{goal_eur:.2f} netti "
+                f"Serve un +{best['req_move_pct']:.2f}% (a {best['target_price_fmt']}) per chiudere a ≥ €{eff_goal:.2f} netti "
                 f"(già toccato {best['hits_90d']} volte in 90g)."
             ),
-            "start_eur": lot,
-            "goal_eur": goal_eur,
-            "current_value_eur": lot,
+            "start_eur": eff_lot,
+            "goal_eur": eff_goal,
+            "current_value_eur": eff_lot,
             "target_price_eur": best["target_price"],
             "recalculated": False,
             "recalc_reason": "",
@@ -758,10 +878,126 @@ async def reset_btc_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[s
     return await get_btc_plan_snapshot(pool, lot_eur)
 
 
+async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, force: bool = False) -> Dict[str, Any]:
+    """Execute a real market order on Kraken Pro (hard-capped at MAX_KRAKEN_ORDER_EUR for safety)."""
+    if not crypto_market_state.get("kraken_connected"):
+        return {"executed": False, "reason": "Kraken Pro non connesso"}
+    now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
+    if not force and (now_ts - float(crypto_market_state.get("last_auto_attempt_ts", 0.0))) < 60.0:
+        return {"executed": False, "reason": "cooldown"}
+
+    plan = await get_btc_plan_snapshot(pool, lot_eur)
+    if not force and not plan.get("auto_sim_enabled"):
+        return {"executed": False, "reason": "auto_disabled"}
+
+    action_type = plan.get("action_type")
+    if action_type not in ("BUY", "SELL", "SWITCH"):
+        return {"executed": False, "reason": "no_action"}
+
+    crypto_market_state["last_auto_attempt_ts"] = now_ts
+
+    if action_type == "BUY":
+        sym = plan.get("symbol", "")
+        coin = crypto_market_state["coins"].get(sym)
+        if not coin:
+            return {"executed": False, "error": f"Coppia non trovata: {sym}"}
+        price = float(coin["price"])
+        ordermin = float(coin.get("ordermin") or 0.0)
+        lot_dec = int(coin.get("lot_decimals") or 4)
+        eff_lot = min(MAX_KRAKEN_ORDER_EUR, max(lot_eur, float(coin.get("min_eur") or 1.0) * 1.03))
+        vol = max(ordermin * 1.02, eff_lot / price)
+        # Round up to lot_decimals
+        factor = 10 ** min(8, lot_dec)
+        vol = math.ceil(vol * factor) / factor
+        est_cost = round(vol * price, 2)
+        if est_cost > MAX_KRAKEN_ORDER_EUR:
+            return {"executed": False, "error": f"Costo €{est_cost:.2f} supera il tetto di sicurezza €{MAX_KRAKEN_ORDER_EUR:.2f}"}
+
+        res = await place_kraken_market_order(coin["pair"], "buy", vol, lot_dec)
+        if not res.get("ok"):
+            err = res.get("error", "Errore Kraken")
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE monetise_btc_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+                    f"⚠️ Ordine Kraken non eseguito ({coin['name']}): {err[:140]}",
+                )
+            return {"executed": False, "error": err}
+
+        await poll_kraken_balances()
+        actual_qty = float(crypto_market_state["kraken_balances"].get(sym) or vol)
+        actual_eur = round(est_cost, 2)
+        goal_eur = round(actual_eur + 0.01, 2)
+        sats = int(round(actual_qty * 100_000_000)) if sym == "BTC" else 0
+        step1 = {
+            "step_num": 1,
+            "status": "DONE",
+            "action": "BUY",
+            "symbol": sym,
+            "name": coin["name"],
+            "instruction": f"🤖 Comprato su Kraken Pro €{actual_eur:.2f} di {coin['name']} ({sym})",
+            "detail": f"Ordine market reale eseguito: {actual_qty:.6f} {sym} a {_fmt_price(price)}.",
+            "progress_pct": 100,
+        }
+        msg = f"🤖 Acquisto reale eseguito su Kraken Pro: €{actual_eur:.2f} di {coin['name']} ({actual_qty:.6f} {sym})! Target vendita ≥ €{goal_eur:.2f}."
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE monetise_btc_mission
+                SET status = 'HOLDING', symbol = $1, name = $2, btc_qty = $3, sats = $4,
+                    entry_price_eur = $5, initial_eur = $6, goal_eur = $7, started_at = NOW(),
+                    completed_steps_json = $8, recalc_count = 0, recalc_reason = '',
+                    last_event_message = $9, updated_at = NOW()
+                WHERE id = 1
+                """,
+                sym, coin["name"], actual_qty, sats, price, actual_eur, goal_eur, json.dumps([step1]), msg,
+            )
+        return {"executed": True, "action": "BUY", "symbol": sym, "message": msg}
+
+    if action_type == "SELL":
+        sym = plan.get("symbol", "")
+        coin = crypto_market_state["coins"].get(sym)
+        if not coin:
+            return {"executed": False, "error": f"Coppia non trovata: {sym}"}
+        await poll_kraken_balances()
+        held_qty = float(crypto_market_state["kraken_balances"].get(sym) or 0.0)
+        if held_qty <= 0:
+            return {"executed": False, "error": f"Nessun saldo {sym} trovato su Kraken Pro"}
+        lot_dec = int(coin.get("lot_decimals") or 4)
+        factor = 10 ** min(8, lot_dec)
+        sell_vol = math.floor(held_qty * factor) / factor
+        res = await place_kraken_market_order(coin["pair"], "sell", sell_vol, lot_dec)
+        if not res.get("ok"):
+            return {"executed": False, "error": res.get("error", "Errore vendita Kraken")}
+
+        exit_eur = float(plan.get("current_value_eur") or plan.get("goal_eur") or 1.01)
+        gain = round(exit_eur - float(plan.get("start_eur") or 1.00), 2)
+        msg = f"🎉 Vendita reale eseguita su Kraken Pro: {coin['name']} ({sym}) → €{exit_eur:.2f} ({gain:+.2f}€ netti)!"
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE monetise_btc_mission
+                SET status = 'IDLE', symbol = 'BTC', name = 'Bitcoin', btc_qty = 0.0, sats = 0,
+                    entry_price_eur = 0.0, completed_steps_json = '[]',
+                    recalc_count = 0, recalc_reason = '',
+                    completed_missions_count = completed_missions_count + 1,
+                    total_realized_gain_eur = total_realized_gain_eur + $1,
+                    last_event_message = $2, updated_at = NOW()
+                WHERE id = 1
+                """,
+                gain, msg,
+            )
+        await poll_kraken_balances()
+        return {"executed": True, "action": "SELL", "symbol": sym, "message": msg}
+
+    return {"executed": False, "reason": "unhandled"}
+
+
 async def run_btc_auto_sim_step(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[str, Any]:
     plan = await get_btc_plan_snapshot(pool, lot_eur)
     if not plan.get("auto_sim_enabled"):
         return {"executed": False}
+    if crypto_market_state.get("kraken_connected"):
+        return await execute_kraken_order_now(pool, lot_eur=lot_eur, force=False)
     if plan.get("action_type") == "BUY":
         await confirm_btc_buy(pool, lot_eur, auto=True, symbol=plan.get("symbol"))
         return {"executed": True, "action": "BUY", "symbol": plan.get("symbol")}
@@ -776,6 +1012,7 @@ async def run_btc_auto_sim_step(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Di
 
 async def background_btc_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, broadcast_fn) -> None:
     await refresh_btc_market(include_history=True)
+    await poll_kraken_balances()
     await run_btc_auto_sim_step(pool, lot_eur=1.00)
     await broadcast_fn()
     tick = 0
@@ -784,7 +1021,7 @@ async def background_btc_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, b
             await asyncio.wait_for(stop_event.wait(), timeout=20.0)
         except asyncio.TimeoutError:
             tick += 1
-            # Refresh 90d OHLC every 15 minutes (45 ticks * 20s), live batch prices every 20s
             await refresh_btc_market(include_history=(tick % 45 == 0))
+            await poll_kraken_balances()
             await run_btc_auto_sim_step(pool, lot_eur=1.00)
             await broadcast_fn()
