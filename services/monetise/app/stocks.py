@@ -10,6 +10,7 @@ import asyncpg
 import httpx
 
 from .quant_core import (
+    compute_entry_score,
     compute_progress_pct,
     compute_rolling_drawdown_bar,
     compute_target_sell_price,
@@ -397,8 +398,8 @@ def _score_buy_candidates(lot_eur: float) -> List[Dict[str, Any]]:
 
         # Good dip entry: currently cheap vs 90d range (bottom 45%) AND target was hit >= 8 days in 90d
         is_dip = pct_rank <= 45 and stats["hits_90d"] >= 8
-        # Score favors lower percentile (cheaper today) + higher empirical hits above target
-        score = stats["hits_90d"] * 2.0 + (100 - pct_rank) * 0.8
+        # Shared Dip + Rebound Momentum score from quant_core.py
+        score = compute_entry_score(stats["hits_90d"], pct_rank, day_change_pct=float(q.get("change_pct") or 0.0))
         candidates.append({
             "symbol": meta["symbol"],
             "name": meta["name"],

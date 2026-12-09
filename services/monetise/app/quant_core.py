@@ -86,6 +86,24 @@ def compute_progress_pct(
     return int(max(0, min(99, round((moved / span) * 100))))
 
 
+def compute_entry_score(
+    hits_90d: int,
+    percentile_90d: int,
+    day_change_pct: float = 0.0,
+    spread_pct: float = 0.0,
+) -> float:
+    """Shared Dip + Rebound Momentum entry score (validated on 90d real history).
+    Rewards high 90d reachability + deep discount + active rebound (+0.3%..+3.0%),
+    and penalizes falling knives (<-1.0%) or wide bid-ask spreads.
+    """
+    score = (hits_90d * 2.0) + ((100 - percentile_90d) * 0.9) - (spread_pct * 20.0)
+    if 0.3 <= day_change_pct <= 3.0:
+        score += 18.0
+    elif day_change_pct < -1.0:
+        score -= 12.0
+    return round(score, 2)
+
+
 def compute_rolling_drawdown_bar(pnl_pct: float, threshold_pct: float) -> Dict[str, Any]:
     """Compute rolling drawdown bar (0..99%) that resets automatically after each confirmed hold check."""
     thr = max(0.1, float(threshold_pct))

@@ -14,6 +14,7 @@ import asyncpg
 import httpx
 
 from .quant_core import (
+    compute_entry_score,
     compute_progress_pct,
     compute_rolling_drawdown_bar,
     compute_target_sell_price,
@@ -418,7 +419,16 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
             and (pct_rank <= 45 or below_sma_pct <= -1.2)
             and stats["hits_90d"] >= 10
         )
-        score = (stats["hits_90d"] * 2.0 + (100 - pct_rank) * 0.9 - c["spread_pct"] * 20.0) if has_hist else 0.0
+        score = (
+            compute_entry_score(
+                stats["hits_90d"],
+                pct_rank,
+                day_change_pct=float(c.get("change_24h_pct") or 0.0),
+                spread_pct=float(c.get("spread_pct") or 0.0),
+            )
+            if has_hist
+            else 0.0
+        )
         out.append({
             "symbol": c["symbol"],
             "name": c["name"],
