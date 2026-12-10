@@ -822,7 +822,7 @@
       <section id="btc-slots-section" class="card" style="display:none">
         <div class="steps-header" style="margin-bottom:0.75rem">
           <h2 id="btc-slots-title">⚡ Slot Paralleli Attivi (Kraken Pro)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Maker LIMIT 0.25% · Trailing TP · Max 2 slot</span>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Maker LIMIT 0.25% · Trailing TP · Max 3 slot</span>
         </div>
         <div id="btc-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
@@ -1671,7 +1671,7 @@
         btcInfo.style.borderColor = "rgba(16, 185, 129, 0.45)";
         btcInfo.style.background = "rgba(16, 185, 129, 0.09)";
         btcInfo.innerHTML = bp.auto_sim_enabled
-          ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Ordini LIMIT Maker (fee 0.25%), Trailing Take-Profit e fino a 2 slot paralleli (tetto sicurezza max €3.50/ordine, prelievi disabilitati).`
+          ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Ordini LIMIT Maker (fee 0.25%), Trailing Take-Profit e fino a 3 slot paralleli (tetto sicurezza max €3.50/ordine, prelievi disabilitati).`
           : `🟢 <strong>Kraken Pro LIVE connesso!</strong> Ordini LIMIT Maker (0.25% fee) e Trailing TP pronti nell'area privata <code>/admin</code>.`;
       }
       if (adminToken) {
@@ -1739,7 +1739,7 @@
         `;
       }).join("");
 
-      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 2, "Kraken Pro", bp.parked_slots || []);
+      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 3, "Kraken Pro", bp.parked_slots || []);
 
       const sumEl = document.getElementById("btc-list-summary");
       if (sumEl && bp.coins) {
