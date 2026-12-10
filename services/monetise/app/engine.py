@@ -668,6 +668,9 @@ async def get_guided_plan_snapshot() -> Dict[str, Any]:
     lot_eur = max(1.00, float(cfg.get("trade_amount_eur", 1.00)))
     async with pool.acquire() as conn:
         m = await conn.fetchrow("SELECT * FROM monetise_mission WHERE id = 1")
+        peak_rows = await conn.fetch("SELECT symbol, peak_net_eur FROM monetise_slot_peaks WHERE section = 'fx'")
+    slot_peaks = {r["symbol"]: float(r["peak_net_eur"] or 0.0) for r in peak_rows}
+    wise_balances: Dict[str, float] = {}
     active_mission = None
     last_msg = ""
     completed_cnt = 0
@@ -676,6 +679,10 @@ async def get_guided_plan_snapshot() -> Dict[str, Any]:
         last_msg = m["last_event_message"] or ""
         completed_cnt = int(m["completed_missions_count"] or 0)
         total_gain = float(m["total_realized_gain_eur"] or 0.0)
+        snap_raw = m["last_wise_snapshot"]
+        if snap_raw:
+            parsed_snap = json.loads(snap_raw) if isinstance(snap_raw, str) else dict(snap_raw)
+            wise_balances = {k: float(v) for k, v in parsed_snap.items()}
         if m["status"] == "ACTIVE" and m["current_currency"] != "EUR":
             steps_raw = m["completed_steps"]
             active_mission = {
@@ -693,7 +700,21 @@ async def get_guided_plan_snapshot() -> Dict[str, Any]:
         history=market_state["history"],
         fee_fn=compute_exact_fee_eur,
         active_mission=active_mission,
+        slot_peaks=slot_peaks,
+        wise_balances=wise_balances,
     )
+    # Persist any new Trailing Take-Profit peak for FX slots
+    for sl in (plan.get("slots") or []):
+        if sl.get("trailing_armed") and float(sl.get("peak_net_eur") or 0.0) > slot_peaks.get(sl["symbol"], 0.0) + 1e-5:
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO monetise_slot_peaks (section, symbol, peak_net_eur, updated_at)
+                    VALUES ('fx', $1, $2, NOW())
+                    ON CONFLICT (section, symbol) DO UPDATE SET peak_net_eur = EXCLUDED.peak_net_eur, updated_at = NOW()
+                    """,
+                    sl["symbol"], float(sl["peak_net_eur"]),
+                )
     plan["wise_connected"] = market_state["wise_connected"]
     plan["last_event_message"] = last_msg
     plan["completed_missions_count"] = completed_cnt

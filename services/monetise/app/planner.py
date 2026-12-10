@@ -7,6 +7,7 @@ from .quant_core import (
     compute_progress_pct,
     compute_rolling_drawdown_bar,
     empirical_hit_stats as _empirical_hit_stats,
+    evaluate_trailing_take_profit,
     is_sell_ready,
 )
 
@@ -28,6 +29,8 @@ def build_guided_plan(
     history: Dict[str, List[Dict[str, Any]]],
     fee_fn: Callable[[float, str], float],
     active_mission: Dict[str, Any] | None = None,
+    slot_peaks: Dict[str, float] | None = None,
+    wise_balances: Dict[str, float] | None = None,
 ) -> Dict[str, Any]:
     """Build a simple, grounded 2- or 3-step Wise conversion plan (EUR -> ... -> EUR >= lot + €0.01)
     using real 90-day ECB historical reachability, plus automatic rerouting when holding a foreign currency.
@@ -75,9 +78,63 @@ def build_guided_plan(
         direct_exit_rate = round(amt / req_gross_eur, 4) if req_gross_eur > 0 else live_eur_curr
         eur_curr_hist = _pair_series("EUR", curr)
         direct_stats = _empirical_hit_stats(eur_curr_hist, direct_exit_rate, "lte")
+        entry_rate = float(active_mission.get("entry_rate", live_eur_curr))
+        prog = compute_progress_pct(live_eur_curr, entry_rate, direct_exit_rate, inverse=True)
+        fx_pnl_pct = round(((entry_rate - live_eur_curr) / entry_rate) * 100.0, 2) if entry_rate > 0 else 0.0
+        dd = compute_rolling_drawdown_bar(fx_pnl_pct, threshold_pct=1.2)
+        prev_peak = float((slot_peaks or {}).get(curr) or 0.0)
+        tp = evaluate_trailing_take_profit(
+            exact_net_eur=exact_net_eur_now,
+            start_eur=start_eur,
+            peak_net_eur=prev_peak,
+            min_net_buffer_eur=0.015,
+            trail_drop_pct=0.25,
+        )
 
-        # If we can close right now with unrounded real profit -> ACTION NOW!
-        if is_sell_ready(exact_net_eur_now, start_eur):
+        # Build live FX slot cards (primary mission currency + any other open non-EUR Wise jars >= €0.50)
+        fx_slots: List[Dict[str, Any]] = [{
+            "symbol": curr,
+            "name": f"{amt:.2f} {curr}",
+            "start_eur": round(start_eur, 2),
+            "goal_eur": goal_eur,
+            "current_value_eur": net_eur_now,
+            "pnl_pct": fx_pnl_pct,
+            "target_price_eur": direct_exit_rate,
+            "target_price_fmt": f"≤ {direct_exit_rate:.4f}",
+            "progress_pct": 100 if tp["armed"] else prog,
+            "trailing_armed": tp["armed"],
+            "trailing_should_sell": tp["should_sell"],
+            "peak_net_eur": tp["new_peak_net_eur"],
+            "trailing_floor_eur": tp["trailing_floor_eur"],
+        }]
+        for w_ccy, w_amt in (wise_balances or {}).items():
+            if w_ccy in ("EUR", curr) or w_ccy not in live_rates:
+                continue
+            r_w = float(live_rates.get(w_ccy) or 0.0)
+            if r_w <= 0:
+                continue
+            g_eur = float(w_amt) / r_w
+            if g_eur < 0.50:
+                continue
+            n_eur = round(max(0.0, g_eur - fee_fn(g_eur, "wise")), 2)
+            fx_slots.append({
+                "symbol": w_ccy,
+                "name": f"{float(w_amt):.2f} {w_ccy}",
+                "start_eur": lot,
+                "goal_eur": round(lot + 0.01, 2),
+                "current_value_eur": n_eur,
+                "pnl_pct": round(((n_eur - lot) / lot) * 100.0, 2) if lot > 0 else 0.0,
+                "target_price_eur": round(r_w * 0.985, 4),
+                "target_price_fmt": f"≤ {r_w * 0.985:.4f}",
+                "progress_pct": max(0, min(99, int((n_eur / (lot + 0.01)) * 100))),
+                "trailing_armed": False,
+                "trailing_should_sell": False,
+                "peak_net_eur": 0.0,
+                "trailing_floor_eur": round(lot + 0.015, 3),
+            })
+
+        # If Trailing Take-Profit triggered -> ACTION NOW!
+        if tp["should_sell"]:
             step_now = {
                 "step_num": len(completed_steps) + 1,
                 "status": "ACTION_NOW",
@@ -88,16 +145,16 @@ def build_guided_plan(
                 "fee_eur": round(exit_fee, 2),
                 "live_rate": round(live_eur_curr, 4),
                 "target_rate": direct_exit_rate,
-                "instruction": f"Cambia tutti i {amt:.2f} {curr} → EUR sull'app Wise",
-                "detail": f"Incassi €{net_eur_now:.2f} netti (+€{net_eur_now - start_eur:.2f} di guadagno reale!)",
+                "instruction": f"🚀 CAMBIA (Trailing TP) tutti i {amt:.2f} {curr} → EUR sull'app Wise",
+                "detail": f"Picco €{tp['new_peak_net_eur']:.2f} → incassi €{net_eur_now:.2f} netti (+€{net_eur_now - start_eur:.2f} di guadagno reale!)",
                 "progress_pct": 100,
                 "hits_90d": direct_stats["hits_90d"],
             }
             return {
                 "mode": "ACTIVE_MISSION",
                 "action_status": "ACTION_NOW",
-                "headline": f"CAMBIA ADESSO: {amt:.2f} {curr} → EUR",
-                "subheadline": f"Obiettivo raggiunto! Con questo cambio chiudi il programma a €{net_eur_now:.2f} (+€{net_eur_now - start_eur:.2f} netti).",
+                "headline": f"🚀 CAMBIA ADESSO (TRAILING TP): {amt:.2f} {curr} → EUR",
+                "subheadline": f"Obiettivo raggiunto e picco catturato! Con questo cambio chiudi a €{net_eur_now:.2f} (+€{net_eur_now - start_eur:.2f} netti).",
                 "action_from": curr,
                 "action_to": "EUR",
                 "action_amount": round(amt, 2),
@@ -106,6 +163,9 @@ def build_guided_plan(
                 "current_value_eur": net_eur_now,
                 "recalculated": recalc_count > 0,
                 "recalc_reason": recalc_reason,
+                "slots": fx_slots,
+                "max_slots": 3,
+                "trailing_tp_enabled": True,
                 "steps": completed_steps + [step_now],
             }
 
@@ -187,16 +247,14 @@ def build_guided_plan(
                 "current_value_eur": net_eur_now,
                 "recalculated": True,
                 "recalc_reason": f"Percorso ricalcolato via {nxt} (tasso di uscita toccato {best_relay['nxt_stats']['hits_90d']} volte in 90g vs {direct_stats['hits_90d']} per {curr} diretto).",
+                "slots": fx_slots,
+                "max_slots": 3,
+                "trailing_tp_enabled": True,
                 "steps": completed_steps + [relay_step, final_step],
             }
 
-        # 3. Otherwise WAIT patiently while showing exact progress bar toward EUR exit
-        # Progress from entry_rate down toward direct_exit_rate
-        entry_rate = float(active_mission.get("entry_rate", live_eur_curr))
-        prog = compute_progress_pct(live_eur_curr, entry_rate, direct_exit_rate, inverse=True)
+        # 3. Otherwise WAIT patiently while showing exact progress bar (or Trailing TP armed) toward EUR exit
         gap_pct = round(((live_eur_curr - direct_exit_rate) / live_eur_curr) * 100.0, 2)
-        fx_pnl_pct = round(((entry_rate - live_eur_curr) / entry_rate) * 100.0, 2) if entry_rate > 0 else 0.0
-        dd = compute_rolling_drawdown_bar(fx_pnl_pct, threshold_pct=1.2)
         recalc_threshold_pct = dd["recalc_threshold_pct"]
         recalc_checks_done = dd["recalc_checks_done"]
         recalc_used_pct = dd["recalc_used_pct"]
@@ -211,12 +269,20 @@ def build_guided_plan(
             "fee_eur": round(exit_fee, 2),
             "live_rate": round(live_eur_curr, 4),
             "target_rate": direct_exit_rate,
-            "instruction": f"Aspetta e poi cambia {amt:.2f} {curr} → EUR",
-            "detail": (
-                f"Attuale: 1 EUR = {live_eur_curr:.4f} {curr} · Serve ≤ {direct_exit_rate:.4f} "
-                f"(manca {gap_pct:+.2f}% · toccato {direct_stats['hits_90d']} giorni negli ultimi 90g)"
+            "instruction": (
+                f"🚀 TRAILING ATTIVO su {amt:.2f} {curr}: picco €{tp['new_peak_net_eur']:.2f}, floor €{tp['trailing_floor_eur']:.2f}"
+                if tp["armed"]
+                else f"Aspetta e poi cambia {amt:.2f} {curr} → EUR"
             ),
-            "progress_pct": prog,
+            "detail": (
+                f"Profitto già blindato! Lascio correre finché {curr} si rafforza; avviso di cambiare se arretra dello 0.25% dal picco."
+                if tp["armed"]
+                else (
+                    f"Attuale: 1 EUR = {live_eur_curr:.4f} {curr} · Serve ≤ {direct_exit_rate:.4f} "
+                    f"(manca {gap_pct:+.2f}% · toccato {direct_stats['hits_90d']} giorni negli ultimi 90g)"
+                )
+            ),
+            "progress_pct": 100 if tp["armed"] else prog,
             "pnl_pct": fx_pnl_pct,
             "recalc_threshold_pct": recalc_threshold_pct,
             "recalc_used_pct": recalc_used_pct,
@@ -233,10 +299,14 @@ def build_guided_plan(
         return {
             "mode": "ACTIVE_MISSION",
             "action_status": "WAIT",
-            "headline": f"ASPETTA — Tieni i tuoi {amt:.2f} {curr}",
+            "headline": (
+                f"🚀 TRAILING TP ATTIVO — {amt:.2f} {curr} (€{net_eur_now:.2f})"
+                if tp["armed"]
+                else f"ASPETTA — Tieni i tuoi {amt:.2f} {curr} ({len(fx_slots)}/3 slot)"
+            ),
             "subheadline": (
-                f"Valore netto adesso: €{net_eur_now:.2f} (obiettivo ≥ €{goal_eur:.2f}). "
-                f"Ti avviso qui appena EUR/{curr} scende a {direct_exit_rate:.4f} o appena conviene ricalcolare verso un'altra valuta."
+                f"Valore netto adesso: €{net_eur_now:.2f} (obiettivo ≥ €{goal_eur:.2f}, Trailing TP attivo). "
+                f"Ti avviso qui appena scatta il Trailing TP o appena conviene ricalcolare verso un'altra valuta."
             ),
             "action_from": curr,
             "action_to": "EUR",
@@ -246,6 +316,9 @@ def build_guided_plan(
             "current_value_eur": net_eur_now,
             "recalculated": bool(recalc_note) or recalc_count > 0,
             "recalc_reason": recalc_note or recalc_reason,
+            "slots": fx_slots,
+            "max_slots": 3,
+            "trailing_tp_enabled": True,
             "steps": completed_steps + [wait_step],
         }
 

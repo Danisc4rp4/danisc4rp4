@@ -644,11 +644,20 @@
       </div>
     </section>
 
+    <!-- 1b. ACTIVE PARALLEL WISE FX SLOTS -->
+    <section id="fx-slots-section" class="card" style="display:none">
+      <div class="steps-header" style="margin-bottom:0.75rem">
+        <h2 id="fx-slots-title">⚡ Slot Paralleli Attivi (Wise)</h2>
+        <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trailing Take-Profit attivo · Multi-Valuta</span>
+      </div>
+      <div id="fx-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
+    </section>
+
     <!-- 2. PROSPETTO COMPLETO DEL PROGRAMMA -->
     <section class="card">
       <div class="steps-header">
         <h2>🗺️ Prospetto del Programma (dall'inizio alla fine)</h2>
-        <span class="mono" style="font-size:0.76rem;color:var(--muted)">Basato su dati reali Wise + 90 giorni BCE</span>
+        <span class="mono" style="font-size:0.76rem;color:var(--muted)">Wise Live · Trailing TP · Storico 90g BCE</span>
       </div>
       <div id="steps-list" class="steps-list"></div>
     </section>
@@ -1489,6 +1498,7 @@
         </tr>
       `).join("");
 
+      renderSlotsGrid("fx-slots-section", "fx-slots-title", "fx-slots-grid", plan.slots || [], plan.max_slots || 3, "Wise");
       renderStockPlan(data.stock_plan);
       renderBtcPlan(data.btc_plan);
       renderEarnings(data.earnings);
