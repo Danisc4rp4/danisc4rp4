@@ -863,19 +863,32 @@ async def get_earnings_dashboard(
             """
         )
 
+    fx_slots = list(gp.get("slots") or [])
+    st_slots = list(sp.get("slots") or [])
+    cr_slots = list(bp.get("slots") or [])
+
+    def _fmt_slots(slots_list: List[Dict[str, Any]], max_s: int, use_name: bool = False, empty_txt: str = "Nessuna") -> str:
+        if not slots_list:
+            return empty_txt
+        labels = [str(s.get("name") if use_name else s.get("symbol")) for s in slots_list]
+        return f"{', '.join(labels)} ({len(slots_list)}/{max_s})"
+
     fx_gain = round(float(gp.get("total_realized_gain_eur") or 0.0), 2)
     fx_cycles = int(gp.get("completed_missions_count") or 0)
-    fx_open = round(float(gp.get("current_value_eur") or 0.0), 2) if gp.get("mode") == "ACTIVE_MISSION" else 0.0
-    fx_unreal = round(fx_open - float(gp.get("start_eur") or 0.0), 2) if fx_open > 0 else 0.0
+    fx_open = round(sum(float(s.get("current_value_eur") or 0.0) for s in fx_slots), 2) if fx_slots else (
+        round(float(gp.get("current_value_eur") or 0.0), 2) if gp.get("mode") == "ACTIVE_MISSION" else 0.0
+    )
+    fx_start = round(sum(float(s.get("start_eur") or 0.0) for s in fx_slots), 2) if fx_slots else float(gp.get("start_eur") or 0.0)
+    fx_unreal = round(fx_open - fx_start, 2) if fx_open > 0 else 0.0
 
     st_gain = round(float(sp.get("total_realized_gain_eur") or 0.0), 2)
     st_cycles = int(sp.get("completed_missions_count") or 0)
-    st_open = round(float(sp.get("current_value_eur") or 0.0), 2) if sp.get("mode") == "ACTIVE_MISSION" else 0.0
+    st_open = round(float(sp.get("current_value_eur") or 0.0), 2) if (st_slots or sp.get("mode") == "ACTIVE_MISSION") else 0.0
     st_unreal = round(st_open - float(sp.get("start_eur") or 0.0), 2) if st_open > 0 else 0.0
 
     cr_gain = round(float(bp.get("total_realized_gain_eur") or 0.0), 2)
     cr_cycles = int(bp.get("completed_missions_count") or 0)
-    cr_open = round(float(bp.get("current_value_eur") or 0.0), 2) if bp.get("mode") == "ACTIVE_MISSION" else 0.0
+    cr_open = round(float(bp.get("current_value_eur") or 0.0), 2) if (cr_slots or bp.get("mode") == "ACTIVE_MISSION") else 0.0
     cr_unreal = round(cr_open - float(bp.get("start_eur") or 0.0), 2) if cr_open > 0 else 0.0
 
     st_is_real = bool(sp.get("t212_connected") and sp.get("t212_env") == "live")
@@ -930,7 +943,7 @@ async def get_earnings_dashboard(
                 "is_real": bool(bp.get("kraken_connected")),
                 "cycles": cr_cycles,
                 "realized_gain_eur": cr_gain,
-                "open_asset": f"{bp.get('name')} ({bp.get('symbol')})" if bp.get("mode") == "ACTIVE_MISSION" else "Nessuna",
+                "open_asset": _fmt_slots(cr_slots, int(bp.get("max_slots") or 2), use_name=False, empty_txt="Nessuna"),
                 "open_value_eur": cr_open,
                 "unrealized_pnl_eur": cr_unreal,
                 "auto_pilot": bool(bp.get("auto_sim_enabled")),
@@ -942,7 +955,7 @@ async def get_earnings_dashboard(
                 "is_real": st_is_real,
                 "cycles": st_cycles,
                 "realized_gain_eur": st_gain,
-                "open_asset": f"{sp.get('name')} ({sp.get('symbol')})" if sp.get("mode") == "ACTIVE_MISSION" else "Nessuna",
+                "open_asset": _fmt_slots(st_slots, int(sp.get("max_slots") or 3), use_name=True, empty_txt="Nessuna"),
                 "open_value_eur": st_open,
                 "unrealized_pnl_eur": st_unreal,
                 "auto_pilot": bool(sp.get("auto_trade_enabled")),
@@ -954,7 +967,7 @@ async def get_earnings_dashboard(
                 "is_real": True,
                 "cycles": fx_cycles,
                 "realized_gain_eur": fx_gain,
-                "open_asset": gp.get("action_from") if gp.get("mode") == "ACTIVE_MISSION" else "In EUR",
+                "open_asset": _fmt_slots(fx_slots, int(gp.get("max_slots") or 3), use_name=False, empty_txt="In EUR"),
                 "open_value_eur": fx_open,
                 "unrealized_pnl_eur": fx_unreal,
                 "auto_pilot": False,

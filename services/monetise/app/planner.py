@@ -296,6 +296,51 @@ def build_guided_plan(
                 f"al momento (target toccato {direct_stats['hits_90d']} giorni in 90g). Barra resettata sul prossimo -1.2%."
             )
 
+        # If Wise has free slots (< 3), also suggest the best next currency to open manually on Wise!
+        extra_steps: List[Dict[str, Any]] = []
+        held_fx = {s["symbol"] for s in fx_slots}
+        if len(fx_slots) < 3:
+            best_extra = None
+            for cand_c in currencies:
+                if cand_c in held_fx:
+                    continue
+                live_c = float(live_rates.get(cand_c, 0.0))
+                hist_c = _pair_series("EUR", cand_c)
+                if live_c <= 0 or len(hist_c) < 10:
+                    continue
+                f1 = fee_fn(lot, "wise")
+                amt_c = round(max(0.01, lot - f1) * live_c, 2 if cand_c != "JPY" else 0)
+                req_g = target_min_eur + fee_fn(target_min_eur, "wise")
+                ex_r = round(amt_c / req_g, 4) if req_g > 0 else live_c
+                st_c = _empirical_hit_stats(hist_c, ex_r, "lte")
+                cheap_c = int(round((sum(1 for v in hist_c if v <= live_c) / len(hist_c)) * 100))
+                prev_c = hist_c[-2] if len(hist_c) >= 2 else live_c
+                dchg = ((prev_c - live_c) / prev_c * 100.0) if prev_c > 0 else 0.0
+                sc = compute_entry_score(st_c["hits_90d"], 100 - cheap_c, day_change_pct=dchg)
+                if best_extra is None or sc > best_extra["score"]:
+                    best_extra = {"ccy": cand_c, "live": live_c, "amt": amt_c, "exit": ex_r, "stats": st_c, "cheap": cheap_c, "score": sc}
+            if best_extra is not None:
+                ready_ex = best_extra["cheap"] >= 60 and best_extra["stats"]["hits_90d"] >= 5
+                extra_steps.append({
+                    "step_num": len(completed_steps) + 2,
+                    "status": "ACTION_NOW" if ready_ex else "UPCOMING",
+                    "from_currency": "EUR",
+                    "to_currency": best_extra["ccy"],
+                    "amount_in": lot,
+                    "expected_out": best_extra["amt"],
+                    "instruction": (
+                        f"Slot #{len(fx_slots)+1}/3 consigliato su Wise: cambia €{lot:.2f} EUR → {best_extra['ccy']}"
+                        if ready_ex
+                        else f"Slot #{len(fx_slots)+1}/3 (opzionale): tieni d'occhio {best_extra['ccy']} su Wise"
+                    ),
+                    "detail": (
+                        f"Tasso live {best_extra['live']:.4f} (convenienza {best_extra['cheap']}% vs 90g) · "
+                        f"Target uscita ≤ {best_extra['exit']:.4f} toccato {best_extra['stats']['hits_90d']}/{best_extra['stats']['total_days']}g."
+                    ),
+                    "progress_pct": best_extra["cheap"],
+                    "hits_90d": best_extra["stats"]["hits_90d"],
+                })
+
         return {
             "mode": "ACTIVE_MISSION",
             "action_status": "WAIT",
@@ -306,7 +351,7 @@ def build_guided_plan(
             ),
             "subheadline": (
                 f"Valore netto adesso: €{net_eur_now:.2f} (obiettivo ≥ €{goal_eur:.2f}, Trailing TP attivo). "
-                f"Ti avviso qui appena scatta il Trailing TP o appena conviene ricalcolare verso un'altra valuta."
+                f"Wise è in sola lettura: puoi aprire fino a 3 valute in parallelo dall'app Wise e le rileverò in automatico."
             ),
             "action_from": curr,
             "action_to": "EUR",
@@ -319,7 +364,7 @@ def build_guided_plan(
             "slots": fx_slots,
             "max_slots": 3,
             "trailing_tp_enabled": True,
-            "steps": completed_steps + [wait_step],
+            "steps": completed_steps + [wait_step] + extra_steps,
         }
 
     # --- CASE B: NO ACTIVE FOREIGN CURRENCY POSITION -> RECOMMEND THE BEST REALISTIC STARTING PLAN FROM EUR ---
