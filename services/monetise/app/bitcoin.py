@@ -20,6 +20,7 @@ from .quant_core import (
     compute_target_sell_price,
     empirical_hit_stats as _empirical_hit_stats,
     evaluate_trailing_take_profit,
+    is_rebound_ready,
     is_sell_ready,
     percentile_rank as _percentile_rank,
 )
@@ -496,15 +497,17 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
         sma20 = float(c.get("sma20") or price)
         below_sma_pct = ((price - sma20) / sma20 * 100.0) if sma20 > 0 else 0.0
 
-        # Good verified entry: has 90d history, tight spread (<0.30%), liquid (>€50k/24h), under safety cap, dip vs 90d or SMA20, target hit >= 10d
+        # Good verified entry: has 90d history, tight spread (<0.30%), liquid (>€50k/24h), under safety cap,
+        # discounted vs 90d/SMA20, target hit >= 10d, AND actively rebounding in green (no falling knives!)
         within_cap = (eff_lot <= MAX_KRAKEN_ORDER_EUR) if kraken_live else True
         is_dip = (
             has_hist
             and within_cap
             and c["vol_eur_24h"] >= 50000
             and c["spread_pct"] <= 0.30
-            and (pct_rank <= 45 or below_sma_pct <= -1.2)
+            and (pct_rank <= 55 or below_sma_pct <= -1.0)
             and stats["hits_90d"] >= 10
+            and is_rebound_ready(float(c.get("change_24h_pct") or 0.0), min_green_pct=0.10, max_chase_pct=4.50)
         )
         score = (
             compute_entry_score(

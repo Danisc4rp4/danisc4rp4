@@ -8,6 +8,7 @@ from .quant_core import (
     compute_rolling_drawdown_bar,
     empirical_hit_stats as _empirical_hit_stats,
     evaluate_trailing_take_profit,
+    is_rebound_ready,
     is_sell_ready,
 )
 
@@ -319,9 +320,13 @@ def build_guided_plan(
                 dchg = ((prev_c - live_c) / prev_c * 100.0) if prev_c > 0 else 0.0
                 sc = compute_entry_score(st_c["hits_90d"], 100 - cheap_c, day_change_pct=dchg)
                 if best_extra is None or sc > best_extra["score"]:
-                    best_extra = {"ccy": cand_c, "live": live_c, "amt": amt_c, "exit": ex_r, "stats": st_c, "cheap": cheap_c, "score": sc}
+                    best_extra = {"ccy": cand_c, "live": live_c, "amt": amt_c, "exit": ex_r, "stats": st_c, "cheap": cheap_c, "dchg": dchg, "score": sc}
             if best_extra is not None:
-                ready_ex = best_extra["cheap"] >= 60 and best_extra["stats"]["hits_90d"] >= 5
+                ready_ex = (
+                    best_extra["cheap"] >= 55
+                    and best_extra["stats"]["hits_90d"] >= 5
+                    and is_rebound_ready(best_extra["dchg"], min_green_pct=0.05, max_chase_pct=2.50)
+                )
                 extra_steps.append({
                     "step_num": len(completed_steps) + 2,
                     "status": "ACTION_NOW" if ready_ex else "UPCOMING",
@@ -408,6 +413,7 @@ def build_guided_plan(
             "exit_rate": exit_rate_2step,
             "stats": stats_2step,
             "cheapness_pct": cheapness_pct,
+            "day_chg_pct": day_chg_pct,
             "score": score,
         }
         if best_plan is None or cand["score"] > best_plan["score"]:
@@ -429,8 +435,12 @@ def build_guided_plan(
 
     ccy = best_plan["ccy"]
     stats = best_plan["stats"]
-    # Require realistic reachability: currency is in the cheaper half today (>=65th percentile) AND exit target was actually reached in the last 90 days!
-    action_ready = best_plan["cheapness_pct"] >= 65 and stats["hits_90d"] >= 5
+    # Require realistic reachability + active green rebound (no falling knives!)
+    action_ready = (
+        best_plan["cheapness_pct"] >= 55
+        and stats["hits_90d"] >= 5
+        and is_rebound_ready(best_plan["day_chg_pct"], min_green_pct=0.05, max_chase_pct=2.50)
+    )
 
     step1 = {
         "step_num": 1,

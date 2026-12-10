@@ -16,6 +16,7 @@ from .quant_core import (
     compute_target_sell_price,
     empirical_hit_stats as _empirical_hit_stats,
     evaluate_trailing_take_profit,
+    is_rebound_ready,
     is_sell_ready,
     percentile_rank as _percentile_rank,
 )
@@ -405,9 +406,10 @@ def _score_buy_candidates(lot_eur: float, exclude_symbols: set[str] | None = Non
 
         is_dip = (
             est_cost_2dec <= MAX_STOCK_ORDER_EUR
-            and pct_rank <= 45
+            and pct_rank <= 55
             and stats["hits_90d"] >= 8
             and (meta["symbol"] not in excluded)
+            and is_rebound_ready(float(q.get("change_pct") or 0.0), min_green_pct=0.10, max_chase_pct=4.00)
         )
         score = compute_entry_score(stats["hits_90d"], pct_rank, day_change_pct=float(q.get("change_pct") or 0.0))
         candidates.append({

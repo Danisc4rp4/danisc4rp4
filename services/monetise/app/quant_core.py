@@ -145,21 +145,33 @@ def compute_progress_pct(
     return int(max(0, min(99, round((moved / span) * 100))))
 
 
+def is_rebound_ready(
+    day_change_pct: float,
+    min_green_pct: float = 0.10,
+    max_chase_pct: float = 4.50,
+) -> bool:
+    """Anti-falling-knife guard: only allow entry when price is actively turning green
+    (>= min_green_pct) and not already overextended (> max_chase_pct).
+    """
+    chg = float(day_change_pct or 0.0)
+    return min_green_pct <= chg <= max_chase_pct
+
+
 def compute_entry_score(
     hits_90d: int,
     percentile_90d: int,
     day_change_pct: float = 0.0,
     spread_pct: float = 0.0,
 ) -> float:
-    """Shared Dip + Rebound Momentum entry score (validated on 90d real history).
-    Rewards high 90d reachability + deep discount + active rebound (+0.3%..+3.0%),
-    and penalizes falling knives (<-1.0%) or wide bid-ask spreads.
+    """Shared Dip + Active Rebound Momentum entry score (validated on 90d real history).
+    Strongly rewards verified assets actively rebounding in green (+0.1%..+4.0%)
+    and heavily penalizes falling knives (<= 0%) or wide bid-ask spreads.
     """
-    score = (hits_90d * 2.0) + ((100 - percentile_90d) * 0.9) - (spread_pct * 20.0)
-    if 0.3 <= day_change_pct <= 3.0:
-        score += 18.0
-    elif day_change_pct < -1.0:
-        score -= 12.0
+    score = (hits_90d * 1.8) + ((100 - percentile_90d) * 0.7) - (spread_pct * 20.0)
+    if 0.10 <= day_change_pct <= 4.0:
+        score += 25.0 + (day_change_pct * 25.0)
+    elif day_change_pct <= 0.0:
+        score += -25.0 + (day_change_pct * 30.0)
     return round(score, 2)
 
 
