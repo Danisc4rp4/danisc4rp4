@@ -82,7 +82,7 @@ def build_guided_plan(
         entry_rate = float(active_mission.get("entry_rate", live_eur_curr))
         prog = compute_progress_pct(live_eur_curr, entry_rate, direct_exit_rate, inverse=True)
         fx_pnl_pct = round(((entry_rate - live_eur_curr) / entry_rate) * 100.0, 2) if entry_rate > 0 else 0.0
-        dd = compute_rolling_drawdown_bar(fx_pnl_pct, threshold_pct=1.2)
+        dd = compute_rolling_drawdown_bar(fx_pnl_pct, threshold_pct=0.5)
         prev_peak = float((slot_peaks or {}).get(curr) or 0.0)
         tp = evaluate_trailing_take_profit(
             exact_net_eur=exact_net_eur_now,
@@ -105,7 +105,7 @@ def build_guided_plan(
             "progress_pct": 100 if tp["armed"] else prog,
             "trailing_armed": tp["armed"],
             "trailing_should_sell": tp["should_sell"],
-            "parked": fx_pnl_pct <= -1.2,
+            "parked": fx_pnl_pct <= -0.5,
             "peak_net_eur": tp["new_peak_net_eur"],
             "trailing_floor_eur": tp["trailing_floor_eur"],
         }]
@@ -295,7 +295,7 @@ def build_guided_plan(
         if recalc_checks_done >= 1:
             recalc_note = (
                 f"Ricalcolo #{recalc_checks_done} confermato ({fx_pnl_pct:.2f}%): tenere {curr} resta la scelta migliore "
-                f"al momento (target toccato {direct_stats['hits_90d']} giorni in 90g). Barra resettata sul prossimo -1.2%."
+                f"al momento (target toccato {direct_stats['hits_90d']} giorni in 90g). Barra resettata sul prossimo -0.5%."
             )
 
         # If Wise has free slots (< 3), also suggest the best next currency to open manually on Wise!
