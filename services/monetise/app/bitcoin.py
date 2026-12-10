@@ -27,7 +27,9 @@ from .quant_core import (
 # Kraken Pro Maker (post-only LIMIT) fee: 0.25% per leg (vs 0.80% market taker!)
 CRYPTO_FEE_PCT = 0.25
 MAX_KRAKEN_ORDER_EUR = 3.50  # Strict hard safety cap per real Kraken order
-MAX_CRYPTO_SLOTS = 2         # Up to 2 parallel verified crypto slots on Kraken Pro
+MAX_CRYPTO_SLOTS = 2         # Up to 2 active parallel verified crypto slots on Kraken Pro
+MAX_CRYPTO_TOTAL_SLOTS = 3   # Hard total cap including parked recovery slots (never sell at a loss!)
+CRYPTO_PARK_THRESHOLD_PCT = 3.5  # Below -3.5%: park slot in recovery & unlock a slot for another dip crypto
 
 KRAKEN_CREDS = os.getenv("KRAKEN_CREDS", "").strip()
 
@@ -602,7 +604,8 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
         target_sell_price = compute_target_sell_price(start_eur, qty, exit_fee_pct=CRYPTO_FEE_PCT)
         stats = _empirical_hit_stats(highs or closes, target_sell_price)
         progress = compute_progress_pct(sell_price, entry_price, target_sell_price, inverse=False)
-        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=5.0)
+        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=CRYPTO_PARK_THRESHOLD_PCT)
+        parked = pnl_pct <= -CRYPTO_PARK_THRESHOLD_PCT
         tp = evaluate_trailing_take_profit(
             exact_net_eur=exact_net_now,
             start_eur=start_eur,
@@ -640,6 +643,7 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             "recalc_checks_done": dd["recalc_checks_done"],
             "trailing_armed": tp["armed"],
             "trailing_should_sell": tp["should_sell"],
+            "parked": parked,
             "peak_net_eur": round(tp["new_peak_net_eur"], 4),
             "trailing_floor_eur": tp["trailing_floor_eur"],
             "has_open_order": bool(open_orders),
@@ -838,6 +842,9 @@ def build_btc_guided_plan(
             if s["trailing_armed"]:
                 instr = f"🚀 TRAILING ATTIVO su {s['name']} ({s['symbol']}): picco €{s['peak_net_eur']:.2f}, floor €{s['trailing_floor_eur']:.2f}"
                 det = f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.30% dal picco."
+            elif s.get("parked"):
+                instr = f"🅿️ Slot #{idx} IN RECUPERO: {s['name']} ({s['symbol']}) ({s['pnl_pct']:+.2f}%) → attende ≥ {s['target_price_fmt']}"
+                det = f"Nessuna vendita in perdita: resta parcheggiata in attesa del rimbalzo (toccato {s['hits_90d']}/{s['total_days']}g in 90g{est_txt})."
             else:
                 instr = f"Slot #{idx}: tieni {s['name']} ({s['symbol']}) fino a ≥ {s['target_price_fmt']}"
                 det = f"Prezzo live {s['price_fmt']} (manca +{missing_pct:.2f}%). Toccato {s['hits_90d']}/{s['total_days']}g in 90g{est_txt}."
@@ -1187,19 +1194,24 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
         await poll_kraken_balances()
         return {"executed": True, "action": "SELL_LIMIT", "symbol": sym, "message": msg}
 
-    # PRIORITY 2: BUY a new verified dip coin if we have a free slot (< MAX_CRYPTO_SLOTS) and EUR cash
+    # PRIORITY 2: BUY a new verified dip coin if active slots < MAX_CRYPTO_SLOTS and total < MAX_CRYPTO_TOTAL_SLOTS
+    # Parked recovery slots (pnl <= -3.5%) stay held without ever selling at a loss, unlocking a slot for another dip crypto.
     held_syms = {s["symbol"] for s in live_slots}
+    active_held_syms = {s["symbol"] for s in live_slots if not s.get("parked")}
     # Also include any real Kraken holding >= €1.00 as occupied
     for h_sym, h_amt in (crypto_market_state.get("kraken_balances") or {}).items():
         h_p = float((crypto_market_state["coins"].get(h_sym) or {}).get("price") or 0.0)
         if h_amt * h_p >= 1.00:
             held_syms.add(h_sym)
+            if h_sym not in {s["symbol"] for s in live_slots}:
+                active_held_syms.add(h_sym)
     open_buy_syms = {
         sym for sym, ods in open_by_sym.items() if any(o.get("type") == "buy" for o in ods)
     }
-    occupied_slots = len(held_syms | open_buy_syms)
-    if occupied_slots >= MAX_CRYPTO_SLOTS:
-        return {"executed": False, "reason": f"Tutti i {MAX_CRYPTO_SLOTS} slot Cripto sono occupati"}
+    active_occupied = len(active_held_syms | open_buy_syms)
+    total_occupied = len(held_syms | open_buy_syms)
+    if active_occupied >= MAX_CRYPTO_SLOTS or total_occupied >= MAX_CRYPTO_TOTAL_SLOTS:
+        return {"executed": False, "reason": f"Slot Cripto pieni ({active_occupied}/{MAX_CRYPTO_SLOTS} attivi, {total_occupied}/{MAX_CRYPTO_TOTAL_SLOTS} totali)"}
 
     candidates = _score_crypto_candidates(lot_eur)
     pick = next(

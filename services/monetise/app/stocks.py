@@ -72,7 +72,9 @@ TRADING212_CREDS = (
 )
 TRADING212_ENV = os.getenv("TRADING212_ENV", "live").strip().lower()
 MAX_STOCK_ORDER_EUR = 1.15  # Strict hard safety cap per real Trading 212 order
-MAX_STOCK_SLOTS = 3         # Up to 3 parallel independent €1 positions on DIFFERENT EUR stocks
+MAX_STOCK_SLOTS = 3         # Up to 3 active parallel €1 positions on DIFFERENT EUR stocks
+MAX_STOCK_TOTAL_SLOTS = 5   # Hard total cap including parked recovery positions (never sell at a loss!)
+STOCK_PARK_THRESHOLD_PCT = 2.5  # Below -2.5%: park slot in recovery & unlock a slot for another dip stock
 TRADING212_BASE = (
     "https://live.trading212.com/api/v0"
     if TRADING212_ENV == "live"
@@ -455,7 +457,8 @@ def _build_live_slots() -> List[Dict[str, Any]]:
         target_p = round(compute_target_sell_price(cost_eur, qty, exit_fee_pct=0.0), 4)
         pnl_pct = round(((cur_p - avg_p) / avg_p * 100.0), 2) if avg_p > 0 else 0.0
         progress = compute_progress_pct(cur_p, avg_p, target_p, inverse=False)
-        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=3.5)
+        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=STOCK_PARK_THRESHOLD_PCT)
+        parked = pnl_pct <= -STOCK_PARK_THRESHOLD_PCT
         peak = float(peaks.get(sym) or 0.0)
         tp = evaluate_trailing_take_profit(exact_val, cost_eur, peak, broker_ppl_eur=ppl)
         q = stock_market_state["quotes"].get(sym) or {}
@@ -480,6 +483,7 @@ def _build_live_slots() -> List[Dict[str, Any]]:
             "progress_pct": 100 if tp["armed"] else progress,
             "trailing_armed": tp["armed"],
             "should_sell": tp["should_sell"],
+            "parked": parked,
             "peak_net_eur": tp["new_peak_eur"],
             "trailing_floor_eur": tp["trailing_floor_eur"],
             "recalc_threshold_pct": dd["recalc_threshold_pct"],
@@ -578,7 +582,11 @@ def build_stock_guided_plan(
             sl_instr = (
                 f"🚀 Slot #{idx} TRAILING ATTIVO: {sl['name']} ({sl['symbol']}) · picco €{sl['peak_net_eur']:.2f}, floor €{sl['trailing_floor_eur']:.2f}"
                 if sl["trailing_armed"]
-                else f"Slot #{idx}: tieni {sl['name']} ({sl['symbol']}) fino a ≥ €{sl['target_price']:.2f}"
+                else (
+                    f"🅿️ Slot #{idx} IN RECUPERO: {sl['name']} ({sl['symbol']}) ({sl['pnl_pct']:+.2f}%) → attende ≥ €{sl['target_price']:.2f}"
+                    if sl.get("parked")
+                    else f"Slot #{idx}: tieni {sl['name']} ({sl['symbol']}) fino a ≥ €{sl['target_price']:.2f}"
+                )
             )
             sl_det = (
                 f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.30% dal picco."
@@ -849,8 +857,10 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                 return {"executed": True, "action": "SELL", "symbol": sl["symbol"], "message": msg}
             return {"executed": False, "error": res.get("error", "Errore vendita")}
 
-    # 2. If we have free slots (< MAX_STOCK_SLOTS) and enough EUR cash, open 1 new distinct dip stock!
-    if len(live_slots) < MAX_STOCK_SLOTS:
+    # 2. If we have free active slots (< MAX_STOCK_SLOTS) and total < MAX_STOCK_TOTAL_SLOTS, open 1 new distinct dip stock!
+    # Parked recovery slots (pnl <= -2.5%) stay held without ever selling at a loss, unlocking a slot for another dip stock.
+    active_slots = [s for s in live_slots if not s.get("parked")]
+    if len(active_slots) < MAX_STOCK_SLOTS and len(live_slots) < MAX_STOCK_TOTAL_SLOTS:
         cash = stock_market_state.get("t212_cash_eur")
         if cash is not None and cash < 1.20:
             return {"executed": False, "reason": "Cash insufficiente per nuovo slot"}

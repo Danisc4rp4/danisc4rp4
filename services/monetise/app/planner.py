@@ -104,6 +104,7 @@ def build_guided_plan(
             "progress_pct": 100 if tp["armed"] else prog,
             "trailing_armed": tp["armed"],
             "trailing_should_sell": tp["should_sell"],
+            "parked": fx_pnl_pct <= -1.2,
             "peak_net_eur": tp["new_peak_net_eur"],
             "trailing_floor_eur": tp["trailing_floor_eur"],
         }]

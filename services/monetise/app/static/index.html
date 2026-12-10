@@ -1932,9 +1932,11 @@
         const pnlPct = Number(s.pnl_pct || 0);
         const pillHtml = s.trailing_armed
           ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING ATTIVO</span>`
-          : (s.has_open_order
-              ? `<span class="pill wait">📋 LIMIT IN BOOK</span>`
-              : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`);
+          : (s.parked
+              ? `<span class="pill recalc">🅿️ IN RECUPERO</span>`
+              : (s.has_open_order
+                  ? `<span class="pill wait">📋 LIMIT IN BOOK</span>`
+                  : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`));
         const trailNote = s.trailing_armed
           ? `<div class="sec-row"><span style="color:var(--muted)">Picco / Floor TP</span><strong class="mono pos">€${Number(s.peak_net_eur || 0).toFixed(2)} / €${Number(s.trailing_floor_eur || 0).toFixed(2)}</strong></div>`
           : `<div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ ${s.target_price_fmt || ("€" + Number(s.target_price_eur || 0).toFixed(2))}</strong></div>`;
