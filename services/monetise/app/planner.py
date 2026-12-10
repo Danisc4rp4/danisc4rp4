@@ -319,14 +319,12 @@ def build_guided_plan(
                 prev_c = hist_c[-2] if len(hist_c) >= 2 else live_c
                 dchg = ((prev_c - live_c) / prev_c * 100.0) if prev_c > 0 else 0.0
                 sc = compute_entry_score(st_c["hits_90d"], 100 - cheap_c, day_change_pct=dchg)
-                if best_extra is None or sc > best_extra["score"]:
-                    best_extra = {"ccy": cand_c, "live": live_c, "amt": amt_c, "exit": ex_r, "stats": st_c, "cheap": cheap_c, "dchg": dchg, "score": sc}
+                rdy = cheap_c >= 55 and st_c["hits_90d"] >= 5 and is_rebound_ready(dchg, min_green_pct=0.05, max_chase_pct=2.50)
+                cand_ex = {"ccy": cand_c, "live": live_c, "amt": amt_c, "exit": ex_r, "stats": st_c, "cheap": cheap_c, "dchg": dchg, "ready": rdy, "score": sc}
+                if best_extra is None or (cand_ex["ready"], cand_ex["stats"]["hits_90d"] >= 5, cand_ex["score"]) > (best_extra["ready"], best_extra["stats"]["hits_90d"] >= 5, best_extra["score"]):
+                    best_extra = cand_ex
             if best_extra is not None:
-                ready_ex = (
-                    best_extra["cheap"] >= 55
-                    and best_extra["stats"]["hits_90d"] >= 5
-                    and is_rebound_ready(best_extra["dchg"], min_green_pct=0.05, max_chase_pct=2.50)
-                )
+                ready_ex = best_extra["ready"]
                 extra_steps.append({
                     "step_num": len(completed_steps) + 2,
                     "status": "ACTION_NOW" if ready_ex else "UPCOMING",
