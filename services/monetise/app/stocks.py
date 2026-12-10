@@ -510,8 +510,12 @@ def build_stock_guided_plan(
 
     # Primary active slot (prefer one ready to sell, then trailing, then highest progress)
     if live_slots:
-        live_slots.sort(key=lambda s: (s["should_sell"], s["trailing_armed"], s["progress_pct"]), reverse=True)
-        primary = live_slots[0]
+        active_slots = [s for s in live_slots if not s.get("parked")]
+        parked_slots = [s for s in live_slots if s.get("parked")]
+        sell_slot = next((s for s in live_slots if s["should_sell"]), None)
+        display_slots = active_slots if active_slots else live_slots
+        display_slots.sort(key=lambda s: (s["should_sell"], s["trailing_armed"], s["progress_pct"]), reverse=True)
+        primary = sell_slot or display_slots[0]
         sym = primary["symbol"]
         name = primary["name"]
         shares = primary["shares"]
@@ -566,7 +570,8 @@ def build_stock_guided_plan(
                 "recalculated": False,
                 "recalc_reason": "",
                 "steps": [step_done, step_sell],
-                "slots": live_slots,
+                "slots": active_slots,
+                "parked_slots": parked_slots,
                 "max_slots": MAX_STOCK_SLOTS,
                 "stocks": candidates,
                 "t212_connected": stock_market_state["t212_connected"],
@@ -578,17 +583,13 @@ def build_stock_guided_plan(
             }
 
         all_slot_steps: List[Dict[str, Any]] = []
-        for idx, sl in enumerate(live_slots, start=1):
+        for idx, sl in enumerate(active_slots, start=1):
             sl_miss = max(0.0, ((sl["target_price"] - sl["live_price"]) / sl["live_price"]) * 100.0) if sl["live_price"] > 0 else 0.0
             sl_est = f" (~{sl['est_days']}g stimati)" if sl.get("est_days") else ""
             sl_instr = (
                 f"🚀 Slot #{idx} TRAILING ATTIVO: {sl['name']} ({sl['symbol']}) · picco €{sl['peak_net_eur']:.2f}, floor €{sl['trailing_floor_eur']:.2f}"
                 if sl["trailing_armed"]
-                else (
-                    f"🅿️ Slot #{idx} IN RECUPERO: {sl['name']} ({sl['symbol']}) ({sl['pnl_pct']:+.2f}%) → attende ≥ €{sl['target_price']:.2f}"
-                    if sl.get("parked")
-                    else f"Slot #{idx}: tieni {sl['name']} ({sl['symbol']}) fino a ≥ €{sl['target_price']:.2f}"
-                )
+                else f"Slot #{idx}: tieni {sl['name']} ({sl['symbol']}) fino a ≥ €{sl['target_price']:.2f}"
             )
             sl_det = (
                 f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.30% dal picco."
@@ -609,22 +610,32 @@ def build_stock_guided_plan(
                 "recalc_used_pct": sl["recalc_used_pct"],
                 "hits_90d": sl["hits_90d"],
             })
-        hold_recalc_note = (
-            f"Ricalcolo #{primary['recalc_checks_done']} confermato ({pnl_pct:.2f}%): tenere {name} resta la scelta migliore "
-            f"(target €{target_sell_price:.2f} toccato {primary['hits_90d']}/{primary['total_days']}g). Barra resettata sul prossimo -{STOCK_PARK_THRESHOLD_PCT:.1f}%."
-            if primary["recalc_checks_done"] >= 1
-            else ""
-        )
+        if len(active_slots) < MAX_STOCK_SLOTS:
+            free_n = MAX_STOCK_SLOTS - len(active_slots)
+            all_slot_steps.append({
+                "step_num": len(active_slots) + 1,
+                "status": "UPCOMING",
+                "action": "BUY",
+                "symbol": "",
+                "name": "",
+                "instruction": f"Slot libero ({len(active_slots)}/{MAX_STOCK_SLOTS} attivi): pronto ad aprire {free_n} nuovo titolo verde in salita",
+                "detail": "Appena un titolo europeo a sconto gira in verde (≥ +0.10%) a borsa aperta, entra automaticamente in questo slot.",
+                "progress_pct": 0,
+                "hits_90d": 0,
+            })
         return {
             "mode": "ACTIVE_MISSION",
             "action_status": "WAIT",
             "action_type": "WAIT",
             "headline": (
-                f"🚀 TRAILING ATTIVO: {name} ({sym}) · {len(live_slots)}/{MAX_STOCK_SLOTS} slot"
+                f"🚀 TRAILING ATTIVO: {name} ({sym}) · {len(active_slots)}/{MAX_STOCK_SLOTS} slot attivi"
                 if primary["trailing_armed"]
-                else f"ASPETTA: {len(live_slots)}/{MAX_STOCK_SLOTS} slot attivi ({', '.join(s['name'] for s in live_slots)})"
+                else f"ATTIVI {len(active_slots)}/{MAX_STOCK_SLOTS} SLOT: {', '.join(s['name'] for s in active_slots) or 'in attesa titolo verde'}"
             ),
-            "subheadline": f"Valore totale {len(live_slots)} slot aperti: €{total_open_val:.2f} (costo €{total_open_cost:.2f}). Trailing Take-Profit attivo su tutti gli slot.",
+            "subheadline": (
+                f"Valore totale portafoglio: €{total_open_val:.2f} (costo €{total_open_cost:.2f}). "
+                + (f"{len(parked_slots)} titolo tornato nel mucchio (rientra appena risale)." if parked_slots else "Trailing Take-Profit attivo su tutti gli slot.")
+            ),
             "symbol": sym,
             "name": name,
             "action_amount_eur": display_value_eur,
@@ -635,10 +646,11 @@ def build_stock_guided_plan(
             "goal_eur": round(total_open_cost + 0.01 * len(live_slots), 2),
             "current_value_eur": total_open_val,
             "pnl_pct": pnl_pct,
-            "recalculated": bool(hold_recalc_note),
-            "recalc_reason": hold_recalc_note,
+            "recalculated": False,
+            "recalc_reason": "",
             "steps": all_slot_steps,
-            "slots": live_slots,
+            "slots": active_slots,
+            "parked_slots": parked_slots,
             "max_slots": MAX_STOCK_SLOTS,
             "stocks": candidates,
             "t212_connected": stock_market_state["t212_connected"],

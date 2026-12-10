@@ -863,9 +863,9 @@ async def get_earnings_dashboard(
             """
         )
 
-    fx_slots = list(gp.get("slots") or [])
-    st_slots = list(sp.get("slots") or [])
-    cr_slots = list(bp.get("slots") or [])
+    fx_slots = list(gp.get("slots") or []) + list(gp.get("parked_slots") or [])
+    st_slots = list(sp.get("slots") or []) + list(sp.get("parked_slots") or [])
+    cr_slots = list(bp.get("slots") or []) + list(bp.get("parked_slots") or [])
 
     def _fmt_slots(slots_list: List[Dict[str, Any]], max_s: int, use_name: bool = False, empty_txt: str = "Nessuna") -> str:
         if not slots_list:

@@ -752,6 +752,8 @@ def build_btc_guided_plan(
     candidates = _score_crypto_candidates(lot)
     btc_coin = crypto_market_state["coins"].get("BTC")
     live_slots = _evaluate_crypto_slots(slot_rows or [])
+    active_slots = [s for s in live_slots if not s.get("parked")]
+    parked_slots = [s for s in live_slots if s.get("parked")]
     open_orders_count = len(crypto_market_state.get("kraken_open_orders") or {})
     held_syms = {s["symbol"] for s in live_slots}
 
@@ -769,7 +771,8 @@ def build_btc_guided_plan(
         "last_event_message": (mission or {}).get("last_event_message", ""),
         "completed_missions_count": (mission or {}).get("completed_missions_count", 0),
         "total_realized_gain_eur": (mission or {}).get("total_realized_gain_eur", 0.0),
-        "slots": live_slots,
+        "slots": active_slots,
+        "parked_slots": parked_slots,
         "max_slots": MAX_CRYPTO_SLOTS,
         "open_orders_count": open_orders_count,
         "trailing_tp_enabled": True,
@@ -836,18 +839,16 @@ def build_btc_guided_plan(
                 "steps": [step_sell],
             }
 
-        # Pick primary focus slot (trailing armed first, then highest progress)
-        primary = sorted(live_slots, key=lambda s: (s["trailing_armed"], s["progress_pct"]), reverse=True)[0]
+        # Pick primary focus slot from active slots (trailing armed first, then highest progress)
+        display_slots = active_slots if active_slots else live_slots
+        primary = sorted(display_slots, key=lambda s: (s["trailing_armed"], s["progress_pct"]), reverse=True)[0]
         steps: List[Dict[str, Any]] = []
-        for idx, s in enumerate(live_slots, start=1):
+        for idx, s in enumerate(active_slots, start=1):
             missing_pct = max(0.0, ((s["target_price_eur"] - s["price"]) / s["price"]) * 100.0) if s["price"] > 0 else 0.0
             est_txt = f" (~{s['est_days']}g stimati)" if s.get("est_days") else ""
             if s["trailing_armed"]:
                 instr = f"🚀 TRAILING ATTIVO su {s['name']} ({s['symbol']}): picco €{s['peak_net_eur']:.2f}, floor €{s['trailing_floor_eur']:.2f}"
                 det = f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.30% dal picco."
-            elif s.get("parked"):
-                instr = f"🅿️ Slot #{idx} IN RECUPERO: {s['name']} ({s['symbol']}) ({s['pnl_pct']:+.2f}%) → attende ≥ {s['target_price_fmt']}"
-                det = f"Nessuna vendita in perdita: resta parcheggiata in attesa del rimbalzo (toccato {s['hits_90d']}/{s['total_days']}g in 90g{est_txt})."
             else:
                 instr = f"Slot #{idx}: tieni {s['name']} ({s['symbol']}) fino a ≥ {s['target_price_fmt']}"
                 det = f"Prezzo live {s['price_fmt']} (manca +{missing_pct:.2f}%). Toccato {s['hits_90d']}/{s['total_days']}g in 90g{est_txt}."
@@ -865,15 +866,29 @@ def build_btc_guided_plan(
                 "recalc_used_pct": s["recalc_used_pct"],
                 "hits_90d": s["hits_90d"],
             })
+        if len(active_slots) < MAX_CRYPTO_SLOTS:
+            free_c = MAX_CRYPTO_SLOTS - len(active_slots)
+            steps.append({
+                "step_num": len(active_slots) + 1,
+                "status": "UPCOMING",
+                "action": "BUY",
+                "symbol": "",
+                "name": "",
+                "instruction": f"Slot libero ({len(active_slots)}/{MAX_CRYPTO_SLOTS} attivi): pronto ad aprire {free_c} nuova cripto verde in salita",
+                "detail": "Appena una cripto verificata gira in verde (≥ +0.10%), entra automaticamente con ordine LIMIT Maker (0.25% fee).",
+                "progress_pct": 0,
+                "hits_90d": 0,
+            })
 
         headline = (
-            f"🚀 TRAILING TP ATTIVO su {primary['name']} ({primary['symbol']}) · {len(live_slots)}/{MAX_CRYPTO_SLOTS} slot"
+            f"🚀 TRAILING TP ATTIVO su {primary['name']} ({primary['symbol']}) · {len(active_slots)}/{MAX_CRYPTO_SLOTS} slot attivi"
             if primary["trailing_armed"]
-            else f"ASPETTA: {len(live_slots)}/{MAX_CRYPTO_SLOTS} slot attivi ({', '.join(s['symbol'] for s in live_slots)})"
+            else f"ATTIVI {len(active_slots)}/{MAX_CRYPTO_SLOTS} SLOT: {', '.join(s['symbol'] for s in active_slots) or 'in attesa cripto verde'}"
         )
         subheadline = (
-            f"Valore netto totale €{tot_now:.2f} su €{tot_start:.2f} investiti. "
-            f"Ordini Maker LIMIT (0.25% fee) + Trailing TP attivi 24/7"
+            f"Valore netto totale portafoglio: €{tot_now:.2f} su €{tot_start:.2f} investiti. "
+            + (f"{len(parked_slots)} cripto tornata nel mucchio (rientra appena risale). " if parked_slots else "")
+            + f"Ordini Maker LIMIT (0.25% fee) + Trailing TP attivi 24/7"
             + (f" · {open_orders_count} ordine LIMIT in book." if open_orders_count else ".")
         )
         return {

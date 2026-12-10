@@ -1729,7 +1729,7 @@
         `;
       }).join("");
 
-      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 2, "Kraken Pro");
+      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 2, "Kraken Pro", bp.parked_slots || []);
 
       const sumEl = document.getElementById("btc-list-summary");
       if (sumEl && bp.coins) {
@@ -1897,7 +1897,7 @@
         `;
       }).join("");
 
-      renderSlotsGrid("stock-slots-section", "stock-slots-title", "stock-slots-grid", sp.slots || [], sp.max_slots || 3, "Trading 212");
+      renderSlotsGrid("stock-slots-section", "stock-slots-title", "stock-slots-grid", sp.slots || [], sp.max_slots || 3, "Trading 212", sp.parked_slots || []);
 
       const stSum = document.getElementById("stocks-list-summary");
       if (stSum && sp.stocks) {
@@ -1915,28 +1915,26 @@
       `).join("");
     }
 
-    function renderSlotsGrid(secId, titleId, gridId, slots, maxSlots, venue) {
+    function renderSlotsGrid(secId, titleId, gridId, slots, maxSlots, venue, parkedSlots = []) {
       const sec = document.getElementById(secId);
       const grid = document.getElementById(gridId);
       const title = document.getElementById(titleId);
       if (!sec || !grid) return;
-      if (!slots || !slots.length) {
+      if ((!slots || !slots.length) && (!parkedSlots || !parkedSlots.length)) {
         sec.style.display = "none";
         grid.innerHTML = "";
         return;
       }
       sec.style.display = "block";
-      if (title) title.textContent = `⚡ Slot Paralleli Attivi (${slots.length}/${maxSlots} · ${venue})`;
-      grid.innerHTML = slots.map((s) => {
+      if (title) title.textContent = `⚡ Slot Attivi in Salita (${(slots || []).length}/${maxSlots} · ${venue})`;
+      const activeHtml = (slots || []).map((s) => {
         const gain = Number((s.current_value_eur || 0) - (s.start_eur || 0));
         const pnlPct = Number(s.pnl_pct || 0);
         const pillHtml = s.trailing_armed
           ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING ATTIVO</span>`
-          : (s.parked
-              ? `<span class="pill recalc">🅿️ IN RECUPERO</span>`
-              : (s.has_open_order
-                  ? `<span class="pill wait">📋 LIMIT IN BOOK</span>`
-                  : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`));
+          : (s.has_open_order
+              ? `<span class="pill wait">📋 LIMIT IN BOOK</span>`
+              : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`);
         const trailNote = s.trailing_armed
           ? `<div class="sec-row"><span style="color:var(--muted)">Picco / Floor TP</span><strong class="mono pos">€${Number(s.peak_net_eur || 0).toFixed(2)} / €${Number(s.trailing_floor_eur || 0).toFixed(2)}</strong></div>`
           : `<div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ ${s.target_price_fmt || ("€" + Number(s.target_price_eur || 0).toFixed(2))}</strong></div>`;
@@ -1961,6 +1959,13 @@
           </div>
         `;
       }).join("");
+      const parkedHtml = (parkedSlots && parkedSlots.length)
+        ? `<div style="grid-column:1/-1;margin-top:0.35rem;padding:0.6rem 0.85rem;border-radius:10px;background:rgba(148,163,184,0.08);border:1px dashed var(--border);font-size:0.8rem;color:var(--muted)">
+            📦 <strong>Tornati nel mucchio</strong> (in portafoglio, rientrano automaticamente appena tornano a salire):
+            ${parkedSlots.map((p) => `<span class="mono" style="margin-left:0.45rem;color:var(--text)">${p.name || p.symbol} (${Number(p.pnl_pct || 0).toFixed(2)}%)</span>`).join(" · ")}
+          </div>`
+        : "";
+      grid.innerHTML = activeHtml + parkedHtml;
     }
 
     async function downloadTaxCsv() {
