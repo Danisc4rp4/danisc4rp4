@@ -394,12 +394,19 @@ def _score_buy_candidates(lot_eur: float, exclude_symbols: set[str] | None = Non
         price = float(q["price"])
         history = list(q.get("history") or [])
         shares = lot / price
+        qty_2dec = math.ceil(((lot + 0.02) / price) * 100.0) / 100.0
+        est_cost_2dec = round(qty_2dec * price, 2)
         target_price = round(safe_goal_eur / shares, 4)
         req_move_pct = ((target_price - price) / price) * 100.0
         stats = _empirical_hit_stats(history, target_price, "gte")
         pct_rank = int(q.get("percentile_90d", 50))
 
-        is_dip = pct_rank <= 45 and stats["hits_90d"] >= 8 and (meta["symbol"] not in excluded)
+        is_dip = (
+            est_cost_2dec <= MAX_STOCK_ORDER_EUR
+            and pct_rank <= 45
+            and stats["hits_90d"] >= 8
+            and (meta["symbol"] not in excluded)
+        )
         score = compute_entry_score(stats["hits_90d"], pct_rank, day_change_pct=float(q.get("change_pct") or 0.0))
         candidates.append({
             "symbol": meta["symbol"],
@@ -842,14 +849,14 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             return {"executed": False, "reason": "Cash insufficiente per nuovo slot"}
         held_syms = {s["symbol"] for s in live_slots}
         cands = _score_buy_candidates(lot_eur, exclude_symbols=held_syms)
-        best = next((c for c in cands if c["is_dip"]), None)
-        if best:
+        dip_cands = [c for c in cands if c["is_dip"]]
+        for best in dip_cands[:5]:
             price = float(best["price"])
             lot = max(1.00, round(float(lot_eur), 2))
             qty = math.ceil(((lot + 0.02) / price) * 100.0) / 100.0
             est_cost = round(qty * price, 2)
             if est_cost > MAX_STOCK_ORDER_EUR:
-                return {"executed": False, "reason": f"Minimo €{est_cost:.2f} supera tetto €{MAX_STOCK_ORDER_EUR:.2f}"}
+                continue
             stock_market_state["last_auto_attempt_ts"] = now_ts
             res = await place_t212_market_order(best["t212"], qty)
             if res.get("ok"):
@@ -862,6 +869,9 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                         msg,
                     )
                 return {"executed": True, "action": "BUY", "symbol": best["symbol"], "message": msg}
+            # If 404 ticker not found, place_t212_market_order added it to bad_tickers -> try next dip stock!
+            if res.get("status_code") == 404:
+                continue
             return {"executed": False, "error": res.get("error", "Errore acquisto")}
 
     return {"executed": False, "reason": "no_action_needed"}
@@ -901,5 +911,7 @@ async def background_stock_worker(pool: asyncpg.Pool, stop_event: asyncio.Event,
                 await refresh_stock_quotes()
             await poll_trading212_positions(include_summary=(tick % 2 == 0), pool=pool)
             await detect_t212_changes(pool)
+            await run_t212_demo_autopilot(pool, lot_eur=1.00, force=False)
+            await broadcast_fn()
             await run_t212_demo_autopilot(pool, lot_eur=1.00, force=False)
             await broadcast_fn()
