@@ -169,6 +169,8 @@ spec:
                   name: grafana-dashboards-json
               - configMap:
                   name: grafana-visitors-dashboard-json
+              - configMap:
+                  name: grafana-monetise-dashboard-json
         - name: storage
           emptyDir: {}
         - name: patched-geomap

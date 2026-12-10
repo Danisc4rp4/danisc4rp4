@@ -509,6 +509,7 @@
       <div class="steps-header">
         <h2>🔐 Area Operatore Privata (Saldi Reali Wise &amp; Impostazioni)</h2>
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+          <button type="button" class="btn btn-cyan" onclick="downloadTaxCsv()">📥 Scarica Report Fiscale CSV</button>
           <button type="button" class="btn" onclick="loadWiseAccount()">↻ Aggiorna Saldi Wise</button>
           <button type="button" class="btn btn-danger" onclick="resetMission()">↺ Azzera Missione Wise</button>
           <button type="button" class="btn btn-danger" onclick="resetStockMission()">↺ Azzera Missione Azioni</button>
@@ -571,7 +572,10 @@
       <section class="card">
         <div class="steps-header" style="margin-bottom:0.4rem">
           <h2>📈 Andamento Cumulativo Incassi</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Aggiornato in tempo reale via SSE</span>
+          <div style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap">
+            <a href="https://grafana.danisc4rp4.com/d/danisc4rp4-monetise" target="_blank" rel="noreferrer" class="btn" style="padding:0.3rem 0.65rem;font-size:0.78rem">📊 Grafana Monetise ↗</a>
+            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Aggiornato in tempo reale via SSE</span>
+          </div>
         </div>
         <div id="earn-chart-wrap" class="chart-wrap"></div>
       </section>
@@ -716,18 +720,27 @@
         </div>
       </section>
 
+      <!-- 1b. ACTIVE PARALLEL STOCK SLOTS -->
+      <section id="stock-slots-section" class="card" style="display:none">
+        <div class="steps-header" style="margin-bottom:0.75rem">
+          <h2 id="stock-slots-title">⚡ Slot Paralleli Attivi (Trading 212)</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trailing Take-Profit attivo · Max 3 slot</span>
+        </div>
+        <div id="stock-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
+      </section>
+
       <!-- 2. STOCK PROSPETTO COMPLETO -->
       <section class="card">
         <div class="steps-header">
           <h2>🗺️ Prospetto del Programma Azioni (dall'inizio alla fine)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Azioni EUR · Fee €0.00 · Storico reale 90g</span>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">36 Azioni EUR · Fee €0.00 · Trailing TP · 3 Slot</span>
         </div>
         <div id="stock-steps-list" class="steps-list"></div>
       </section>
 
       <!-- 3. STOCK LIST COLLAPSIBLE -->
       <details class="advanced-box">
-        <summary>📈 Mostra tutte le 10 azioni europee monitorate (prezzi live EUR)</summary>
+        <summary id="stocks-list-summary">📈 Mostra tutte le 36 azioni europee monitorate (prezzi live EUR)</summary>
         <div style="overflow-x:auto">
           <table>
             <thead>
@@ -793,11 +806,20 @@
         </div>
       </section>
 
+      <!-- 1b. ACTIVE PARALLEL CRYPTO SLOTS -->
+      <section id="btc-slots-section" class="card" style="display:none">
+        <div class="steps-header" style="margin-bottom:0.75rem">
+          <h2 id="btc-slots-title">⚡ Slot Paralleli Attivi (Kraken Pro)</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Maker LIMIT 0.25% · Trailing TP · Max 2 slot</span>
+        </div>
+        <div id="btc-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
+      </section>
+
       <!-- 2. CRYPTO PROSPETTO COMPLETO -->
       <section class="card">
         <div class="steps-header">
           <h2>🗺️ Prospetto del Programma Cripto (dall'inizio alla fine)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Kraken EU Verified · Fee reale 0.80%/leg · 24/7</span>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Kraken EU Maker LIMIT · Fee 0.25%/leg · Trailing TP · 24/7</span>
         </div>
         <div id="btc-steps-list" class="steps-list"></div>
       </section>
@@ -1629,8 +1651,8 @@
         btcInfo.style.borderColor = "rgba(16, 185, 129, 0.45)";
         btcInfo.style.background = "rgba(16, 185, 129, 0.09)";
         btcInfo.innerHTML = bp.auto_sim_enabled
-          ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Compra e vende automaticamente al minimo Kraken (tetto sicurezza max €3.50/ordine, prelievi disabilitati) puntando a ≥ +€0.01 netti.`
-          : `🟢 <strong>Kraken Pro LIVE connesso!</strong> I comandi di acquisto/vendita sono protetti e visibili solo nella tua area privata <code>/admin</code>.`;
+          ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Ordini LIMIT Maker (fee 0.25%), Trailing Take-Profit e fino a 2 slot paralleli (tetto sicurezza max €3.50/ordine, prelievi disabilitati).`
+          : `🟢 <strong>Kraken Pro LIVE connesso!</strong> Ordini LIMIT Maker (0.25% fee) e Trailing TP pronti nell'area privata <code>/admin</code>.`;
       }
       if (adminToken) {
         autoBtn.style.display = "inline-flex";
@@ -1696,6 +1718,8 @@
           </div>
         `;
       }).join("");
+
+      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 2, "Kraken Pro");
 
       const sumEl = document.getElementById("btc-list-summary");
       if (sumEl && bp.coins) {
@@ -1766,8 +1790,8 @@
         const isAuto = !!sp.auto_trade_enabled;
         const envTxt = sp.t212_env === "live" ? "LIVE REALE" : "DEMO";
         infoNote.innerHTML = isAuto
-          ? `🤖 <strong>Trading 212 (${envTxt}) Auto-Pilot ATTIVO!</strong> Monetise compra e vende automaticamente €1.00 → ≥ €1.01 (tetto sicurezza max €1.15/ordine).`
-          : `🟢 <strong>Trading 212 (${envTxt}) connesso (Auto-Pilot in pausa).</strong> Controlli riservati all'area privata <code>/admin</code>.`;
+          ? `🤖 <strong>Trading 212 (${envTxt}) Auto-Pilot ATTIVO!</strong> 36 azioni europee EUR, fino a 3 slot paralleli con Trailing Take-Profit (tetto sicurezza max €1.15/slot).`
+          : `🟢 <strong>Trading 212 (${envTxt}) connesso (Auto-Pilot in pausa).</strong> 36 azioni EUR · 3 slot · Trailing TP in <code>/admin</code>.`;
         if (!refreshBtn.disabled) refreshBtn.textContent = "↻ Controlla Trading 212 ora";
         if (adminToken) {
           autoBtn.style.display = "inline-flex";
@@ -1863,6 +1887,12 @@
         `;
       }).join("");
 
+      renderSlotsGrid("stock-slots-section", "stock-slots-title", "stock-slots-grid", sp.slots || [], sp.max_slots || 3, "Trading 212");
+
+      const stSum = document.getElementById("stocks-list-summary");
+      if (stSum && sp.stocks) {
+        stSum.textContent = `📈 Mostra tutte le ${sp.stocks.length} azioni europee monitorate (prezzi live EUR)`;
+      }
       document.getElementById("stocks-tbody").innerHTML = (sp.stocks || []).map((s) => `
         <tr>
           <td><strong>${s.name}</strong> <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></td>
@@ -1873,6 +1903,80 @@
           <td class="mono">${s.is_dip ? '<span class="pos">Sconto (' + s.percentile_90d + '%)</span>' : s.percentile_90d + '%'}</td>
         </tr>
       `).join("");
+    }
+
+    function renderSlotsGrid(secId, titleId, gridId, slots, maxSlots, venue) {
+      const sec = document.getElementById(secId);
+      const grid = document.getElementById(gridId);
+      const title = document.getElementById(titleId);
+      if (!sec || !grid) return;
+      if (!slots || !slots.length) {
+        sec.style.display = "none";
+        grid.innerHTML = "";
+        return;
+      }
+      sec.style.display = "block";
+      if (title) title.textContent = `⚡ Slot Paralleli Attivi (${slots.length}/${maxSlots} · ${venue})`;
+      grid.innerHTML = slots.map((s) => {
+        const gain = Number((s.current_value_eur || 0) - (s.start_eur || 0));
+        const pnlPct = Number(s.pnl_pct || 0);
+        const pillHtml = s.trailing_armed
+          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING ATTIVO</span>`
+          : (s.has_open_order
+              ? `<span class="pill wait">📋 LIMIT IN BOOK</span>`
+              : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`);
+        const trailNote = s.trailing_armed
+          ? `<div class="sec-row"><span style="color:var(--muted)">Picco / Floor TP</span><strong class="mono pos">€${Number(s.peak_net_eur || 0).toFixed(2)} / €${Number(s.trailing_floor_eur || 0).toFixed(2)}</strong></div>`
+          : `<div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ ${s.target_price_fmt || ("€" + Number(s.target_price_eur || 0).toFixed(2))}</strong></div>`;
+        return `
+          <div class="sec-card">
+            <div class="sec-card-top">
+              <strong>${s.name || s.symbol} <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
+              ${pillHtml}
+            </div>
+            <div class="sec-row">
+              <span style="color:var(--muted)">Investito → Live</span>
+              <strong class="mono">€${Number(s.start_eur || 0).toFixed(2)} → €${Number(s.current_value_eur || 0).toFixed(2)}</strong>
+            </div>
+            <div class="sec-row">
+              <span style="color:var(--muted)">P&amp;L Netto</span>
+              <strong class="mono ${gain >= 0 ? "pos" : "neg"}">${gain >= 0 ? "+" : "-"}€${Math.abs(gain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</strong>
+            </div>
+            ${trailNote}
+            <div class="progress-bar-wrap" style="margin-top:0.55rem">
+              <div class="progress-bar-fill ${s.trailing_armed ? "live" : ""}" style="width:${Math.min(100, Math.max(2, Number(s.progress_pct || 0)))}%"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function downloadTaxCsv() {
+      if (!adminToken) {
+        openAuthModal();
+        return;
+      }
+      try {
+        const res = await fetch("/api/monetise/export/tax-csv", {
+          headers: { Authorization: "Bearer " + adminToken },
+        });
+        if (!res.ok) {
+          showToast("Errore download CSV (" + res.status + ")", true);
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "monetise-tax-report.csv";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast("📥 Report Fiscale CSV scaricato!", false);
+      } catch (err) {
+        showToast("Errore download CSV: " + err.message, true);
+      }
     }
 
     async function boot() {

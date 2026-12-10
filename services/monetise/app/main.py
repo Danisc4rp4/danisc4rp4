@@ -446,3 +446,51 @@ async def post_swap(body: SwapRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return await engine.get_portfolio_snapshot()
+
+
+@app.get("/api/monetise/export/tax-csv", dependencies=[Depends(verify_admin)])
+async def export_tax_csv():
+    """Export all closed Monetise cycles from PostgreSQL as an Italian-tax-friendly CSV."""
+    import csv
+    import io
+
+    assert engine.pool is not None
+    async with engine.pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT closed_at, section, venue, asset, start_eur, exit_eur, gain_eur, note
+            FROM monetise_cycle_history
+            ORDER BY closed_at DESC
+            """
+        )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "closed_at_utc",
+        "section",
+        "venue",
+        "asset",
+        "start_eur",
+        "exit_eur",
+        "realized_gain_eur",
+        "note",
+    ])
+    for r in rows:
+        writer.writerow([
+            r["closed_at"].isoformat() if r["closed_at"] else "",
+            r["section"],
+            r["venue"],
+            r["asset"],
+            f"{float(r['start_eur']):.4f}",
+            f"{float(r['exit_eur']):.4f}",
+            f"{float(r['gain_eur']):.4f}",
+            r["note"] or "",
+        ])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="monetise-tax-report.csv"',
+            "Cache-Control": "no-store",
+        },
+    )

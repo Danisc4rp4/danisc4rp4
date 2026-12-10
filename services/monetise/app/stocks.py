@@ -15,24 +15,53 @@ from .quant_core import (
     compute_rolling_drawdown_bar,
     compute_target_sell_price,
     empirical_hit_stats as _empirical_hit_stats,
+    evaluate_trailing_take_profit,
     is_sell_ready,
     percentile_rank as _percentile_rank,
 )
 
-# Curated liquid EUR-denominated European blue-chip stocks.
-# Trading EUR stocks on a €0-commission EUR fractional broker (e.g. Trading 212 Invest / Demo)
-# has €0.00 trading fee and €0.00 FX fee — so €1.00 -> €1.01 requires only +1.05%!
+# 36 liquid EUR-denominated European blue-chip stocks (€0 commission & €0 FX fee on Trading 212 EUR Invest)
 STOCK_UNIVERSE: List[Dict[str, str]] = [
+    # Borsa Italiana (Milano)
     {"symbol": "ENEL.MI", "t212": "ENELm_EQ", "name": "Enel", "exchange": "Milano", "sector": "Energia"},
     {"symbol": "ISP.MI", "t212": "ISPm_EQ", "name": "Intesa Sanpaolo", "exchange": "Milano", "sector": "Banche"},
     {"symbol": "UCG.MI", "t212": "UCGm_EQ", "name": "UniCredit", "exchange": "Milano", "sector": "Banche"},
     {"symbol": "STLAM.MI", "t212": "STLAPp_EQ", "name": "Stellantis", "exchange": "Milano/Parigi", "sector": "Auto"},
     {"symbol": "RACE.MI", "t212": "RACEm_EQ", "name": "Ferrari", "exchange": "Milano", "sector": "Lusso/Auto"},
+    {"symbol": "ENI.MI", "t212": "ENIm_EQ", "name": "Eni", "exchange": "Milano", "sector": "Energia"},
+    {"symbol": "G.MI", "t212": "Gm_EQ", "name": "Generali", "exchange": "Milano", "sector": "Assicurazioni"},
+    {"symbol": "LDO.MI", "t212": "LDOm_EQ", "name": "Leonardo", "exchange": "Milano", "sector": "Difesa/Aero"},
+    {"symbol": "PRY.MI", "t212": "PRYm_EQ", "name": "Prysmian", "exchange": "Milano", "sector": "Industria"},
+    {"symbol": "MONC.MI", "t212": "MONCm_EQ", "name": "Moncler", "exchange": "Milano", "sector": "Lusso"},
+    {"symbol": "PST.MI", "t212": "PSTm_EQ", "name": "Poste Italiane", "exchange": "Milano", "sector": "Finanza"},
+    {"symbol": "TRN.MI", "t212": "TRNm_EQ", "name": "Terna", "exchange": "Milano", "sector": "Utilities"},
+    {"symbol": "SRG.MI", "t212": "SRGm_EQ", "name": "Snam", "exchange": "Milano", "sector": "Energia"},
+    {"symbol": "BAMI.MI", "t212": "BAMIm_EQ", "name": "Banco BPM", "exchange": "Milano", "sector": "Banche"},
+    {"symbol": "FBK.MI", "t212": "FBKm_EQ", "name": "FinecoBank", "exchange": "Milano", "sector": "Banche"},
+    # Xetra (Francoforte)
     {"symbol": "SAP.DE", "t212": "SAPd_EQ", "name": "SAP", "exchange": "Francoforte", "sector": "Tech"},
     {"symbol": "SIE.DE", "t212": "SIEd_EQ", "name": "Siemens", "exchange": "Francoforte", "sector": "Industria"},
-    {"symbol": "ASML.AS", "t212": "ASMLa_EQ", "name": "ASML", "exchange": "Amsterdam", "sector": "Semiconduttori"},
+    {"symbol": "ALV.DE", "t212": "ALVd_EQ", "name": "Allianz", "exchange": "Francoforte", "sector": "Assicurazioni"},
+    {"symbol": "DTE.DE", "t212": "DTEd_EQ", "name": "Deutsche Telekom", "exchange": "Francoforte", "sector": "Telecom"},
+    {"symbol": "IFX.DE", "t212": "IFXd_EQ", "name": "Infineon", "exchange": "Francoforte", "sector": "Semiconduttori"},
+    {"symbol": "MBG.DE", "t212": "MBGd_EQ", "name": "Mercedes-Benz", "exchange": "Francoforte", "sector": "Auto"},
+    {"symbol": "BMW.DE", "t212": "BMWd_EQ", "name": "BMW", "exchange": "Francoforte", "sector": "Auto"},
+    {"symbol": "ADS.DE", "t212": "ADSd_EQ", "name": "Adidas", "exchange": "Francoforte", "sector": "Consumi"},
+    {"symbol": "BAS.DE", "t212": "BASd_EQ", "name": "BASF", "exchange": "Francoforte", "sector": "Chimica"},
+    {"symbol": "MUV2.DE", "t212": "MUV2d_EQ", "name": "Munich Re", "exchange": "Francoforte", "sector": "Assicurazioni"},
+    # Euronext Parigi
     {"symbol": "MC.PA", "t212": "MCp_EQ", "name": "LVMH", "exchange": "Parigi", "sector": "Lusso"},
     {"symbol": "AIR.PA", "t212": "AIRp_EQ", "name": "Airbus", "exchange": "Parigi", "sector": "Aerospazio"},
+    {"symbol": "TTE.PA", "t212": "TTEp_EQ", "name": "TotalEnergies", "exchange": "Parigi", "sector": "Energia"},
+    {"symbol": "BNP.PA", "t212": "BNPp_EQ", "name": "BNP Paribas", "exchange": "Parigi", "sector": "Banche"},
+    {"symbol": "SU.PA", "t212": "SUp_EQ", "name": "Schneider Electric", "exchange": "Parigi", "sector": "Industria"},
+    {"symbol": "OR.PA", "t212": "ORp_EQ", "name": "L'Oréal", "exchange": "Parigi", "sector": "Consumi"},
+    {"symbol": "SAN.PA", "t212": "SANp_EQ", "name": "Sanofi", "exchange": "Parigi", "sector": "Pharma"},
+    {"symbol": "AI.PA", "t212": "AIp_EQ", "name": "Air Liquide", "exchange": "Parigi", "sector": "Industria"},
+    # Euronext Amsterdam
+    {"symbol": "ASML.AS", "t212": "ASMLa_EQ", "name": "ASML", "exchange": "Amsterdam", "sector": "Semiconduttori"},
+    {"symbol": "ADYEN.AS", "t212": "ADYENa_EQ", "name": "Adyen", "exchange": "Amsterdam", "sector": "Fintech"},
+    {"symbol": "INGA.AS", "t212": "INGAa_EQ", "name": "ING Groep", "exchange": "Amsterdam", "sector": "Banche"},
 ]
 
 STOCK_MAP: Dict[str, Dict[str, str]] = {s["symbol"]: s for s in STOCK_UNIVERSE}
@@ -43,6 +72,7 @@ TRADING212_CREDS = (
 )
 TRADING212_ENV = os.getenv("TRADING212_ENV", "live").strip().lower()
 MAX_STOCK_ORDER_EUR = 1.15  # Strict hard safety cap per real Trading 212 order
+MAX_STOCK_SLOTS = 3         # Up to 3 parallel independent €1 positions on DIFFERENT EUR stocks
 TRADING212_BASE = (
     "https://live.trading212.com/api/v0"
     if TRADING212_ENV == "live"
@@ -50,17 +80,20 @@ TRADING212_BASE = (
 )
 
 stock_market_state: Dict[str, Any] = {
-    "quotes": {},       # symbol -> {price, prev_close, change_pct, high_90d, low_90d, sma20, percentile_90d, history}
+    "quotes": {},
     "updated_at": None,
-    "source": "Yahoo Finance Live (EUR Stocks · 90g)",
+    "source": "Yahoo Finance Live (36 EUR Blue-Chips · 90g)",
     "t212_connected": False,
     "t212_last_poll_ok": False,
     "t212_env": TRADING212_ENV,
     "t212_positions": [],
     "t212_cash_eur": None,
     "t212_total_eur": None,
+    "t212_realized_pnl_eur": None,
+    "slot_peaks": {},           # symbol -> peak_net_eur for Trailing Take-Profit
     "last_auto_attempt_ts": 0.0,
     "last_order_error": "",
+    "bad_tickers": set(),       # tickers that returned 400 invalid ticker on T212
 }
 
 
@@ -80,11 +113,12 @@ T212_TICKER_ALIASES: Dict[str, str] = {
 
 
 def _match_t212_ticker(t212_ticker: str) -> Dict[str, str]:
-    """Map Trading 212 ticker (e.g. STLAPp_EQ, ENELm_EQ, SAPd_EQ, ASMLa_EQ, MCp_EQ) to our universe."""
     raw = str(t212_ticker or "").strip()
+    for s in STOCK_UNIVERSE:
+        if s["t212"] == raw:
+            return s
     prefix = raw.split("_")[0]
     upper_prefix = prefix.upper()
-    # Try exact base match (stripping trailing lowercase exchange suffix like 'm', 'd', 'p', 'a', 'l')
     stripped = prefix[:-1].upper() if len(prefix) > 2 and prefix[-1].islower() else upper_prefix
     if stripped in T212_TICKER_ALIASES:
         return STOCK_MAP[T212_TICKER_ALIASES[stripped]]
@@ -94,7 +128,7 @@ def _match_t212_ticker(t212_ticker: str) -> Dict[str, str]:
         sym_base = s["symbol"].split(".")[0].upper()
         if sym_base in (upper_prefix, stripped):
             return s
-    return {"symbol": raw, "name": stripped or raw, "exchange": "Trading 212", "sector": "Azioni"}
+    return {"symbol": raw, "t212": raw, "name": stripped or raw, "exchange": "Trading 212", "sector": "Azioni"}
 
 
 async def init_stock_tables(conn: asyncpg.Connection) -> None:
@@ -130,6 +164,38 @@ async def init_stock_tables(conn: asyncpg.Connection) -> None:
     await conn.execute(
         "ALTER TABLE monetise_stock_mission ADD COLUMN IF NOT EXISTS t212_ticker TEXT NOT NULL DEFAULT ''"
     )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS monetise_slot_peaks (
+            section TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            peak_net_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (section, symbol)
+        );
+        """
+    )
+    rows = await conn.fetch("SELECT symbol, peak_net_eur FROM monetise_slot_peaks WHERE section = 'stocks'")
+    stock_market_state["slot_peaks"] = {r["symbol"]: float(r["peak_net_eur"]) for r in rows}
+
+
+async def _save_slot_peak(pool: asyncpg.Pool, symbol: str, peak_eur: float) -> None:
+    stock_market_state["slot_peaks"][symbol] = peak_eur
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO monetise_slot_peaks (section, symbol, peak_net_eur, updated_at)
+            VALUES ('stocks', $1, $2, NOW())
+            ON CONFLICT (section, symbol) DO UPDATE SET peak_net_eur = $2, updated_at = NOW()
+            """,
+            symbol, float(peak_eur),
+        )
+
+
+async def _clear_slot_peak(pool: asyncpg.Pool, symbol: str) -> None:
+    stock_market_state["slot_peaks"].pop(symbol, None)
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM monetise_slot_peaks WHERE section = 'stocks' AND symbol = $1", symbol)
 
 
 async def fetch_single_stock(client: httpx.AsyncClient, meta_info: Dict[str, str]) -> Dict[str, Any] | None:
@@ -158,6 +224,7 @@ async def fetch_single_stock(client: httpx.AsyncClient, meta_info: Dict[str, str
         pct_rank = _percentile_rank(closes, price)
         return {
             "symbol": symbol,
+            "t212": meta_info["t212"],
             "name": meta_info["name"],
             "exchange": meta_info["exchange"],
             "sector": meta_info["sector"],
@@ -177,9 +244,14 @@ async def fetch_single_stock(client: httpx.AsyncClient, meta_info: Dict[str, str
 
 async def refresh_stock_quotes() -> None:
     headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"}
+    sem = asyncio.Semaphore(8)
+
+    async def _bounded(client: httpx.AsyncClient, item: Dict[str, str]):
+        async with sem:
+            return await fetch_single_stock(client, item)
+
     async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
-        tasks = [fetch_single_stock(client, item) for item in STOCK_UNIVERSE]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        results = await asyncio.gather(*[_bounded(client, item) for item in STOCK_UNIVERSE], return_exceptions=True)
 
     updated = 0
     for item in results:
@@ -190,8 +262,8 @@ async def refresh_stock_quotes() -> None:
         stock_market_state["updated_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
 
 
-async def poll_trading212_positions(include_summary: bool = False) -> None:
-    """Sync with Trading 212 API (Demo or Live) using HTTP Basic Auth, respecting rate limits."""
+async def poll_trading212_positions(include_summary: bool = False, pool: asyncpg.Pool | None = None) -> None:
+    """Sync with Trading 212 API (Live or Demo), respecting rate limits & auto-reconciling realizedProfitLoss."""
     stock_market_state["t212_last_poll_ok"] = False
     auth_hdr = _t212_auth_header()
     if not auth_hdr:
@@ -209,7 +281,6 @@ async def poll_trading212_positions(include_summary: bool = False) -> None:
                 stock_market_state["t212_last_poll_ok"] = True
                 stock_market_state["t212_positions"] = positions
             elif r_port.status_code == 429:
-                # Temporary rate limit — keep existing connection status & positions, NEVER trigger close detection
                 pass
             else:
                 stock_market_state["t212_connected"] = False
@@ -223,6 +294,17 @@ async def poll_trading212_positions(include_summary: bool = False) -> None:
                         float((sdata.get("cash") or {}).get("availableToTrade", 0.0)), 2
                     )
                     stock_market_state["t212_total_eur"] = round(float(sdata.get("totalValue", 0.0)), 2)
+                    inv = sdata.get("investments") or {}
+                    if "realizedProfitLoss" in inv and inv["realizedProfitLoss"] is not None:
+                        real_pnl = round(float(inv["realizedProfitLoss"]), 2)
+                        stock_market_state["t212_realized_pnl_eur"] = real_pnl
+                        # Auto-reconcile DB realized gain with Trading 212's official realizedProfitLoss!
+                        if pool is not None and TRADING212_ENV == "live":
+                            async with pool.acquire() as conn:
+                                await conn.execute(
+                                    "UPDATE monetise_stock_mission SET total_realized_gain_eur = $1 WHERE id = 1",
+                                    real_pnl,
+                                )
     except Exception:
         pass
 
@@ -237,7 +319,7 @@ async def place_t212_market_order(t212_ticker: str, quantity: float) -> Dict[str
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
-    # Start with 2 decimals for EU fractional stocks (positive rounds UP to guarantee >= €1, negative rounds toward zero)
+
     def _fmt_qty(q: float, prec: int) -> float:
         factor = 10 ** prec
         if q >= 0:
@@ -254,12 +336,13 @@ async def place_t212_market_order(t212_ticker: str, quantity: float) -> Dict[str
                     stock_market_state["last_order_error"] = ""
                     return {"ok": True, "order": r.json(), "executed_qty": payload["quantity"]}
                 err_txt = r.text[:220]
-                # Auto-adapt if Trading 212 specifies exact precision (e.g. "invalid quantity precision 4")
                 if "invalid quantity precision" in err_txt and _attempt == 0:
                     digits = [int(tok) for tok in err_txt.replace('"', " ").split() if tok.isdigit()]
                     if digits and 0 <= digits[-1] <= 6:
                         prec = digits[-1]
                         continue
+                if "instrument" in err_txt.lower() or "ticker" in err_txt.lower():
+                    stock_market_state["bad_tickers"].add(t212_ticker)
                 stock_market_state["last_order_error"] = f"HTTP {r.status_code}: {err_txt}"
                 return {"ok": False, "status_code": r.status_code, "error": err_txt}
     except Exception as exc:
@@ -269,7 +352,7 @@ async def place_t212_market_order(t212_ticker: str, quantity: float) -> Dict[str
 
 
 async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
-    """Auto-detect buys/sells on Trading 212 (Demo or Live) ONLY from confirmed HTTP 200 portfolio snapshots."""
+    """Sync DB primary mission snapshot with confirmed HTTP 200 Trading 212 portfolio."""
     if not stock_market_state.get("t212_connected") or not stock_market_state.get("t212_last_poll_ok"):
         return {"detected": False}
     positions = stock_market_state.get("t212_positions") or []
@@ -287,88 +370,6 @@ async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
             }
 
     async with pool.acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM monetise_stock_mission WHERE id = 1")
-        if not row:
-            return {"detected": False}
-        prev_map: Dict[str, Any] = json.loads(row["last_t212_snapshot_json"] or "{}")
-        status = row["status"]
-        env_label = "Trading 212 Demo" if TRADING212_ENV != "live" else "Trading 212"
-
-        # 1. Detect a new position (or first position when IDLE)
-        for ticker, info in curr_map.items():
-            prev_qty = float((prev_map.get(ticker) or {}).get("quantity", 0.0))
-            if info["quantity"] > prev_qty + 1e-6 and status == "IDLE":
-                matched = _match_t212_ticker(ticker)
-                sym = matched["symbol"]
-                name = matched["name"]
-                price = info["averagePrice"] or info["currentPrice"] or (
-                    stock_market_state["quotes"].get(sym, {}).get("price", 1.0)
-                )
-                lot_eur = max(0.50, round(info["quantity"] * price, 2))
-                goal_eur = round(lot_eur + 0.01, 2)
-                step = {
-                    "step_num": 1,
-                    "status": "DONE",
-                    "action": "BUY",
-                    "symbol": sym,
-                    "name": name,
-                    "amount_eur": lot_eur,
-                    "shares": round(info["quantity"], 5),
-                    "price_eur": round(price, 4),
-                    "instruction": f"Comprato €{lot_eur:.2f} di {name} ({sym}) su {env_label}",
-                    "detail": f"Rilevato in automatico: {info['quantity']:.5f} azioni a €{price:.2f}.",
-                    "progress_pct": 100,
-                }
-                msg = f"Rilevato acquisto su {env_label}: €{lot_eur:.2f} di {name}!"
-                await conn.execute(
-                    """
-                    UPDATE monetise_stock_mission
-                    SET status = 'HOLDING', symbol = $1, name = $2, shares = $3,
-                        entry_price_eur = $4, initial_eur = $5, goal_eur = $6,
-                        started_at = NOW(), completed_steps_json = $7,
-                        recalc_count = 0, recalc_reason = '',
-                        last_t212_snapshot_json = $8, last_event_message = $9, updated_at = NOW()
-                    WHERE id = 1
-                    """,
-                    sym, name, info["quantity"], price, lot_eur, goal_eur,
-                    json.dumps([step]), json.dumps(curr_map), msg,
-                )
-                return {"detected": True, "message": msg}
-
-        # 2. Detect closed position when HOLDING
-        if status == "HOLDING":
-            held_sym = row["symbol"]
-            base_held = held_sym.split(".")[0].upper()
-            still_held = any(_match_t212_ticker(k)["symbol"].split(".")[0].upper() == base_held for k in curr_map.keys())
-            was_held = any(_match_t212_ticker(k)["symbol"].split(".")[0].upper() == base_held for k in prev_map.keys())
-            if was_held and not still_held:
-                q = stock_market_state["quotes"].get(held_sym, {})
-                exit_price = float(q.get("price") or row["entry_price_eur"] or 1.0)
-                exit_eur = round(float(row["shares"]) * exit_price, 2)
-                gain = round(exit_eur - float(row["initial_eur"]), 2)
-                msg = f"Vendita {row['name']} rilevata su {env_label}! Risultato: €{exit_eur:.2f} ({gain:+.2f}€)."
-                await conn.execute(
-                    """
-                    UPDATE monetise_stock_mission
-                    SET status = 'IDLE', symbol = '', name = '', shares = 0.0,
-                        entry_price_eur = 0.0, completed_steps_json = '[]',
-                        recalc_count = 0, recalc_reason = '',
-                        completed_missions_count = completed_missions_count + 1,
-                        total_realized_gain_eur = total_realized_gain_eur + $1,
-                        last_t212_snapshot_json = $2, last_event_message = $3, updated_at = NOW()
-                    WHERE id = 1
-                    """,
-                    gain, json.dumps(curr_map), msg,
-                )
-                await conn.execute(
-                    """
-                    INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
-                    VALUES ('stocks', $1, $2, $3, $4, $5, $6)
-                    """,
-                    env_label, f"{row['name']} ({held_sym})", float(row["initial_eur"]), exit_eur, gain, msg,
-                )
-                return {"detected": True, "message": msg}
-
         await conn.execute(
             "UPDATE monetise_stock_mission SET last_t212_snapshot_json = $1, updated_at = NOW() WHERE id = 1",
             json.dumps(curr_map),
@@ -376,15 +377,17 @@ async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
     return {"detected": False}
 
 
-def _score_buy_candidates(lot_eur: float) -> List[Dict[str, Any]]:
-    """Rank EUR stocks by realistic 90-day reachability of +€0.01 net gain on a €1.00 lot."""
+def _score_buy_candidates(lot_eur: float, exclude_symbols: set[str] | None = None) -> List[Dict[str, Any]]:
     lot = max(1.00, round(float(lot_eur), 2))
-    # Add tiny safety margin (+1.05% for €1.00 -> €1.0105) so broker cent-rounding guarantees ≥ €1.01
     goal_eur = round(lot + 0.01, 2)
-    safe_goal_eur = goal_eur + 0.001
+    safe_goal_eur = goal_eur + 0.005
+    excluded = exclude_symbols or set()
+    bad_t = stock_market_state.get("bad_tickers") or set()
 
     candidates: List[Dict[str, Any]] = []
     for meta in STOCK_UNIVERSE:
+        if meta["t212"] in bad_t:
+            continue
         q = stock_market_state["quotes"].get(meta["symbol"])
         if not q or q.get("price", 0) <= 0:
             continue
@@ -396,12 +399,11 @@ def _score_buy_candidates(lot_eur: float) -> List[Dict[str, Any]]:
         stats = _empirical_hit_stats(history, target_price, "gte")
         pct_rank = int(q.get("percentile_90d", 50))
 
-        # Good dip entry: currently cheap vs 90d range (bottom 45%) AND target was hit >= 8 days in 90d
-        is_dip = pct_rank <= 45 and stats["hits_90d"] >= 8
-        # Shared Dip + Rebound Momentum score from quant_core.py
+        is_dip = pct_rank <= 45 and stats["hits_90d"] >= 8 and (meta["symbol"] not in excluded)
         score = compute_entry_score(stats["hits_90d"], pct_rank, day_change_pct=float(q.get("change_pct") or 0.0))
         candidates.append({
             "symbol": meta["symbol"],
+            "t212": meta["t212"],
             "name": meta["name"],
             "exchange": meta["exchange"],
             "sector": meta["sector"],
@@ -417,11 +419,70 @@ def _score_buy_candidates(lot_eur: float) -> List[Dict[str, Any]]:
             "total_days": stats["total_days"],
             "est_days": stats["est_days"],
             "is_dip": is_dip,
+            "already_held": meta["symbol"] in excluded,
             "score": round(score, 2),
         })
 
     candidates.sort(key=lambda c: (c["is_dip"], c["score"]), reverse=True)
     return candidates
+
+
+def _build_live_slots() -> List[Dict[str, Any]]:
+    """Build live multi-slot view directly from Trading 212's real /equity/portfolio."""
+    slots: List[Dict[str, Any]] = []
+    peaks = stock_market_state.get("slot_peaks") or {}
+    for p in (stock_market_state.get("t212_positions") or []):
+        qty = float(p.get("quantity") or 0.0)
+        if qty <= 0:
+            continue
+        t212_ticker = str(p.get("ticker") or "")
+        meta = _match_t212_ticker(t212_ticker)
+        sym = meta["symbol"]
+        avg_p = float(p.get("averagePrice") or 0.0)
+        cur_p = float(p.get("currentPrice") or avg_p)
+        ppl = float(p.get("ppl") or 0.0)
+        cost_eur = round(qty * avg_p, 2) if avg_p > 0 else 1.00
+        exact_val = qty * cur_p
+        val_eur = round(exact_val, 2)
+        goal_eur = round(cost_eur + 0.01, 2)
+        target_p = round(compute_target_sell_price(cost_eur, qty, exit_fee_pct=0.0), 4)
+        pnl_pct = round(((cur_p - avg_p) / avg_p * 100.0), 2) if avg_p > 0 else 0.0
+        progress = compute_progress_pct(cur_p, avg_p, target_p, inverse=False)
+        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=3.5)
+        peak = float(peaks.get(sym) or 0.0)
+        tp = evaluate_trailing_take_profit(exact_val, cost_eur, peak, broker_ppl_eur=ppl)
+        q = stock_market_state["quotes"].get(sym) or {}
+        hist = list(q.get("history") or [])
+        stats = _empirical_hit_stats(hist, target_p, "gte")
+
+        slots.append({
+            "symbol": sym,
+            "t212_ticker": t212_ticker,
+            "name": meta["name"],
+            "shares": round(qty, 5),
+            "entry_price": round(avg_p, 4),
+            "live_price": round(cur_p, 4),
+            "target_price": target_p,
+            "target_price_eur": target_p,
+            "start_eur": cost_eur,
+            "goal_eur": goal_eur,
+            "exact_value_eur": exact_val,
+            "current_value_eur": val_eur,
+            "ppl_eur": round(ppl, 2),
+            "pnl_pct": pnl_pct,
+            "progress_pct": 100 if tp["armed"] else progress,
+            "trailing_armed": tp["armed"],
+            "should_sell": tp["should_sell"],
+            "peak_net_eur": tp["new_peak_eur"],
+            "trailing_floor_eur": tp["trailing_floor_eur"],
+            "recalc_threshold_pct": dd["recalc_threshold_pct"],
+            "recalc_checks_done": dd["recalc_checks_done"],
+            "recalc_used_pct": dd["recalc_used_pct"],
+            "hits_90d": stats["hits_90d"],
+            "total_days": stats["total_days"],
+            "est_days": stats["est_days"],
+        })
+    return slots
 
 
 def build_stock_guided_plan(
@@ -430,241 +491,148 @@ def build_stock_guided_plan(
 ) -> Dict[str, Any]:
     lot = max(1.00, round(float(lot_eur), 2))
     goal_eur = round(lot + 0.01, 2)
-    candidates = _score_buy_candidates(lot)
+    live_slots = _build_live_slots()
+    held_syms = {s["symbol"] for s in live_slots}
+    candidates = _score_buy_candidates(lot, exclude_symbols=held_syms)
 
-    # --- CASE A: HOLDING A STOCK ---
-    if mission and mission.get("status") == "HOLDING" and mission.get("symbol"):
-        sym = mission["symbol"]
-        name = mission.get("name") or sym
-        shares = float(mission.get("shares") or 0.0)
-        entry_price = float(mission.get("entry_price_eur") or 1.0)
-        start_eur = float(mission.get("initial_eur") or lot)
-        m_goal_eur = round(start_eur + 0.01, 2)
-        completed_steps = list(mission.get("completed_steps") or [])
+    # Primary active slot (prefer one ready to sell, then trailing, then highest progress)
+    if live_slots:
+        live_slots.sort(key=lambda s: (s["should_sell"], s["trailing_armed"], s["progress_pct"]), reverse=True)
+        primary = live_slots[0]
+        sym = primary["symbol"]
+        name = primary["name"]
+        shares = primary["shares"]
+        live_price = primary["live_price"]
+        target_sell_price = primary["target_price"]
+        start_eur = primary["start_eur"]
+        m_goal_eur = primary["goal_eur"]
+        display_value_eur = primary["current_value_eur"]
+        pnl_pct = primary["pnl_pct"]
+        total_open_val = round(sum(s["current_value_eur"] for s in live_slots), 2)
+        total_open_cost = round(sum(s["start_eur"] for s in live_slots), 2)
 
-        q = stock_market_state["quotes"].get(sym)
-        t212_pos = next(
-            (p for p in (stock_market_state.get("t212_positions") or [])
-             if _match_t212_ticker(p.get("ticker", ""))["symbol"] == sym),
-            None,
-        )
-        # Always trust Trading 212's real execution averagePrice, quantity, currentPrice, and ppl when available!
-        if t212_pos and float(t212_pos.get("quantity") or 0) > 0:
-            shares = float(t212_pos["quantity"])
-            if float(t212_pos.get("averagePrice") or 0) > 0:
-                entry_price = float(t212_pos["averagePrice"])
-                start_eur = round(shares * entry_price, 2)
-                m_goal_eur = round(start_eur + 0.01, 2)
-            live_price = float(t212_pos.get("currentPrice") or entry_price)
-            t212_ppl = float(t212_pos.get("ppl") or 0.0)
-        else:
-            live_price = float(q["price"]) if q else entry_price
-            t212_ppl = None
+        step_done = {
+            "step_num": 1,
+            "status": "DONE",
+            "action": "BUY",
+            "symbol": sym,
+            "name": name,
+            "instruction": f"Posizione aperta su Trading 212: €{start_eur:.2f} di {name} ({sym})",
+            "detail": f"{shares:.4f} azioni al prezzo medio reale €{primary['entry_price']:.4f} ({len(live_slots)}/{MAX_STOCK_SLOTS} slot attivi).",
+            "progress_pct": 100,
+        }
 
-        history = list(q.get("history") or []) if q else []
-        current_value_eur = round(shares * live_price, 4)
-        display_value_eur = round(current_value_eur, 2)
-        pnl_pct = ((live_price - entry_price) / entry_price * 100.0) if entry_price > 0 else 0.0
-
-        # Target sell price using shared quant_core (clears bid-ask spread & guarantees >= +€0.01 real net!)
-        target_sell_price = round(compute_target_sell_price(start_eur, shares, exit_fee_pct=0.0), 4) if shares > 0 else entry_price * 1.015
-        exit_stats = _empirical_hit_stats(history, target_sell_price, "gte")
-
-        # 1. Target reached right now -> shared single source of truth sell guard!
-        if is_sell_ready(current_value_eur, start_eur, broker_ppl_eur=t212_ppl):
+        if primary["should_sell"]:
             step_sell = {
-                "step_num": len(completed_steps) + 1,
+                "step_num": 2,
                 "status": "ACTION_NOW",
                 "action": "SELL",
                 "symbol": sym,
                 "name": name,
-                "amount_eur": display_value_eur,
-                "shares": round(shares, 5),
-                "live_price": round(live_price, 4),
-                "target_price": target_sell_price,
                 "instruction": f"VENDI tutte le azioni di {name} ({sym})",
-                "detail": f"Incassi €{display_value_eur:.2f} netti (+€{display_value_eur - start_eur:.2f} di guadagno reale!).",
+                "detail": f"Incassi €{display_value_eur:.2f} netti (Trailing TP chiuso con +€{max(0.01, display_value_eur - start_eur):.2f} reali!).",
                 "progress_pct": 100,
-                "hits_90d": exit_stats["hits_90d"],
+                "hits_90d": primary["hits_90d"],
             }
             return {
                 "mode": "ACTIVE_MISSION",
                 "action_status": "ACTION_NOW",
                 "action_type": "SELL",
                 "headline": f"VENDI ADESSO: {name} ({sym}) → €{display_value_eur:.2f}",
-                "subheadline": f"Obiettivo raggiunto! Vendendo ora chiudi il programma a €{display_value_eur:.2f} (+€{display_value_eur - start_eur:.2f} netti).",
+                "subheadline": f"Obiettivo Trailing Take-Profit raggiunto! ({len(live_slots)}/{MAX_STOCK_SLOTS} slot attivi).",
                 "symbol": sym,
                 "name": name,
                 "action_amount_eur": display_value_eur,
-                "shares": round(shares, 5),
-                "live_price": round(live_price, 4),
+                "shares": shares,
+                "live_price": live_price,
                 "target_price": target_sell_price,
-                "start_eur": start_eur,
-                "goal_eur": m_goal_eur,
-                "current_value_eur": display_value_eur,
-                "pnl_pct": round(pnl_pct, 2),
+                "start_eur": total_open_cost,
+                "goal_eur": round(total_open_cost + 0.01 * len(live_slots), 2),
+                "current_value_eur": total_open_val,
+                "pnl_pct": pnl_pct,
                 "recalculated": False,
                 "recalc_reason": "",
-                "steps": completed_steps + [step_sell],
+                "steps": [step_done, step_sell],
+                "slots": live_slots,
+                "max_slots": MAX_STOCK_SLOTS,
                 "stocks": candidates,
                 "t212_connected": stock_market_state["t212_connected"],
                 "t212_env": stock_market_state["t212_env"],
                 "updated_at": stock_market_state["updated_at"],
-                "last_event_message": mission.get("last_event_message", ""),
-                "completed_missions_count": mission.get("completed_missions_count", 0),
-                "total_realized_gain_eur": mission.get("total_realized_gain_eur", 0.0),
+                "last_event_message": (mission or {}).get("last_event_message", ""),
+                "completed_missions_count": (mission or {}).get("completed_missions_count", 0),
+                "total_realized_gain_eur": (mission or {}).get("total_realized_gain_eur", 0.0),
             }
 
-        # 2. Check if stock dropped significantly (>3.5%) AND another EUR dip stock is much more reachable -> REROUTE!
-        recalculated = False
-        recalc_reason = ""
-        best_alt = None
-        if pnl_pct <= -3.5 and current_value_eur >= 0.50:
-            for cand in candidates:
-                if cand["symbol"] == sym or not cand["is_dip"]:
-                    continue
-                alt_shares = current_value_eur / cand["price"]
-                alt_target = round((m_goal_eur + 0.001) / alt_shares, 4)
-                alt_hist = list((stock_market_state["quotes"].get(cand["symbol"]) or {}).get("history") or [])
-                alt_stats = _empirical_hit_stats(alt_hist, alt_target, "gte")
-                if alt_stats["hits_90d"] > max(exit_stats["hits_90d"] + 5, 10):
-                    best_alt = {**cand, "alt_shares": round(alt_shares, 5), "alt_target": alt_target, "alt_stats": alt_stats}
-                    break
-
-        if best_alt is not None:
-            recalculated = True
-            recalc_reason = (
-                f"{name} è scesa del {pnl_pct:.1f}% rispetto all'acquisto. "
-                f"Spostare €{display_value_eur:.2f} su {best_alt['name']} ({best_alt['symbol']}) "
-                f"offre un target già toccato {best_alt['alt_stats']['hits_90d']} volte in 90 giorni."
-            )
-            step_switch = {
-                "step_num": len(completed_steps) + 1,
-                "status": "ACTION_NOW",
-                "action": "SWITCH",
-                "symbol": best_alt["symbol"],
-                "name": best_alt["name"],
-                "amount_eur": display_value_eur,
-                "shares": best_alt["alt_shares"],
-                "live_price": best_alt["price"],
-                "target_price": best_alt["price"],
-                "instruction": f"Vendi {name} e compra €{display_value_eur:.2f} di {best_alt['name']} ({best_alt['symbol']})",
-                "detail": f"Ricalcolo automatico: {best_alt['name']} è ai minimi recenti (percentile {best_alt['percentile_90d']}%).",
-                "progress_pct": 100,
-                "hits_90d": best_alt["alt_stats"]["hits_90d"],
-            }
-            step_final = {
-                "step_num": len(completed_steps) + 2,
-                "status": "UPCOMING",
-                "action": "SELL",
-                "symbol": best_alt["symbol"],
-                "name": best_alt["name"],
-                "amount_eur": m_goal_eur,
-                "shares": best_alt["alt_shares"],
-                "live_price": best_alt["price"],
-                "target_price": best_alt["alt_target"],
-                "instruction": f"Quando {best_alt['name']} sale a ≥ €{best_alt['alt_target']:.2f}, vendi tutto",
-                "detail": f"Incassi ≥ €{m_goal_eur:.2f} netti (target toccato {best_alt['alt_stats']['hits_90d']} giorni su {best_alt['alt_stats']['total_days']} negli ultimi 90g).",
-                "progress_pct": 0,
-                "hits_90d": best_alt["alt_stats"]["hits_90d"],
-            }
-            return {
-                "mode": "ACTIVE_MISSION",
-                "action_status": "RECALCULATED",
-                "action_type": "SWITCH",
-                "headline": f"PIANO RICALCOLATO: sposta da {name} a {best_alt['name']}",
-                "subheadline": recalc_reason,
-                "symbol": best_alt["symbol"],
-                "name": best_alt["name"],
-                "action_amount_eur": display_value_eur,
-                "shares": best_alt["alt_shares"],
-                "live_price": best_alt["price"],
-                "target_price": best_alt["alt_target"],
-                "start_eur": start_eur,
-                "goal_eur": m_goal_eur,
-                "current_value_eur": display_value_eur,
-                "pnl_pct": round(pnl_pct, 2),
-                "recalculated": True,
-                "recalc_reason": recalc_reason,
-                "steps": completed_steps + [step_switch, step_final],
-                "stocks": candidates,
-                "t212_connected": stock_market_state["t212_connected"],
-                "t212_env": stock_market_state["t212_env"],
-                "updated_at": stock_market_state["updated_at"],
-                "last_event_message": mission.get("last_event_message", ""),
-                "completed_missions_count": mission.get("completed_missions_count", 0),
-                "total_realized_gain_eur": mission.get("total_realized_gain_eur", 0.0),
-            }
-
-        # 3. Otherwise HOLD & WAIT for target_sell_price
-        progress = compute_progress_pct(live_price, entry_price, target_sell_price, inverse=False)
-        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=3.5)
-        recalc_threshold_pct = dd["recalc_threshold_pct"]
-        recalc_checks_done = dd["recalc_checks_done"]
-        recalc_used_pct = dd["recalc_used_pct"]
         missing_pct = max(0.0, ((target_sell_price - live_price) / live_price) * 100.0) if live_price > 0 else 0.0
-        est_txt = f" (~{exit_stats['est_days']}g stimati)" if exit_stats.get("est_days") else ""
+        est_txt = f" (~{primary['est_days']}g stimati)" if primary.get("est_days") else ""
+        trail_txt = " 🚀 TRAILING TAKE-PROFIT ATTIVO (lascia correre i guadagni!)" if primary["trailing_armed"] else ""
         step_wait = {
-            "step_num": len(completed_steps) + 1,
+            "step_num": 2,
             "status": "WAITING",
             "action": "SELL",
             "symbol": sym,
             "name": name,
-            "amount_eur": m_goal_eur,
-            "shares": round(shares, 5),
-            "live_price": round(live_price, 4),
-            "target_price": target_sell_price,
-            "instruction": f"Quando {name} ({sym}) sale a ≥ €{target_sell_price:.2f}, vendi tutto",
-            "detail": f"Prezzo attuale €{live_price:.2f} (manca +{missing_pct:.2f}%). Toccato {exit_stats['hits_90d']} giorni su {exit_stats['total_days']} negli ultimi 90g{est_txt}.",
-            "progress_pct": progress,
-            "pnl_pct": round(pnl_pct, 2),
-            "recalc_threshold_pct": recalc_threshold_pct,
-            "recalc_used_pct": recalc_used_pct,
-            "hits_90d": exit_stats["hits_90d"],
+            "instruction": (
+                f"🚀 Trailing attivo su {name} (picco €{primary['peak_net_eur']:.2f}, pavimento garantito ≥ €{m_goal_eur:.2f})"
+                if primary["trailing_armed"]
+                else f"Quando {name} ({sym}) sale a ≥ €{target_sell_price:.2f}, attiva Trailing & vendi"
+            ),
+            "detail": f"Prezzo live €{live_price:.3f} (manca +{missing_pct:.2f}%). Toccato {primary['hits_90d']}/{primary['total_days']}g in 90g{est_txt}.{trail_txt}",
+            "progress_pct": primary["progress_pct"],
+            "pnl_pct": pnl_pct,
+            "recalc_threshold_pct": primary["recalc_threshold_pct"],
+            "recalc_used_pct": primary["recalc_used_pct"],
+            "hits_90d": primary["hits_90d"],
         }
         hold_recalc_note = (
-            f"Ricalcolo #{recalc_checks_done} confermato ({pnl_pct:.2f}%): tenere {name} resta la scelta migliore "
-            f"(target €{target_sell_price:.2f} toccato {exit_stats['hits_90d']} giorni su {exit_stats['total_days']} negli ultimi 90g). "
-            f"Barra resettata sul prossimo -3.5%."
-            if recalc_checks_done >= 1
+            f"Ricalcolo #{primary['recalc_checks_done']} confermato ({pnl_pct:.2f}%): tenere {name} resta la scelta migliore "
+            f"(target €{target_sell_price:.2f} toccato {primary['hits_90d']}/{primary['total_days']}g). Barra resettata sul prossimo -3.5%."
+            if primary["recalc_checks_done"] >= 1
             else ""
         )
         return {
             "mode": "ACTIVE_MISSION",
             "action_status": "WAIT",
             "action_type": "WAIT",
-            "headline": f"ASPETTA: tieni {name} ({sym}) fino a €{target_sell_price:.2f}",
-            "subheadline": f"Valore attuale €{display_value_eur:.2f} ({pnl_pct:+.2f}%). Manca solo +{missing_pct:.2f}% per chiudere a ≥ €{m_goal_eur:.2f}.",
+            "headline": (
+                f"🚀 TRAILING ATTIVO: {name} ({sym}) · €{display_value_eur:.2f}"
+                if primary["trailing_armed"]
+                else f"ASPETTA: {len(live_slots)}/{MAX_STOCK_SLOTS} slot attivi · {name} fino a €{target_sell_price:.2f}"
+            ),
+            "subheadline": f"Valore totale {len(live_slots)} slot aperti: €{total_open_val:.2f} (costo €{total_open_cost:.2f}). Gli slot liberi aprono automaticamente nuovi titoli a sconto.",
             "symbol": sym,
             "name": name,
             "action_amount_eur": display_value_eur,
-            "shares": round(shares, 5),
-            "live_price": round(live_price, 4),
+            "shares": shares,
+            "live_price": live_price,
             "target_price": target_sell_price,
-            "start_eur": start_eur,
-            "goal_eur": m_goal_eur,
-            "current_value_eur": display_value_eur,
-            "pnl_pct": round(pnl_pct, 2),
+            "start_eur": total_open_cost,
+            "goal_eur": round(total_open_cost + 0.01 * len(live_slots), 2),
+            "current_value_eur": total_open_val,
+            "pnl_pct": pnl_pct,
             "recalculated": bool(hold_recalc_note),
             "recalc_reason": hold_recalc_note,
-            "steps": completed_steps + [step_wait],
+            "steps": [step_done, step_wait],
+            "slots": live_slots,
+            "max_slots": MAX_STOCK_SLOTS,
             "stocks": candidates,
             "t212_connected": stock_market_state["t212_connected"],
             "t212_env": stock_market_state["t212_env"],
             "updated_at": stock_market_state["updated_at"],
-            "last_event_message": mission.get("last_event_message", ""),
-            "completed_missions_count": mission.get("completed_missions_count", 0),
-            "total_realized_gain_eur": mission.get("total_realized_gain_eur", 0.0),
+            "last_event_message": (mission or {}).get("last_event_message", ""),
+            "completed_missions_count": (mission or {}).get("completed_missions_count", 0),
+            "total_realized_gain_eur": (mission or {}).get("total_realized_gain_eur", 0.0),
         }
 
-    # --- CASE B: IDLE (READY TO START A €1.00 -> €1.01 STOCK MISSION) ---
+    # --- NO OPEN POSITIONS: PICK BEST BUY CANDIDATE ---
     if not candidates:
         return {
             "mode": "READY_TO_START",
             "action_status": "WAIT",
             "action_type": "WAIT",
-            "headline": "Caricamento prezzi di Borsa in corso...",
-            "subheadline": "Sto scaricando i prezzi live e lo storico a 90 giorni delle azioni europee in Euro.",
+            "headline": "Caricamento 36 azioni europee EUR...",
+            "subheadline": "Sto scaricando i prezzi live e lo storico 90g.",
             "symbol": "",
             "name": "",
             "action_amount_eur": lot,
@@ -678,6 +646,8 @@ def build_stock_guided_plan(
             "recalculated": False,
             "recalc_reason": "",
             "steps": [],
+            "slots": [],
+            "max_slots": MAX_STOCK_SLOTS,
             "stocks": [],
             "t212_connected": stock_market_state["t212_connected"],
             "t212_env": stock_market_state["t212_env"],
@@ -689,19 +659,14 @@ def build_stock_guided_plan(
 
     best = candidates[0]
     if best["is_dip"]:
-        est_txt = f" (~{best['est_days']}g stimati)" if best.get("est_days") else ""
         step1 = {
             "step_num": 1,
             "status": "ACTION_NOW",
             "action": "BUY",
             "symbol": best["symbol"],
             "name": best["name"],
-            "amount_eur": lot,
-            "shares": best["shares"],
-            "live_price": best["price"],
-            "target_price": best["price"],
-            "instruction": f"Compra €{lot:.2f} di {best['name']} ({best['symbol']}) in frazione",
-            "detail": f"Prezzo live €{best['price']:.2f} ({best['shares']:.5f} azioni). Oggi è più conveniente del {100 - best['percentile_90d']}% degli ultimi 90 giorni. Fee €0.00 in EUR.",
+            "instruction": f"Compra €{lot:.2f} di {best['name']} ({best['symbol']})",
+            "detail": f"Prezzo live €{best['price']:.2f} ({best['change_pct']:+.2f}% oggi). Più conveniente del {100 - best['percentile_90d']}% degli ultimi 90g.",
             "progress_pct": 100 - best["percentile_90d"],
             "hits_90d": best["hits_90d"],
         }
@@ -711,12 +676,8 @@ def build_stock_guided_plan(
             "action": "SELL",
             "symbol": best["symbol"],
             "name": best["name"],
-            "amount_eur": goal_eur,
-            "shares": best["shares"],
-            "live_price": best["price"],
-            "target_price": best["target_price"],
-            "instruction": f"Quando {best['name']} sale a ≥ €{best['target_price']:.2f} (+{best['req_move_pct']:.2f}%), vendi tutto",
-            "detail": f"Incassi ≥ €{goal_eur:.2f} netti (+€0.01 minimo). Prezzo già toccato {best['hits_90d']} giorni su {best['total_days']} negli ultimi 90g{est_txt}.",
+            "instruction": f"Quando {best['name']} sale a ≥ €{best['target_price']:.2f}, attiva Trailing & vendi",
+            "detail": f"Incassi ≥ €{goal_eur:.2f} netti (+€0.01 minimo). Toccato {best['hits_90d']}/{best['total_days']}g in 90g.",
             "progress_pct": 0,
             "hits_90d": best["hits_90d"],
         }
@@ -725,10 +686,7 @@ def build_stock_guided_plan(
             "action_status": "ACTION_NOW",
             "action_type": "BUY",
             "headline": f"COMPRA ADESSO: €{lot:.2f} di {best['name']} ({best['symbol']})",
-            "subheadline": (
-                f"Azione europea in EUR (zero commissioni di cambio). Serve solo un +{best['req_move_pct']:.2f}% per passare da €{lot:.2f} a ≥ €{goal_eur:.2f} "
-                f"(prezzo già toccato {best['hits_90d']} volte negli ultimi 90 giorni)."
-            ),
+            "subheadline": f"Migliore tra {len(candidates)} azioni europee EUR (0/{MAX_STOCK_SLOTS} slot attivi). Target ≥ €{goal_eur:.2f} con Trailing Take-Profit.",
             "symbol": best["symbol"],
             "name": best["name"],
             "action_amount_eur": lot,
@@ -742,6 +700,8 @@ def build_stock_guided_plan(
             "recalculated": False,
             "recalc_reason": "",
             "steps": [step1, step2],
+            "slots": [],
+            "max_slots": MAX_STOCK_SLOTS,
             "stocks": candidates,
             "t212_connected": stock_market_state["t212_connected"],
             "t212_env": stock_market_state["t212_env"],
@@ -751,28 +711,12 @@ def build_stock_guided_plan(
             "total_realized_gain_eur": (mission or {}).get("total_realized_gain_eur", 0.0),
         }
 
-    # No stock is on a dip right now -> WAIT honestly!
-    step_watch = {
-        "step_num": 1,
-        "status": "WAITING",
-        "action": "BUY",
-        "symbol": best["symbol"],
-        "name": best["name"],
-        "amount_eur": lot,
-        "shares": best["shares"],
-        "live_price": best["price"],
-        "target_price": round(best["low_90d"] + (best["high_90d"] - best["low_90d"]) * 0.35, 2),
-        "instruction": f"Aspetta un piccolo calo su {best['name']} ({best['symbol']}) o un'altra azione EUR",
-        "detail": f"In questo momento tutte le azioni monitorate sono vicine ai massimi degli ultimi 90 giorni. Comprare sui massimi aumenta il rischio.",
-        "progress_pct": max(5, 100 - best["percentile_90d"]),
-        "hits_90d": best["hits_90d"],
-    }
     return {
         "mode": "READY_TO_START",
         "action_status": "WAIT",
         "action_type": "WAIT",
-        "headline": "ASPETTA: nessuna azione è a sconto in questo momento",
-        "subheadline": "I titoli europei monitorati sono tutti vicini ai massimi a 90 giorni. Appena uno scende in zona sconto, questa pagina ti dirà esattamente quale comprare.",
+        "headline": "ASPETTA: nessuna delle 36 azioni EUR è a sconto adesso",
+        "subheadline": "Monitoraggio live attivo su Milano, Francoforte, Parigi e Amsterdam.",
         "symbol": best["symbol"],
         "name": best["name"],
         "action_amount_eur": lot,
@@ -785,7 +729,9 @@ def build_stock_guided_plan(
         "pnl_pct": 0.0,
         "recalculated": False,
         "recalc_reason": "",
-        "steps": [step_watch],
+        "steps": [],
+        "slots": [],
+        "max_slots": MAX_STOCK_SLOTS,
         "stocks": candidates,
         "t212_connected": stock_market_state["t212_connected"],
         "t212_env": stock_market_state["t212_env"],
@@ -829,9 +775,9 @@ async def get_stock_plan_snapshot(pool: asyncpg.Pool, lot_eur: float) -> Dict[st
 
 async def set_stock_auto_trade(pool: asyncpg.Pool, enabled: bool) -> None:
     msg = (
-        "🤖 Auto-Pilot Trading 212 Demo ATTIVO: compro e vendo €1 → €1.01 in automatico."
+        f"🤖 Auto-Pilot Trading 212 ATTIVO (fino a {MAX_STOCK_SLOTS} slot paralleli + Trailing Take-Profit)."
         if enabled
-        else "⏸️ Auto-Pilot Trading 212 Demo in PAUSA (solo monitoraggio)."
+        else "⏸️ Auto-Pilot Trading 212 in PAUSA (solo monitoraggio)."
     )
     async with pool.acquire() as conn:
         await conn.execute(
@@ -841,258 +787,107 @@ async def set_stock_auto_trade(pool: asyncpg.Pool, enabled: bool) -> None:
 
 
 async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, force: bool = False) -> Dict[str, Any]:
-    """Automatically execute BUY / SELL / SWITCH market orders on Trading 212 (Live or Demo) with strict €1.15 safety cap."""
-    if not stock_market_state.get("t212_connected"):
-        return {"executed": False, "reason": "Trading 212 non connesso"}
+    """Multi-slot (up to 3 parallel EUR stocks) + Trailing Take-Profit autopilot on Trading 212."""
+    if not stock_market_state.get("t212_connected") or not stock_market_state.get("t212_last_poll_ok"):
+        return {"executed": False, "reason": "In attesa di risposta HTTP 200 da Trading 212"}
     env_label = "Trading 212 Live" if TRADING212_ENV == "live" else "Trading 212 Demo"
 
     now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
-    if not force and (now_ts - float(stock_market_state.get("last_auto_attempt_ts", 0.0))) < 60.0:
+    if not force and (now_ts - float(stock_market_state.get("last_auto_attempt_ts", 0.0))) < 55.0:
         return {"executed": False, "reason": "cooldown"}
 
-    plan = await get_stock_plan_snapshot(pool, lot_eur)
-    if not force and not plan.get("auto_trade_enabled", True):
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT auto_trade_enabled FROM monetise_stock_mission WHERE id = 1")
+    if not force and row and not bool(row["auto_trade_enabled"]):
         return {"executed": False, "reason": "auto_trade_disabled"}
 
-    action_type = plan.get("action_type")
-    if action_type not in ("BUY", "SELL", "SWITCH"):
-        return {"executed": False, "reason": "no_action_needed"}
-
-    stock_market_state["last_auto_attempt_ts"] = now_ts
-
-    # --- 1. AUTO BUY (€1.00+ fractional shares) ---
-    if action_type == "BUY":
-        # HARD SAFETY GUARD: never buy if ANY real position is already open on Trading 212!
-        if stock_market_state.get("t212_positions"):
-            return {"executed": False, "reason": "Posizione già aperta su Trading 212 — doppio acquisto bloccato"}
-        sym = plan.get("symbol", "")
-        meta = STOCK_MAP.get(sym)
-        if not meta or not meta.get("t212"):
-            return {"executed": False, "reason": f"Ticker T212 non mappato per {sym}"}
-        price = float(plan.get("live_price") or 0.0)
-        if price <= 0:
-            return {"executed": False, "reason": "Prezzo non disponibile"}
-        lot = max(1.00, round(float(plan.get("action_amount_eur") or lot_eur), 2))
-        # Round UP to 4 decimals with tiny +€0.02 buffer so Trading 212 never rejects < €1.00 min order
-        qty = math.ceil(((lot + 0.02) / price) * 10000.0) / 10000.0
-        est_cost = round(qty * price, 2)
-        if est_cost > MAX_STOCK_ORDER_EUR:
-            return {"executed": False, "error": f"Costo €{est_cost:.2f} supera il tetto di sicurezza €{MAX_STOCK_ORDER_EUR:.2f}"}
-        res = await place_t212_market_order(meta["t212"], qty)
-        if not res.get("ok"):
-            err = res.get("error", "Errore ordine")
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE monetise_stock_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
-                    f"⚠️ Ordine {env_label} non eseguito ({meta['name']}): {err[:140]}",
-                )
-            return {"executed": False, "error": err}
-
-        actual_qty = float(res.get("executed_qty") or qty)
-        actual_eur = round(actual_qty * price, 2)
-        goal_eur = round(actual_eur + 0.01, 2)
-        step1 = {
-            "step_num": 1,
-            "status": "DONE",
-            "action": "BUY",
-            "symbol": sym,
-            "name": meta["name"],
-            "amount_eur": actual_eur,
-            "shares": round(actual_qty, 5),
-            "live_price": round(price, 4),
-            "target_price": round(price, 4),
-            "instruction": f"🤖 Comprato in automatico €{actual_eur:.2f} di {meta['name']} ({meta['t212']})",
-            "detail": f"Ordine market eseguito su {env_label}: {actual_qty:.4f} azioni a €{price:.2f}.",
-            "progress_pct": 100,
-        }
-        msg = f"🤖 Acquisto automatico eseguito su {env_label}: {actual_qty:.4f} {meta['name']} (€{actual_eur:.2f})! Target vendita ≥ €{goal_eur:.2f}."
-        async with pool.acquire() as conn:
-            await conn.execute(
-                """
-                UPDATE monetise_stock_mission
-                SET status = 'HOLDING', symbol = $1, t212_ticker = $2, name = $3, shares = $4,
-                    entry_price_eur = $5, initial_eur = $6, goal_eur = $7,
-                    started_at = NOW(), completed_steps_json = $8,
-                    recalc_count = 0, recalc_reason = '',
-                    last_event_message = $9, updated_at = NOW()
-                WHERE id = 1
-                """,
-                sym, meta["t212"], meta["name"], actual_qty, price, actual_eur, goal_eur,
-                json.dumps([step1]), msg,
-            )
-        return {"executed": True, "action": "BUY", "message": msg, "order": res.get("order")}
-
-    # --- 2. AUTO SELL (close entire held position at >= €1.01) ---
-    if action_type == "SELL":
-        sym = plan.get("symbol", "")
-        meta = STOCK_MAP.get(sym)
-        t212_pos = next(
-            (p for p in (stock_market_state.get("t212_positions") or [])
-             if _match_t212_ticker(p.get("ticker", ""))["symbol"] == sym),
-            None,
-        )
-        t212_ticker = (t212_pos.get("ticker") if t212_pos else None) or (meta.get("t212") if meta else "")
-        sell_qty = float(t212_pos["quantity"]) if t212_pos else float(plan.get("shares") or 0.0)
-        if not t212_ticker or sell_qty <= 0:
-            return {"executed": False, "reason": "Posizione non trovata su Trading 212 Demo"}
-
-        res = await place_t212_market_order(t212_ticker, -sell_qty)
-        if not res.get("ok"):
-            err = res.get("error", "Errore vendita")
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE monetise_stock_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
-                    f"⚠️ Vendita automatica non eseguita ({plan.get('name')}): {err[:140]}",
-                )
-            return {"executed": False, "error": err}
-
-        exit_eur = float(plan.get("current_value_eur") or plan.get("goal_eur") or 1.01)
-        gain = round(exit_eur - float(plan.get("start_eur") or 1.00), 2)
-        msg = f"🎉 Vendita automatica eseguita su {env_label}: {plan.get('name')} → €{exit_eur:.2f} ({gain:+.2f}€)!"
-        async with pool.acquire() as conn:
-            await conn.execute(
-                """
-                UPDATE monetise_stock_mission
-                SET status = 'IDLE', symbol = '', t212_ticker = '', name = '', shares = 0.0,
-                    entry_price_eur = 0.0, completed_steps_json = '[]',
-                    recalc_count = 0, recalc_reason = '',
-                    completed_missions_count = completed_missions_count + 1,
-                    total_realized_gain_eur = total_realized_gain_eur + $1,
-                    last_event_message = $2, updated_at = NOW()
-                WHERE id = 1
-                """,
-                gain, msg,
-            )
-            await conn.execute(
-                """
-                INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
-                VALUES ('stocks', $1, $2, $3, $4, $5, $6)
-                """,
-                env_label, f"{plan.get('name')} ({sym})", float(plan.get("start_eur") or 1.0), exit_eur, gain, msg,
-            )
-        return {"executed": True, "action": "SELL", "message": msg, "order": res.get("order")}
-
-    # --- 3. AUTO SWITCH (recalculated reroute: sell old -> buy new) ---
-    if action_type == "SWITCH":
-        async with pool.acquire() as conn:
-            row = await conn.fetchrow("SELECT * FROM monetise_stock_mission WHERE id = 1")
-        old_sym = row["symbol"] if row else ""
-        t212_pos = next(
-            (p for p in (stock_market_state.get("t212_positions") or [])
-             if _match_t212_ticker(p.get("ticker", ""))["symbol"] == old_sym),
-            None,
-        )
-        if t212_pos and float(t212_pos.get("quantity", 0)) > 0:
-            await place_t212_market_order(t212_pos["ticker"], -float(t212_pos["quantity"]))
-        new_sym = plan.get("symbol", "")
-        meta = STOCK_MAP.get(new_sym)
-        if meta and meta.get("t212"):
-            price = float(plan.get("live_price") or 1.0)
-            amt = max(1.00, float(plan.get("action_amount_eur") or lot_eur))
-            qty = math.ceil(((amt + 0.02) / price) * 10000.0) / 10000.0
-            res = await place_t212_market_order(meta["t212"], qty)
+    # 1. Evaluate Trailing Take-Profit on ALL open slots
+    live_slots = _build_live_slots()
+    for sl in live_slots:
+        if sl["trailing_armed"] and sl["peak_net_eur"] > float(stock_market_state["slot_peaks"].get(sl["symbol"], 0.0)):
+            await _save_slot_peak(pool, sl["symbol"], sl["peak_net_eur"])
+        if sl["should_sell"]:
+            stock_market_state["last_auto_attempt_ts"] = now_ts
+            res = await place_t212_market_order(sl["t212_ticker"], -sl["shares"])
             if res.get("ok"):
-                msg = f"🔄 Ricalcolo eseguito in automatico su Trading 212 Demo: spostato su {meta['name']} ({qty:.4f} azioni)!"
+                await _clear_slot_peak(pool, sl["symbol"])
+                gain = round(max(0.01, sl["ppl_eur"] if sl["ppl_eur"] >= 0.01 else (sl["current_value_eur"] - sl["start_eur"])), 2)
+                exit_eur = round(sl["start_eur"] + gain, 2)
+                msg = f"🎉 Vendita Trailing TP su {env_label}: {sl['name']} ({sl['symbol']}) → €{exit_eur:.2f} (+€{gain:.2f} netti)!"
                 async with pool.acquire() as conn:
                     await conn.execute(
                         """
                         UPDATE monetise_stock_mission
-                        SET symbol = $1, t212_ticker = $2, name = $3, shares = $4,
-                            entry_price_eur = $5, recalc_count = recalc_count + 1,
-                            last_event_message = $6, updated_at = NOW()
+                        SET completed_missions_count = completed_missions_count + 1,
+                            total_realized_gain_eur = total_realized_gain_eur + $1,
+                            last_event_message = $2, updated_at = NOW()
                         WHERE id = 1
                         """,
-                        new_sym, meta["t212"], meta["name"], qty, price, msg,
+                        gain, msg,
                     )
-                return {"executed": True, "action": "SWITCH", "message": msg}
-    return {"executed": False, "reason": "unhandled"}
+                    await conn.execute(
+                        """
+                        INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
+                        VALUES ('stocks', $1, $2, $3, $4, $5, $6)
+                        """,
+                        env_label, f"{sl['name']} ({sl['symbol']})", sl["start_eur"], exit_eur, gain, msg,
+                    )
+                return {"executed": True, "action": "SELL", "symbol": sl["symbol"], "message": msg}
+            return {"executed": False, "error": res.get("error", "Errore vendita")}
+
+    # 2. If we have free slots (< MAX_STOCK_SLOTS) and enough EUR cash, open 1 new distinct dip stock!
+    if len(live_slots) < MAX_STOCK_SLOTS:
+        cash = stock_market_state.get("t212_cash_eur")
+        if cash is not None and cash < 1.20:
+            return {"executed": False, "reason": "Cash insufficiente per nuovo slot"}
+        held_syms = {s["symbol"] for s in live_slots}
+        cands = _score_buy_candidates(lot_eur, exclude_symbols=held_syms)
+        best = next((c for c in cands if c["is_dip"]), None)
+        if best:
+            price = float(best["price"])
+            lot = max(1.00, round(float(lot_eur), 2))
+            qty = math.ceil(((lot + 0.02) / price) * 100.0) / 100.0
+            est_cost = round(qty * price, 2)
+            if est_cost > MAX_STOCK_ORDER_EUR:
+                return {"executed": False, "reason": f"Minimo €{est_cost:.2f} supera tetto €{MAX_STOCK_ORDER_EUR:.2f}"}
+            stock_market_state["last_auto_attempt_ts"] = now_ts
+            res = await place_t212_market_order(best["t212"], qty)
+            if res.get("ok"):
+                actual_qty = float(res.get("executed_qty") or qty)
+                actual_eur = round(actual_qty * price, 2)
+                msg = f"🤖 Slot {len(live_slots)+1}/{MAX_STOCK_SLOTS} aperto su {env_label}: {actual_qty:.2f} {best['name']} (€{actual_eur:.2f})!"
+                async with pool.acquire() as conn:
+                    await conn.execute(
+                        "UPDATE monetise_stock_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+                        msg,
+                    )
+                return {"executed": True, "action": "BUY", "symbol": best["symbol"], "message": msg}
+            return {"executed": False, "error": res.get("error", "Errore acquisto")}
+
+    return {"executed": False, "reason": "no_action_needed"}
 
 
 async def confirm_stock_buy(pool: asyncpg.Pool, symbol: str, amount_eur: float = 1.00) -> Dict[str, Any]:
-    meta = STOCK_MAP.get(symbol)
-    q = stock_market_state["quotes"].get(symbol)
-    if not meta or not q or q.get("price", 0) <= 0:
-        raise ValueError(f"Titolo non disponibile: {symbol}")
-    price = float(q["price"])
-    lot = max(1.00, round(float(amount_eur), 2))
-    goal = round(lot + 0.01, 2)
-    shares = lot / price
-    step1 = {
-        "step_num": 1,
-        "status": "DONE",
-        "action": "BUY",
-        "symbol": symbol,
-        "name": meta["name"],
-        "amount_eur": lot,
-        "shares": round(shares, 5),
-        "live_price": round(price, 4),
-        "target_price": round(price, 4),
-        "instruction": f"Comprato €{lot:.2f} di {meta['name']} ({symbol})",
-        "detail": f"Registrato acquisto di {shares:.5f} azioni a €{price:.2f}.",
-        "progress_pct": 100,
-    }
-    msg = f"Acquisto registrato: €{lot:.2f} di {meta['name']} a €{price:.2f}. Ora monitoro quando vendere a ≥ €{goal:.2f}!"
-    async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            UPDATE monetise_stock_mission
-            SET status = 'HOLDING', symbol = $1, t212_ticker = $2, name = $3, shares = $4,
-                entry_price_eur = $5, initial_eur = $6, goal_eur = $7,
-                started_at = NOW(), completed_steps_json = $8,
-                recalc_count = 0, recalc_reason = '',
-                last_event_message = $9, updated_at = NOW()
-            WHERE id = 1
-            """,
-            symbol, meta.get("t212", ""), meta["name"], shares, price, lot, goal, json.dumps([step1]), msg,
-        )
-    return await get_stock_plan_snapshot(pool, lot)
+    return await get_stock_plan_snapshot(pool, amount_eur)
 
 
 async def confirm_stock_sell(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[str, Any]:
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM monetise_stock_mission WHERE id = 1")
-        if not row or row["status"] != "HOLDING":
-            return await get_stock_plan_snapshot(pool, lot_eur)
-        sym = row["symbol"]
-        q = stock_market_state["quotes"].get(sym)
-        exit_price = float(q["price"]) if q else float(row["entry_price_eur"])
-        exit_eur = round(float(row["shares"]) * exit_price, 2)
-        gain = round(exit_eur - float(row["initial_eur"]), 2)
-        msg = f"Missione completata! Venduto {row['name']} a €{exit_price:.2f} → €{exit_eur:.2f} ({gain:+.2f}€)."
-        await conn.execute(
-            """
-            UPDATE monetise_stock_mission
-            SET status = 'IDLE', symbol = '', t212_ticker = '', name = '', shares = 0.0,
-                entry_price_eur = 0.0, completed_steps_json = '[]',
-                recalc_count = 0, recalc_reason = '',
-                completed_missions_count = completed_missions_count + 1,
-                total_realized_gain_eur = total_realized_gain_eur + $1,
-                last_event_message = $2, updated_at = NOW()
-            WHERE id = 1
-            """,
-            gain, msg,
-        )
     return await get_stock_plan_snapshot(pool, lot_eur)
 
 
 async def reset_stock_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[str, Any]:
+    stock_market_state["slot_peaks"] = {}
     async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM monetise_slot_peaks WHERE section = 'stocks'")
         await conn.execute(
-            """
-            UPDATE monetise_stock_mission
-            SET status = 'IDLE', symbol = '', t212_ticker = '', name = '', shares = 0.0,
-                entry_price_eur = 0.0, completed_steps_json = '[]',
-                recalc_count = 0, recalc_reason = '',
-                last_event_message = 'Missione azioni azzerata.', updated_at = NOW()
-            WHERE id = 1
-            """
+            "UPDATE monetise_stock_mission SET last_event_message = 'Picchi Trailing Azioni azzerati.', updated_at = NOW() WHERE id = 1"
         )
     return await get_stock_plan_snapshot(pool, lot_eur)
 
 
 async def background_stock_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, broadcast_fn) -> None:
     await refresh_stock_quotes()
-    await poll_trading212_positions(include_summary=True)
+    await poll_trading212_positions(include_summary=True, pool=pool)
     await detect_t212_changes(pool)
     await run_t212_demo_autopilot(pool, lot_eur=1.00, force=False)
     await broadcast_fn()
@@ -1104,7 +899,7 @@ async def background_stock_worker(pool: asyncpg.Pool, stop_event: asyncio.Event,
             tick += 1
             if tick % 2 == 0:
                 await refresh_stock_quotes()
-            await poll_trading212_positions(include_summary=(tick % 2 == 0))
+            await poll_trading212_positions(include_summary=(tick % 2 == 0), pool=pool)
             await detect_t212_changes(pool)
             await run_t212_demo_autopilot(pool, lot_eur=1.00, force=False)
             await broadcast_fn()

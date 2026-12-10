@@ -6,4 +6,5 @@ resources:
   - prometheus.yaml
   - grafana-dashboard.yaml
   - grafana-visitors-dashboard.yaml
+  - grafana-dashboard-monetise.yaml
   - grafana.yaml

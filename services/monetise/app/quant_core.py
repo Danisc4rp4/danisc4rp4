@@ -70,6 +70,65 @@ def is_sell_ready(
     return True
 
 
+def evaluate_trailing_take_profit(
+    exact_net_eur: float,
+    start_eur: float,
+    peak_net_eur: float = 0.0,
+    min_net_buffer_eur: float = DEFAULT_MIN_NET_BUFFER_EUR,
+    trail_drop_pct: float = 0.30,
+    broker_ppl_eur: float | None = None,
+) -> Dict[str, Any]:
+    """Shared Trailing Take-Profit engine:
+    - Before reaching `start_eur + min_net_buffer_eur`: not armed, hold.
+    - Once reached: arms trailing floor and tracks `peak_net_eur` while price keeps climbing.
+    - Triggers SELL when price pulls back >= `trail_drop_pct` from peak (while still >= guaranteed floor)
+      OR if price touches back down to the guaranteed floor `start_eur + min_net_buffer_eur` after peaking.
+    """
+    floor_eur = start_eur + min_net_buffer_eur
+    in_profit = is_sell_ready(exact_net_eur, start_eur, min_net_buffer_eur, broker_ppl_eur)
+    prev_peak = float(peak_net_eur or 0.0)
+    was_armed = prev_peak >= floor_eur
+
+    if not in_profit:
+        # If it was previously armed and dipped near floor, sell only if broker still confirms >= +€0.01
+        if was_armed and broker_ppl_eur is not None and broker_ppl_eur >= 0.01 and exact_net_eur >= start_eur + 0.01:
+            return {
+                "armed": True, "should_sell": True,
+                "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
+                "trailing_floor_eur": round(floor_eur, 4), "reason": "floor_lock",
+            }
+        return {
+            "armed": False, "should_sell": False,
+            "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
+            "trailing_floor_eur": round(floor_eur, 4), "reason": "waiting",
+        }
+
+    new_peak = max(prev_peak, exact_net_eur)
+    trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))
+    # If this is a brand-new high (or just armed), let the rally run!
+    if exact_net_eur >= new_peak - 1e-6:
+        return {
+            "armed": True, "should_sell": False,
+            "new_peak_eur": round(new_peak, 4), "new_peak_net_eur": round(new_peak, 4),
+            "trailing_floor_eur": round(trail_floor, 4), "reason": "trailing_up",
+        }
+
+    # Check pullback from peak
+    pullback_pct = ((new_peak - exact_net_eur) / new_peak) * 100.0 if new_peak > 0 else 0.0
+    if pullback_pct >= trail_drop_pct or exact_net_eur <= floor_eur + 0.002:
+        return {
+            "armed": True, "should_sell": True,
+            "new_peak_eur": round(new_peak, 4), "new_peak_net_eur": round(new_peak, 4),
+            "trailing_floor_eur": round(trail_floor, 4), "reason": "trailing_trigger",
+        }
+
+    return {
+        "armed": True, "should_sell": False,
+        "new_peak_eur": round(new_peak, 4), "new_peak_net_eur": round(new_peak, 4),
+        "trailing_floor_eur": round(trail_floor, 4), "reason": "trailing_hold",
+    }
+
+
 def compute_progress_pct(
     current_val: float,
     entry_val: float,

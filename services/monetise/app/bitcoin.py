@@ -19,13 +19,15 @@ from .quant_core import (
     compute_rolling_drawdown_bar,
     compute_target_sell_price,
     empirical_hit_stats as _empirical_hit_stats,
+    evaluate_trailing_take_profit,
     is_sell_ready,
     percentile_rank as _percentile_rank,
 )
 
-# Real Kraken Pro market taker fee (0.80% per leg on spot EUR pairs, zero fixed €0.99 fee)
-CRYPTO_FEE_PCT = 0.80
+# Kraken Pro Maker (post-only LIMIT) fee: 0.25% per leg (vs 0.80% market taker!)
+CRYPTO_FEE_PCT = 0.25
 MAX_KRAKEN_ORDER_EUR = 3.50  # Strict hard safety cap per real Kraken order
+MAX_CRYPTO_SLOTS = 2         # Up to 2 parallel verified crypto slots on Kraken Pro
 
 KRAKEN_CREDS = os.getenv("KRAKEN_CREDS", "").strip()
 
@@ -63,7 +65,11 @@ crypto_market_state: Dict[str, Any] = {
     "source": "Kraken EU Verified Spot (EUR · 24/7)",
     "kraken_connected": False,
     "kraken_balances": {},  # normalized symbol -> float amount
+    "kraken_open_orders": {},  # txid -> order dict
     "kraken_eur_cash": None,
+    "slot_peaks": {},       # symbol -> peak_net_eur for Trailing TP
+    "pending_buys": {},     # symbol -> {price, est_cost, name, pair}
+    "pending_sells": {},    # symbol -> {start_eur, est_exit, name}
     "last_order_error": "",
     "last_auto_attempt_ts": 0.0,
 }
@@ -130,6 +136,52 @@ async def poll_kraken_balances() -> None:
     crypto_market_state["kraken_balances"] = norm
     crypto_market_state["kraken_eur_cash"] = round(eur_cash, 2)
 
+    # Also check OpenOrders and cancel any stale LIMIT order older than 4 minutes
+    oo = await _kraken_private_post("/0/private/OpenOrders", {})
+    if not oo.get("error"):
+        open_map = (oo.get("result") or {}).get("open") or {}
+        crypto_market_state["kraken_open_orders"] = open_map
+        now_ts = time.time()
+        for txid, od in list(open_map.items()):
+            opentm = float(od.get("opentm") or now_ts)
+            if now_ts - opentm > 240.0:
+                await _kraken_private_post("/0/private/CancelOrder", {"txid": txid})
+
+
+async def place_kraken_limit_order(
+    pair: str,
+    side: str,
+    volume: float,
+    price: float,
+    lot_decimals: int = 4,
+    pair_decimals: int = 3,
+    fallback_market: bool = False,
+) -> Dict[str, Any]:
+    """Place a post-only LIMIT (Maker ~0.25% fee) order on Kraken Pro, with optional market fallback."""
+    ld = max(0, min(8, lot_decimals))
+    pd = max(0, min(6, pair_decimals))
+    vol_str = f"{round(float(volume), ld):.{ld}f}"
+    price_str = f"{round(float(price), pd):.{pd}f}"
+    res = await _kraken_private_post(
+        "/0/private/AddOrder",
+        {
+            "pair": pair,
+            "type": side,
+            "ordertype": "limit",
+            "price": price_str,
+            "volume": vol_str,
+            "oflags": "post",
+        },
+    )
+    errs = res.get("error") or []
+    if not errs:
+        crypto_market_state["last_order_error"] = ""
+        return {"ok": True, "order_type": "limit_maker", "result": res.get("result") or {}}
+    if fallback_market:
+        return await place_kraken_market_order(pair, side, volume, lot_decimals)
+    crypto_market_state["last_order_error"] = "; ".join(errs)
+    return {"ok": False, "error": "; ".join(errs)}
+
 
 async def place_kraken_market_order(pair: str, side: str, volume: float, lot_decimals: int = 4) -> Dict[str, Any]:
     vol_str = f"{round(float(volume), max(0, min(8, lot_decimals))):.{max(0, min(8, lot_decimals))}f}"
@@ -147,7 +199,7 @@ async def place_kraken_market_order(pair: str, side: str, volume: float, lot_dec
         crypto_market_state["last_order_error"] = "; ".join(errs)
         return {"ok": False, "error": "; ".join(errs)}
     crypto_market_state["last_order_error"] = ""
-    return {"ok": True, "result": res.get("result") or {}}
+    return {"ok": True, "order_type": "market", "result": res.get("result") or {}}
 
 
 def _normalize_symbol(wsname: str, base: str) -> str:
@@ -218,6 +270,37 @@ async def init_btc_tables(conn: asyncpg.Connection) -> None:
     await conn.execute(
         "ALTER TABLE monetise_btc_mission ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT 'Bitcoin'"
     )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS monetise_crypto_slots (
+            symbol TEXT PRIMARY KEY,
+            name TEXT NOT NULL DEFAULT '',
+            pair TEXT NOT NULL DEFAULT '',
+            qty DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+            entry_price_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+            initial_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+            peak_net_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+            started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        """
+    )
+    # One-time seamless migration of any legacy single-slot HOLDING position into monetise_crypto_slots
+    cnt = await conn.fetchval("SELECT COUNT(*) FROM monetise_crypto_slots")
+    if not cnt:
+        row = await conn.fetchrow("SELECT * FROM monetise_btc_mission WHERE id = 1")
+        if row and row["status"] == "HOLDING" and float(row["btc_qty"] or 0) > 0:
+            sym = row["symbol"] or "BTC"
+            name = row["name"] or FRIENDLY_NAMES.get(sym, sym)
+            await conn.execute(
+                """
+                INSERT INTO monetise_crypto_slots (symbol, name, pair, qty, entry_price_eur, initial_eur, peak_net_eur, started_at)
+                VALUES ($1, $2, '', $3, $4, $5, 0.0, COALESCE($6, NOW()))
+                ON CONFLICT (symbol) DO NOTHING
+                """,
+                sym, name, float(row["btc_qty"]), float(row["entry_price_eur"] or 0.0),
+                float(row["initial_eur"] or 1.0), row["started_at"],
+            )
 
 
 async def _load_kraken_eur_pairs(client: httpx.AsyncClient) -> None:
@@ -243,6 +326,7 @@ async def _load_kraken_eur_pairs(client: httpx.AsyncClient) -> None:
             "ordermin": float(info.get("ordermin") or 0.0),
             "costmin": float(info.get("costmin") or 0.45),
             "lot_decimals": int(info.get("lot_decimals") or 4),
+            "pair_decimals": int(info.get("pair_decimals") or 3),
         }
     crypto_market_state["pairs_meta"] = meta_map
     crypto_market_state["total_listed_eur"] = len(meta_map)
@@ -314,6 +398,7 @@ async def refresh_btc_market(include_history: bool = True) -> None:
                     "ordermin": meta["ordermin"],
                     "costmin": meta["costmin"],
                     "lot_decimals": meta["lot_decimals"],
+                    "pair_decimals": meta["pair_decimals"],
                     "min_eur": round(max(meta["ordermin"] * price, meta["costmin"]), 2),
                     "price": price,
                     "ask": ask,
@@ -463,17 +548,205 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
     return out
 
 
+def _open_orders_by_symbol() -> Dict[str, List[Dict[str, Any]]]:
+    """Map normalized symbol -> list of currently open Kraken limit orders."""
+    res: Dict[str, List[Dict[str, Any]]] = {}
+    for txid, od in (crypto_market_state.get("kraken_open_orders") or {}).items():
+        descr = od.get("descr") or {}
+        pair_str = str(descr.get("pair") or "").upper()
+        # Match pair_str against coins
+        matched_sym = None
+        for sym, c in crypto_market_state["coins"].items():
+            if pair_str in (str(c.get("pair") or "").upper(), str(c.get("altname") or "").upper(), f"{sym}EUR"):
+                matched_sym = sym
+                break
+        if matched_sym:
+            res.setdefault(matched_sym, []).append({
+                "txid": txid,
+                "type": descr.get("type", ""),
+                "price": float(descr.get("price") or 0.0),
+                "vol": float(od.get("vol") or 0.0),
+            })
+    return res
+
+
+def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    fee_mult = 1.0 - (CRYPTO_FEE_PCT / 100.0)
+    open_by_sym = _open_orders_by_symbol()
+    evaluated: List[Dict[str, Any]] = []
+    for row in slot_rows:
+        sym = str(row["symbol"]).upper()
+        name = row.get("name") or FRIENDLY_NAMES.get(sym, sym)
+        qty = float(row["qty"])
+        if qty <= 0:
+            continue
+        entry_price = float(row.get("entry_price_eur") or 1.0)
+        start_eur = float(row.get("initial_eur") or 1.0)
+        m_goal_eur = round(start_eur + 0.01, 2)
+        stored_peak = float(row.get("peak_net_eur") or 0.0)
+        mem_peak = float(crypto_market_state["slot_peaks"].get(sym) or 0.0)
+        prev_peak = max(stored_peak, mem_peak)
+
+        coin = crypto_market_state["coins"].get(sym)
+        price = float(coin["price"]) if coin else entry_price
+        sell_price = float(coin.get("bid") or price) if coin else price
+        ask_price = float(coin.get("ask") or price) if coin else price
+        highs = list((coin or {}).get("history_highs") or [])
+        closes = list((coin or {}).get("history_closes") or [])
+
+        gross_now = qty * sell_price
+        exact_net_now = gross_now * fee_mult
+        net_now = round(exact_net_now, 2)
+        pnl_pct = ((sell_price - entry_price) / entry_price * 100.0) if entry_price > 0 else 0.0
+
+        target_sell_price = compute_target_sell_price(start_eur, qty, exit_fee_pct=CRYPTO_FEE_PCT)
+        stats = _empirical_hit_stats(highs or closes, target_sell_price)
+        progress = compute_progress_pct(sell_price, entry_price, target_sell_price, inverse=False)
+        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=5.0)
+        tp = evaluate_trailing_take_profit(
+            exact_net_eur=exact_net_now,
+            start_eur=start_eur,
+            peak_net_eur=prev_peak,
+            min_net_buffer_eur=0.015,
+            trail_drop_pct=0.30,
+        )
+        if tp["new_peak_net_eur"] > mem_peak:
+            crypto_market_state["slot_peaks"][sym] = tp["new_peak_net_eur"]
+
+        open_orders = open_by_sym.get(sym) or []
+        evaluated.append({
+            "symbol": sym,
+            "name": name,
+            "pair": (coin or {}).get("pair") or row.get("pair") or "",
+            "qty": qty,
+            "entry_price_eur": entry_price,
+            "price": price,
+            "sell_price": sell_price,
+            "ask_price": ask_price,
+            "price_fmt": _fmt_price(price),
+            "start_eur": round(start_eur, 2),
+            "goal_eur": m_goal_eur,
+            "current_value_eur": net_now,
+            "exact_net_eur": exact_net_now,
+            "pnl_pct": round(pnl_pct, 2),
+            "target_price_eur": target_sell_price,
+            "target_price_fmt": _fmt_price(target_sell_price),
+            "progress_pct": 100 if tp["armed"] else progress,
+            "hits_90d": stats["hits_90d"],
+            "total_days": stats["total_days"],
+            "est_days": stats["est_days"],
+            "recalc_threshold_pct": dd["recalc_threshold_pct"],
+            "recalc_used_pct": dd["recalc_used_pct"],
+            "recalc_checks_done": dd["recalc_checks_done"],
+            "trailing_armed": tp["armed"],
+            "trailing_should_sell": tp["should_sell"],
+            "peak_net_eur": round(tp["new_peak_net_eur"], 4),
+            "trailing_floor_eur": tp["trailing_floor_eur"],
+            "has_open_order": bool(open_orders),
+            "open_orders": open_orders,
+        })
+    return evaluated
+
+
+async def sync_kraken_slots(pool: asyncpg.Pool) -> None:
+    """Reconcile live Kraken balances + open Maker LIMIT fills with monetise_crypto_slots and persist Trailing TP peaks."""
+    if not crypto_market_state.get("kraken_connected") or not crypto_market_state.get("coins"):
+        return
+    balances = crypto_market_state.get("kraken_balances") or {}
+    open_by_sym = _open_orders_by_symbol()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM monetise_crypto_slots")
+        existing = {r["symbol"]: dict(r) for r in rows}
+
+        # 1. Detect filled Maker LIMIT BUY orders (new live holding >= €1.00 not yet in slots)
+        for sym, held_amt in balances.items():
+            coin = crypto_market_state["coins"].get(sym)
+            if not coin:
+                continue
+            price = float(coin["price"])
+            val_eur = held_amt * price
+            if val_eur >= 1.00 and sym not in existing:
+                pb = crypto_market_state["pending_buys"].pop(sym, None)
+                entry_p = float((pb or {}).get("price") or price)
+                init_eur = round(
+                    float((pb or {}).get("est_cost") or val_eur) * (1.0 + CRYPTO_FEE_PCT / 100.0),
+                    2,
+                )
+                name = coin["name"]
+                await conn.execute(
+                    """
+                    INSERT INTO monetise_crypto_slots (symbol, name, pair, qty, entry_price_eur, initial_eur, peak_net_eur, started_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, 0.0, NOW())
+                    ON CONFLICT (symbol) DO UPDATE SET qty = EXCLUDED.qty, updated_at = NOW()
+                    """,
+                    sym, name, coin["pair"], float(held_amt), entry_p, init_eur,
+                )
+                msg = f"🤖 Ordine LIMIT Maker (0.25% fee) eseguito su Kraken Pro: €{init_eur:.2f} di {name} ({held_amt:.6f} {sym})!"
+                await conn.execute(
+                    "UPDATE monetise_btc_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+                    msg,
+                )
+            elif sym in existing and val_eur >= 0.50:
+                # Keep qty and peak_net_eur synced
+                mem_peak = float(crypto_market_state["slot_peaks"].get(sym) or 0.0)
+                db_peak = float(existing[sym].get("peak_net_eur") or 0.0)
+                new_peak = max(mem_peak, db_peak)
+                if abs(float(held_amt) - float(existing[sym]["qty"])) > 1e-6 or new_peak > db_peak + 1e-5:
+                    await conn.execute(
+                        "UPDATE monetise_crypto_slots SET qty = $1, peak_net_eur = $2, updated_at = NOW() WHERE symbol = $3",
+                        float(held_amt), new_peak, sym,
+                    )
+
+        # 2. Detect filled Maker LIMIT SELL orders (slot vanished from live Kraken balances)
+        for sym, slot in existing.items():
+            held_amt = float(balances.get(sym) or 0.0)
+            coin = crypto_market_state["coins"].get(sym)
+            price = float(coin["price"]) if coin else float(slot["entry_price_eur"] or 1.0)
+            if held_amt * price < 0.30 and not open_by_sym.get(sym):
+                ps = crypto_market_state["pending_sells"].pop(sym, None)
+                start_eur = float(slot["initial_eur"] or 1.0)
+                exit_eur = round(
+                    float((ps or {}).get("est_exit") or (float(slot["qty"]) * price * (1.0 - CRYPTO_FEE_PCT / 100.0))),
+                    2,
+                )
+                gain = round(exit_eur - start_eur, 2)
+                name = slot["name"] or sym
+                msg = f"🎉 Vendita LIMIT Maker (0.25% fee) eseguita su Kraken Pro: {name} ({sym}) → €{exit_eur:.2f} ({gain:+.2f}€ netti)!"
+                await conn.execute("DELETE FROM monetise_crypto_slots WHERE symbol = $1", sym)
+                crypto_market_state["slot_peaks"].pop(sym, None)
+                await conn.execute(
+                    """
+                    UPDATE monetise_btc_mission
+                    SET completed_missions_count = completed_missions_count + 1,
+                        total_realized_gain_eur = total_realized_gain_eur + $1,
+                        last_event_message = $2, updated_at = NOW()
+                    WHERE id = 1
+                    """,
+                    gain, msg,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
+                    VALUES ('crypto', 'Kraken Pro', $1, $2, $3, $4, $5)
+                    """,
+                    f"{name} ({sym})", start_eur, exit_eur, gain, msg,
+                )
+
+
 def build_btc_guided_plan(
     lot_eur: float,
     mission: Dict[str, Any] | None = None,
+    slot_rows: List[Dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     lot = max(1.00, round(float(lot_eur), 2))
     goal_eur = round(lot + 0.01, 2)
-    fee_mult = 1.0 - (CRYPTO_FEE_PCT / 100.0)
     auto_sim = bool((mission or {}).get("auto_sim_enabled", False))
 
     candidates = _score_crypto_candidates(lot)
     btc_coin = crypto_market_state["coins"].get("BTC")
+    live_slots = _evaluate_crypto_slots(slot_rows or [])
+    open_orders_count = len(crypto_market_state.get("kraken_open_orders") or {})
+    held_syms = {s["symbol"] for s in live_slots}
 
     base_meta = {
         "price_eur": btc_coin["price"] if btc_coin else 0.0,
@@ -489,6 +762,11 @@ def build_btc_guided_plan(
         "last_event_message": (mission or {}).get("last_event_message", ""),
         "completed_missions_count": (mission or {}).get("completed_missions_count", 0),
         "total_realized_gain_eur": (mission or {}).get("total_realized_gain_eur", 0.0),
+        "slots": live_slots,
+        "max_slots": MAX_CRYPTO_SLOTS,
+        "open_orders_count": open_orders_count,
+        "trailing_tp_enabled": True,
+        "maker_limit_enabled": True,
         "coins": candidates[:120],
     }
 
@@ -511,175 +789,104 @@ def build_btc_guided_plan(
             "steps": [],
         }
 
-    # --- CASE A: HOLDING A VERIFIED CRYPTO ---
-    if mission and mission.get("status") == "HOLDING" and float(mission.get("btc_qty") or 0) > 0:
-        sym = mission.get("symbol") or "BTC"
-        name = mission.get("name") or FRIENDLY_NAMES.get(sym, sym)
-        qty = float(mission["btc_qty"])
-        entry_price = float(mission.get("entry_price_eur") or 1.0)
-        start_eur = float(mission.get("initial_eur") or lot)
-        m_goal_eur = round(start_eur + 0.01, 2)
-        completed_steps = list(mission.get("completed_steps") or [])
+    # --- CASE A: HOLDING 1..MAX_CRYPTO_SLOTS VERIFIED CRYPTOS ---
+    if live_slots:
+        tot_start = round(sum(s["start_eur"] for s in live_slots), 2)
+        tot_now = round(sum(s["current_value_eur"] for s in live_slots), 2)
+        tot_goal = round(sum(s["goal_eur"] for s in live_slots), 2)
 
-        coin = crypto_market_state["coins"].get(sym)
-        price = float(coin["price"]) if coin else entry_price
-        # Market sell on Kraken executes at the real BID price (never last/ask)
-        sell_price = float(coin.get("bid") or price) if coin else price
-        highs = list((coin or {}).get("history_highs") or [])
-        closes = list((coin or {}).get("history_closes") or [])
-
-        gross_now = qty * sell_price
-        exact_net_now = gross_now * fee_mult
-        net_now = round(exact_net_now, 2)
-        pnl_pct = ((sell_price - entry_price) / entry_price * 100.0) if entry_price > 0 else 0.0
-
-        # Target sell price & sell readiness via shared quant_core!
-        target_sell_price = compute_target_sell_price(start_eur, qty, exit_fee_pct=CRYPTO_FEE_PCT)
-        stats = _empirical_hit_stats(highs or closes, target_sell_price)
-
-        # 1. Target reached -> shared single source of truth sell guard!
-        if is_sell_ready(exact_net_now, start_eur):
+        # 1. Any slot triggered Trailing Take-Profit SELL?
+        sell_slot = next((s for s in live_slots if s["trailing_should_sell"]), None)
+        if sell_slot:
+            gain_est = round(sell_slot["current_value_eur"] - sell_slot["start_eur"], 2)
             step_sell = {
-                "step_num": len(completed_steps) + 1,
+                "step_num": 1,
                 "status": "ACTION_NOW",
                 "action": "SELL",
-                "symbol": sym,
-                "name": name,
-                "instruction": f"VENDI tutti i {qty:.6f} {sym} ({name}) → EUR",
-                "detail": f"Incassi €{net_now:.2f} netti dopo fee (+€{net_now - start_eur:.2f} di guadagno reale!).",
+                "symbol": sell_slot["symbol"],
+                "name": sell_slot["name"],
+                "instruction": f"🚀 VENDI (Trailing TP) {sell_slot['qty']:.6f} {sell_slot['symbol']} ({sell_slot['name']}) → EUR",
+                "detail": f"Picco €{sell_slot['peak_net_eur']:.2f} → incassi €{sell_slot['current_value_eur']:.2f} netti (+€{gain_est:.2f} reale, fee Maker 0.25%).",
                 "progress_pct": 100,
-                "hits_90d": stats["hits_90d"],
+                "hits_90d": sell_slot["hits_90d"],
             }
             return {
                 **base_meta,
-                "price_eur": price,
+                "price_eur": sell_slot["price"],
                 "mode": "ACTIVE_MISSION",
                 "action_status": "ACTION_NOW",
                 "action_type": "SELL",
-                "symbol": sym,
-                "name": name,
-                "headline": f"VENDI ADESSO: {name} ({sym}) → €{net_now:.2f}",
-                "subheadline": f"Obiettivo raggiunto! Vendendo ora a {_fmt_price(price)} chiudi il ciclo a €{net_now:.2f} (+€{net_now - start_eur:.2f} netti).",
-                "start_eur": start_eur,
-                "goal_eur": m_goal_eur,
-                "current_value_eur": net_now,
-                "target_price_eur": target_sell_price,
+                "symbol": sell_slot["symbol"],
+                "name": sell_slot["name"],
+                "headline": f"🚀 VENDI ADESSO (TRAILING TP): {sell_slot['name']} ({sell_slot['symbol']}) → €{sell_slot['current_value_eur']:.2f}",
+                "subheadline": f"Obiettivo superato e picco catturato! Chiudo con ordine Maker LIMIT a +€{gain_est:.2f} netti reali.",
+                "start_eur": tot_start,
+                "goal_eur": tot_goal,
+                "current_value_eur": tot_now,
+                "target_price_eur": sell_slot["target_price_eur"],
                 "recalculated": False,
                 "recalc_reason": "",
-                "steps": completed_steps + [step_sell],
+                "steps": [step_sell],
             }
 
-        # 2. Check automatic reroute if dropped > 5% and another verified dip coin is much better
-        best_alt = None
-        if pnl_pct <= -5.0 and net_now >= 0.50:
-            for cand in candidates:
-                if cand["symbol"] == sym or not cand["is_dip"]:
-                    continue
-                alt_qty = (net_now * fee_mult) / cand["price"]
-                alt_target = ((m_goal_eur + 0.001) / fee_mult) / alt_qty
-                alt_coin = crypto_market_state["coins"].get(cand["symbol"]) or {}
-                alt_stats = _empirical_hit_stats(alt_coin.get("history_highs") or alt_coin.get("history_closes") or [], alt_target)
-                if alt_stats["hits_90d"] > max(stats["hits_90d"] + 8, 15):
-                    best_alt = {**cand, "alt_qty": alt_qty, "alt_target": alt_target, "alt_stats": alt_stats}
-                    break
-
-        if best_alt is not None:
-            recalc_reason = (
-                f"{name} ({sym}) è scesa del {pnl_pct:.1f}% rispetto all'ingresso. "
-                f"Spostare su {best_alt['name']} ({best_alt['symbol']}) offre un target già toccato "
-                f"{best_alt['alt_stats']['hits_90d']} giorni su {best_alt['alt_stats']['total_days']} negli ultimi 90g."
-            )
-            step_sw = {
-                "step_num": len(completed_steps) + 1,
-                "status": "ACTION_NOW",
-                "action": "SWITCH",
-                "symbol": best_alt["symbol"],
-                "name": best_alt["name"],
-                "instruction": f"Converti {name} ({sym}) in {best_alt['name']} ({best_alt['symbol']})",
-                "detail": f"Ricalcolo automatico: {best_alt['name']} è ai minimi recenti (percentile {best_alt['percentile_90d']}%).",
-                "progress_pct": 100,
-                "hits_90d": best_alt["alt_stats"]["hits_90d"],
-            }
-            step_fin = {
-                "step_num": len(completed_steps) + 2,
-                "status": "UPCOMING",
+        # Pick primary focus slot (trailing armed first, then highest progress)
+        primary = sorted(live_slots, key=lambda s: (s["trailing_armed"], s["progress_pct"]), reverse=True)[0]
+        steps: List[Dict[str, Any]] = []
+        for idx, s in enumerate(live_slots, start=1):
+            missing_pct = max(0.0, ((s["target_price_eur"] - s["price"]) / s["price"]) * 100.0) if s["price"] > 0 else 0.0
+            est_txt = f" (~{s['est_days']}g stimati)" if s.get("est_days") else ""
+            if s["trailing_armed"]:
+                instr = f"🚀 TRAILING ATTIVO su {s['name']} ({s['symbol']}): picco €{s['peak_net_eur']:.2f}, floor €{s['trailing_floor_eur']:.2f}"
+                det = f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.30% dal picco."
+            else:
+                instr = f"Slot #{idx}: tieni {s['name']} ({s['symbol']}) fino a ≥ {s['target_price_fmt']}"
+                det = f"Prezzo live {s['price_fmt']} (manca +{missing_pct:.2f}%). Toccato {s['hits_90d']}/{s['total_days']}g in 90g{est_txt}."
+            steps.append({
+                "step_num": idx,
+                "status": "WAITING",
                 "action": "SELL",
-                "symbol": best_alt["symbol"],
-                "name": best_alt["name"],
-                "instruction": f"Quando {best_alt['name']} sale a ≥ {_fmt_price(best_alt['alt_target'])}, vendi tutto in EUR",
-                "detail": f"Incassi ≥ €{m_goal_eur:.2f} netti (toccato {best_alt['alt_stats']['hits_90d']} volte in 90g).",
-                "progress_pct": 0,
-                "hits_90d": best_alt["alt_stats"]["hits_90d"],
-            }
-            return {
-                **base_meta,
-                "price_eur": best_alt["price"],
-                "mode": "ACTIVE_MISSION",
-                "action_status": "RECALCULATED",
-                "action_type": "SWITCH",
-                "symbol": best_alt["symbol"],
-                "name": best_alt["name"],
-                "headline": f"PIANO RICALCOLATO: sposta da {sym} a {best_alt['name']} ({best_alt['symbol']})",
-                "subheadline": recalc_reason,
-                "start_eur": start_eur,
-                "goal_eur": m_goal_eur,
-                "current_value_eur": net_now,
-                "target_price_eur": best_alt["alt_target"],
-                "recalculated": True,
-                "recalc_reason": recalc_reason,
-                "steps": completed_steps + [step_sw, step_fin],
-            }
+                "symbol": s["symbol"],
+                "name": s["name"],
+                "instruction": instr,
+                "detail": det,
+                "progress_pct": s["progress_pct"],
+                "pnl_pct": s["pnl_pct"],
+                "recalc_threshold_pct": s["recalc_threshold_pct"],
+                "recalc_used_pct": s["recalc_used_pct"],
+                "hits_90d": s["hits_90d"],
+            })
 
-        # 3. Otherwise HOLD & WAIT
-        progress = compute_progress_pct(sell_price, entry_price, target_sell_price, inverse=False)
-        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=5.0)
-        recalc_threshold_pct = dd["recalc_threshold_pct"]
-        recalc_checks_done = dd["recalc_checks_done"]
-        recalc_used_pct = dd["recalc_used_pct"]
-        missing_pct = max(0.0, ((target_sell_price - price) / price) * 100.0)
-        est_txt = f" (~{stats['est_days']}g stimati)" if stats.get("est_days") else ""
-        step_wait = {
-            "step_num": len(completed_steps) + 1,
-            "status": "WAITING",
-            "action": "SELL",
-            "symbol": sym,
-            "name": name,
-            "instruction": f"Quando {name} ({sym}) sale a ≥ {_fmt_price(target_sell_price)}, vendi tutto in EUR",
-            "detail": f"Prezzo attuale {_fmt_price(price)} (manca +{missing_pct:.2f}%). Toccato {stats['hits_90d']} giorni su {stats['total_days']} negli ultimi 90g{est_txt}.",
-            "progress_pct": progress,
-            "pnl_pct": round(pnl_pct, 2),
-            "recalc_threshold_pct": recalc_threshold_pct,
-            "recalc_used_pct": recalc_used_pct,
-            "hits_90d": stats["hits_90d"],
-        }
-        hold_recalc_note = (
-            f"Ricalcolo #{recalc_checks_done} confermato ({pnl_pct:.2f}%): tenere {name} ({sym}) resta la scelta migliore "
-            f"(target {_fmt_price(target_sell_price)} toccato {stats['hits_90d']} giorni su {stats['total_days']} negli ultimi 90g). "
-            f"Barra resettata sul prossimo -5.0%."
-            if recalc_checks_done >= 1
-            else ""
+        headline = (
+            f"🚀 TRAILING TP ATTIVO su {primary['name']} ({primary['symbol']}) · {len(live_slots)}/{MAX_CRYPTO_SLOTS} slot"
+            if primary["trailing_armed"]
+            else f"ASPETTA: {len(live_slots)}/{MAX_CRYPTO_SLOTS} slot attivi ({', '.join(s['symbol'] for s in live_slots)})"
+        )
+        subheadline = (
+            f"Valore netto totale €{tot_now:.2f} su €{tot_start:.2f} investiti. "
+            f"Ordini Maker LIMIT (0.25% fee) + Trailing TP attivi 24/7"
+            + (f" · {open_orders_count} ordine LIMIT in book." if open_orders_count else ".")
         )
         return {
             **base_meta,
-            "price_eur": price,
+            "price_eur": primary["price"],
             "mode": "ACTIVE_MISSION",
             "action_status": "WAIT",
             "action_type": "WAIT",
-            "symbol": sym,
-            "name": name,
-            "headline": f"ASPETTA: tieni {name} ({sym}) fino a {_fmt_price(target_sell_price)}",
-            "subheadline": f"Valore netto attuale €{net_now:.2f} ({pnl_pct:+.2f}%). Manca +{missing_pct:.2f}% per incassare ≥ €{m_goal_eur:.2f} netti.",
-            "start_eur": start_eur,
-            "goal_eur": m_goal_eur,
-            "current_value_eur": net_now,
-            "target_price_eur": target_sell_price,
-            "recalculated": bool(hold_recalc_note),
-            "recalc_reason": hold_recalc_note,
-            "steps": completed_steps + [step_wait],
+            "symbol": primary["symbol"],
+            "name": primary["name"],
+            "headline": headline,
+            "subheadline": subheadline,
+            "start_eur": tot_start,
+            "goal_eur": tot_goal,
+            "current_value_eur": tot_now,
+            "target_price_eur": primary["target_price_eur"],
+            "recalculated": False,
+            "recalc_reason": "",
+            "steps": steps,
         }
 
-    # --- CASE B: IDLE (PICK THE #1 BEST VERIFIED CRYPTO RIGHT NOW) ---
-    best = candidates[0]
+    # --- CASE B: IDLE (0 SLOTS — PICK THE #1 BEST VERIFIED CRYPTO RIGHT NOW) ---
+    best = next((c for c in candidates if c["symbol"] not in held_syms), candidates[0])
     eff_lot = float(best.get("eff_lot_eur") or lot)
     eff_goal = float(best.get("eff_goal_eur") or goal_eur)
     if best["is_dip"]:
@@ -690,8 +897,8 @@ def build_btc_guided_plan(
             "action": "BUY",
             "symbol": best["symbol"],
             "name": best["name"],
-            "instruction": f"Compra €{eff_lot:.2f} di {best['name']} ({best['symbol']}/EUR)",
-            "detail": f"Prezzo live {best['price_fmt']} (minimo Kraken €{best['min_eur']:.2f}, fee {CRYPTO_FEE_PCT:.2f}%, spread {best['spread_pct']:.2f}%). Più conveniente del {100 - best['percentile_90d']}% degli ultimi 90g.",
+            "instruction": f"Compra €{eff_lot:.2f} di {best['name']} ({best['symbol']}/EUR) con LIMIT Maker",
+            "detail": f"Prezzo live {best['price_fmt']} (minimo Kraken €{best['min_eur']:.2f}, fee Maker {CRYPTO_FEE_PCT:.2f}%, spread {best['spread_pct']:.2f}%). Più conveniente del {100 - best['percentile_90d']}% degli ultimi 90g.",
             "progress_pct": max(15, 100 - best["percentile_90d"]),
             "hits_90d": best["hits_90d"],
         }
@@ -701,8 +908,8 @@ def build_btc_guided_plan(
             "action": "SELL",
             "symbol": best["symbol"],
             "name": best["name"],
-            "instruction": f"Quando {best['name']} sale a ≥ {best['target_price_fmt']} (+{best['req_move_pct']:.2f}%), vendi tutto",
-            "detail": f"Incassi ≥ €{eff_goal:.2f} netti (+€0.01 minimo dopo fee). Prezzo già toccato {best['hits_90d']} giorni su {best['total_days']} negli ultimi 90g{est_txt}.",
+            "instruction": f"Quando {best['name']} sale a ≥ {best['target_price_fmt']} (+{best['req_move_pct']:.2f}%), attiva Trailing TP e vendi",
+            "detail": f"Incassi ≥ €{eff_goal:.2f} netti (+€0.01 minimo garantito). Prezzo toccato {best['hits_90d']}/{best['total_days']}g in 90g{est_txt}.",
             "progress_pct": 0,
             "hits_90d": best["hits_90d"],
         }
@@ -714,11 +921,10 @@ def build_btc_guided_plan(
             "action_type": "BUY",
             "symbol": best["symbol"],
             "name": best["name"],
-            "headline": f"COMPRA ADESSO: €{eff_lot:.2f} di {best['name']} ({best['symbol']})",
+            "headline": f"COMPRA ADESSO (MAKER 0.25%): €{eff_lot:.2f} di {best['name']} ({best['symbol']})",
             "subheadline": (
-                f"Migliore tra {crypto_market_state['verified_liquid_count']} cripto verificate in EUR su Kraken. "
-                f"Serve un +{best['req_move_pct']:.2f}% (a {best['target_price_fmt']}) per chiudere a ≥ €{eff_goal:.2f} netti "
-                f"(già toccato {best['hits_90d']} volte in 90g)."
+                f"Migliore tra {crypto_market_state['verified_liquid_count']} cripto verificate su Kraken (fino a {MAX_CRYPTO_SLOTS} slot paralleli). "
+                f"Serve solo +{best['req_move_pct']:.2f}% (a {best['target_price_fmt']}) per armare il Trailing TP."
             ),
             "start_eur": eff_lot,
             "goal_eur": eff_goal,
@@ -736,7 +942,7 @@ def build_btc_guided_plan(
         "symbol": best["symbol"],
         "name": best["name"],
         "instruction": f"Aspetta un piccolo calo su {best['name']} ({best['symbol']}) o un'altra cripto verificata",
-        "detail": f"Le principali criptovalute verificate sono tutte vicine ai massimi a 90 giorni. Appena una scende in zona sconto scatterà il segnale.",
+        "detail": f"Le principali criptovalute verificate sono tutte vicine ai massimi a 90 giorni. Appena una scende in zona sconto scatterà l'ordine LIMIT Maker.",
         "progress_pct": max(5, 100 - best["percentile_90d"]),
         "hits_90d": best["hits_90d"],
     }
@@ -749,7 +955,7 @@ def build_btc_guided_plan(
         "symbol": best["symbol"],
         "name": best["name"],
         "headline": "ASPETTA: nessuna cripto verificata è a sconto adesso",
-        "subheadline": f"Monitoraggio 24/7 attivo su {crypto_market_state['verified_liquid_count']} criptovalute verificate in EUR.",
+        "subheadline": f"Monitoraggio 24/7 attivo su {crypto_market_state['verified_liquid_count']} cripto EUR · Maker 0.25% · {MAX_CRYPTO_SLOTS} slot.",
         "start_eur": lot,
         "goal_eur": goal_eur,
         "current_value_eur": lot,
@@ -763,6 +969,7 @@ def build_btc_guided_plan(
 async def get_btc_plan_snapshot(pool: asyncpg.Pool, lot_eur: float) -> Dict[str, Any]:
     async with pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM monetise_btc_mission WHERE id = 1")
+        slot_rows = await conn.fetch("SELECT * FROM monetise_crypto_slots ORDER BY started_at ASC")
     mission: Dict[str, Any] | None = None
     if row:
         mission = {
@@ -782,7 +989,7 @@ async def get_btc_plan_snapshot(pool: asyncpg.Pool, lot_eur: float) -> Dict[str,
             "completed_missions_count": int(row["completed_missions_count"]),
             "total_realized_gain_eur": round(float(row["total_realized_gain_eur"]), 2),
         }
-    return build_btc_guided_plan(lot_eur=lot_eur, mission=mission)
+    return build_btc_guided_plan(lot_eur=lot_eur, mission=mission, slot_rows=[dict(r) for r in slot_rows])
 
 
 async def confirm_btc_buy(
@@ -805,54 +1012,50 @@ async def confirm_btc_buy(
     goal = round(lot + 0.01, 2)
     fee_mult = 1.0 - (CRYPTO_FEE_PCT / 100.0)
     qty = (lot * fee_mult) / price
-    sats = int(round(qty * 100_000_000)) if sym == "BTC" else 0
     prefix = "🤖 Acquisto simulato in automatico" if auto else "Acquisto registrato"
-    step1 = {
-        "step_num": 1,
-        "status": "DONE",
-        "action": "BUY",
-        "symbol": sym,
-        "name": name,
-        "instruction": f"{'🤖 ' if auto else ''}Comprato €{lot:.2f} di {name} ({sym})",
-        "detail": f"Ingresso a {_fmt_price(price)} ({qty:.6f} {sym}, fee ~{CRYPTO_FEE_PCT:.2f}% inclusa).",
-        "progress_pct": 100,
-    }
-    msg = f"{prefix}: €{lot:.2f} di {name} ({sym}) a {_fmt_price(price)}. Ora monitoro 24/7 il target ≥ €{goal:.2f}!"
+    msg = f"{prefix}: €{lot:.2f} di {name} ({sym}) a {_fmt_price(price)}. Ora monitoro 24/7 con Trailing TP ≥ €{goal:.2f}!"
     async with pool.acquire() as conn:
         await conn.execute(
             """
-            UPDATE monetise_btc_mission
-            SET status = 'HOLDING', symbol = $1, name = $2, btc_qty = $3, sats = $4,
-                entry_price_eur = $5, initial_eur = $6, goal_eur = $7, started_at = NOW(),
-                completed_steps_json = $8, recalc_count = 0, recalc_reason = '',
-                last_event_message = $9, updated_at = NOW()
-            WHERE id = 1
+            INSERT INTO monetise_crypto_slots (symbol, name, pair, qty, entry_price_eur, initial_eur, peak_net_eur, started_at)
+            VALUES ($1, $2, $3, $4, $5, $6, 0.0, NOW())
+            ON CONFLICT (symbol) DO UPDATE
+            SET qty = monetise_crypto_slots.qty + EXCLUDED.qty,
+                initial_eur = monetise_crypto_slots.initial_eur + EXCLUDED.initial_eur,
+                updated_at = NOW()
             """,
-            sym, name, qty, sats, price, lot, goal, json.dumps([step1]), msg,
+            sym, name, coin.get("pair") or "", qty, price, lot,
+        )
+        await conn.execute(
+            "UPDATE monetise_btc_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+            msg,
         )
     return await get_btc_plan_snapshot(pool, lot)
 
 
-async def confirm_btc_sell(pool: asyncpg.Pool, lot_eur: float = 1.00, auto: bool = False) -> Dict[str, Any]:
+async def confirm_btc_sell(pool: asyncpg.Pool, lot_eur: float = 1.00, auto: bool = False, symbol: str | None = None) -> Dict[str, Any]:
     async with pool.acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM monetise_btc_mission WHERE id = 1")
-        if not row or row["status"] != "HOLDING":
+        if symbol:
+            row = await conn.fetchrow("SELECT * FROM monetise_crypto_slots WHERE symbol = $1", symbol.upper())
+        else:
+            row = await conn.fetchrow("SELECT * FROM monetise_crypto_slots ORDER BY started_at ASC LIMIT 1")
+        if not row:
             return await get_btc_plan_snapshot(pool, lot_eur)
-        sym = row["symbol"] or "BTC"
+        sym = row["symbol"]
         name = row["name"] or sym
         coin = crypto_market_state["coins"].get(sym)
-        price = float(coin["price"]) if coin else float(row["entry_price_eur"] or 1.0)
+        price = float((coin or {}).get("bid") or (coin or {}).get("price") or row["entry_price_eur"] or 1.0)
         fee_mult = 1.0 - (CRYPTO_FEE_PCT / 100.0)
-        net_eur = round(float(row["btc_qty"]) * price * fee_mult, 2)
+        net_eur = round(float(row["qty"]) * price * fee_mult, 2)
         gain = round(net_eur - float(row["initial_eur"]), 2)
         prefix = "🎉 Vendita simulata in automatico!" if auto else "🎉 Missione Cripto completata!"
         msg = f"{prefix} Venduto {name} ({sym}) a {_fmt_price(price)} → €{net_eur:.2f} ({gain:+.2f}€ netti)."
+        await conn.execute("DELETE FROM monetise_crypto_slots WHERE symbol = $1", sym)
+        crypto_market_state["slot_peaks"].pop(sym, None)
         await conn.execute(
             """
             UPDATE monetise_btc_mission
-            SET status = 'IDLE', symbol = 'BTC', name = 'Bitcoin', btc_qty = 0.0, sats = 0,
-                entry_price_eur = 0.0, completed_steps_json = '[]',
-                recalc_count = 0, recalc_reason = '',
+            SET status = 'IDLE',
                 completed_missions_count = completed_missions_count + 1,
                 total_realized_gain_eur = total_realized_gain_eur + $1,
                 last_event_message = $2, updated_at = NOW()
@@ -872,9 +1075,9 @@ async def confirm_btc_sell(pool: asyncpg.Pool, lot_eur: float = 1.00, auto: bool
 
 async def set_btc_auto_sim(pool: asyncpg.Pool, enabled: bool) -> None:
     msg = (
-        "🤖 Auto-Simulazione Cripto 24/7 ATTIVA: scelgo la migliore cripto verificata e chiudo €1 → €1.01 in automatico."
+        f"🤖 Auto-Pilot Cripto 24/7 ATTIVO: ordini LIMIT Maker (0.25% fee), Trailing TP e fino a {MAX_CRYPTO_SLOTS} slot paralleli."
         if enabled
-        else "⏸️ Auto-Simulazione Cripto in PAUSA (modalità guidata manuale)."
+        else "⏸️ Auto-Pilot Cripto in PAUSA (modalità guidata manuale)."
     )
     async with pool.acquire() as conn:
         await conn.execute(
@@ -885,6 +1088,8 @@ async def set_btc_auto_sim(pool: asyncpg.Pool, enabled: bool) -> None:
 
 async def reset_btc_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[str, Any]:
     async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM monetise_crypto_slots")
+        crypto_market_state["slot_peaks"].clear()
         await conn.execute(
             """
             UPDATE monetise_btc_mission
@@ -899,130 +1104,161 @@ async def reset_btc_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[s
 
 
 async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, force: bool = False) -> Dict[str, Any]:
-    """Execute a real market order on Kraken Pro (hard-capped at MAX_KRAKEN_ORDER_EUR for safety)."""
+    """Execute real Maker LIMIT (0.25% fee) orders on Kraken Pro with up to MAX_CRYPTO_SLOTS parallel slots + Trailing TP."""
     if not crypto_market_state.get("kraken_connected"):
         return {"executed": False, "reason": "Kraken Pro non connesso"}
     now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
-    if not force and (now_ts - float(crypto_market_state.get("last_auto_attempt_ts", 0.0))) < 60.0:
+    if not force and (now_ts - float(crypto_market_state.get("last_auto_attempt_ts", 0.0))) < 45.0:
         return {"executed": False, "reason": "cooldown"}
 
     plan = await get_btc_plan_snapshot(pool, lot_eur)
     if not force and not plan.get("auto_sim_enabled"):
         return {"executed": False, "reason": "auto_disabled"}
 
-    action_type = plan.get("action_type")
-    if action_type not in ("BUY", "SELL", "SWITCH"):
-        return {"executed": False, "reason": "no_action"}
+    live_slots = list(plan.get("slots") or [])
+    open_by_sym = _open_orders_by_symbol()
 
-    crypto_market_state["last_auto_attempt_ts"] = now_ts
-
-    if action_type == "BUY":
-        # HARD SAFETY GUARD: never buy if ANY real crypto holding worth > €1.00 already exists on Kraken!
-        for held_sym, held_amt in (crypto_market_state.get("kraken_balances") or {}).items():
-            held_p = float((crypto_market_state["coins"].get(held_sym) or {}).get("price") or 0.0)
-            if held_amt * held_p >= 1.00:
-                return {"executed": False, "reason": f"Posizione {held_sym} già aperta su Kraken — doppio acquisto bloccato"}
-        sym = plan.get("symbol", "")
+    # PRIORITY 1: SELL any slot whose Trailing Take-Profit triggered!
+    sell_slot = next((s for s in live_slots if s.get("trailing_should_sell") and not open_by_sym.get(s["symbol"])), None)
+    if sell_slot:
+        sym = sell_slot["symbol"]
         coin = crypto_market_state["coins"].get(sym)
         if not coin:
             return {"executed": False, "error": f"Coppia non trovata: {sym}"}
-        price = float(coin["price"])
-        ordermin = float(coin.get("ordermin") or 0.0)
-        lot_dec = int(coin.get("lot_decimals") or 4)
-        eff_lot = min(MAX_KRAKEN_ORDER_EUR, max(lot_eur, float(coin.get("min_eur") or 1.0) * 1.03))
-        vol = max(ordermin * 1.02, eff_lot / price)
-        # Round up to lot_decimals
-        factor = 10 ** min(8, lot_dec)
-        vol = math.ceil(vol * factor) / factor
-        est_cost = round(vol * price, 2)
-        if est_cost > MAX_KRAKEN_ORDER_EUR:
-            return {"executed": False, "error": f"Costo €{est_cost:.2f} supera il tetto di sicurezza €{MAX_KRAKEN_ORDER_EUR:.2f}"}
-
-        res = await place_kraken_market_order(coin["pair"], "buy", vol, lot_dec)
-        if not res.get("ok"):
-            err = res.get("error", "Errore Kraken")
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE monetise_btc_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
-                    f"⚠️ Ordine Kraken non eseguito ({coin['name']}): {err[:140]}",
-                )
-            return {"executed": False, "error": err}
-
-        await poll_kraken_balances()
-        actual_qty = float(crypto_market_state["kraken_balances"].get(sym) or vol)
-        # Include the real Kraken buy fee so goal_eur guarantees >= +€0.01 REAL net gain after BOTH fees
-        actual_eur = round(est_cost * (1.0 + CRYPTO_FEE_PCT / 100.0), 2)
-        goal_eur = round(actual_eur + 0.01, 2)
-        sats = int(round(actual_qty * 100_000_000)) if sym == "BTC" else 0
-        step1 = {
-            "step_num": 1,
-            "status": "DONE",
-            "action": "BUY",
-            "symbol": sym,
-            "name": coin["name"],
-            "instruction": f"🤖 Comprato su Kraken Pro €{actual_eur:.2f} di {coin['name']} ({sym})",
-            "detail": f"Ordine market reale eseguito: {actual_qty:.6f} {sym} a {_fmt_price(price)}.",
-            "progress_pct": 100,
-        }
-        msg = f"🤖 Acquisto reale eseguito su Kraken Pro: €{actual_eur:.2f} di {coin['name']} ({actual_qty:.6f} {sym})! Target vendita ≥ €{goal_eur:.2f}."
-        async with pool.acquire() as conn:
-            await conn.execute(
-                """
-                UPDATE monetise_btc_mission
-                SET status = 'HOLDING', symbol = $1, name = $2, btc_qty = $3, sats = $4,
-                    entry_price_eur = $5, initial_eur = $6, goal_eur = $7, started_at = NOW(),
-                    completed_steps_json = $8, recalc_count = 0, recalc_reason = '',
-                    last_event_message = $9, updated_at = NOW()
-                WHERE id = 1
-                """,
-                sym, coin["name"], actual_qty, sats, price, actual_eur, goal_eur, json.dumps([step1]), msg,
-            )
-        return {"executed": True, "action": "BUY", "symbol": sym, "message": msg}
-
-    if action_type == "SELL":
-        sym = plan.get("symbol", "")
-        coin = crypto_market_state["coins"].get(sym)
-        if not coin:
-            return {"executed": False, "error": f"Coppia non trovata: {sym}"}
+        crypto_market_state["last_auto_attempt_ts"] = now_ts
         await poll_kraken_balances()
         held_qty = float(crypto_market_state["kraken_balances"].get(sym) or 0.0)
         if held_qty <= 0:
             return {"executed": False, "error": f"Nessun saldo {sym} trovato su Kraken Pro"}
         lot_dec = int(coin.get("lot_decimals") or 4)
+        pair_dec = int(coin.get("pair_decimals") or 3)
         factor = 10 ** min(8, lot_dec)
         sell_vol = math.floor(held_qty * factor) / factor
-        res = await place_kraken_market_order(coin["pair"], "sell", sell_vol, lot_dec)
+        ask_price = float(coin.get("ask") or coin["price"])
+
+        # Place post-only LIMIT SELL at best ask (0.25% Maker fee), with market fallback if book moves fast
+        res = await place_kraken_limit_order(
+            coin["pair"], "sell", sell_vol, ask_price, lot_dec, pair_dec, fallback_market=True
+        )
         if not res.get("ok"):
             return {"executed": False, "error": res.get("error", "Errore vendita Kraken")}
 
-        exit_eur = float(plan.get("current_value_eur") or plan.get("goal_eur") or 1.01)
-        gain = round(exit_eur - float(plan.get("start_eur") or 1.00), 2)
-        msg = f"🎉 Vendita reale eseguita su Kraken Pro: {coin['name']} ({sym}) → €{exit_eur:.2f} ({gain:+.2f}€ netti)!"
+        exit_eur = float(sell_slot["current_value_eur"])
+        start_eur = float(sell_slot["start_eur"])
+        if res.get("mode") == "market":
+            # Filled immediately via market fallback
+            gain = round(exit_eur - start_eur, 2)
+            msg = f"🎉 Vendita Trailing TP eseguita su Kraken Pro: {coin['name']} ({sym}) → €{exit_eur:.2f} ({gain:+.2f}€ netti)!"
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM monetise_crypto_slots WHERE symbol = $1", sym)
+                crypto_market_state["slot_peaks"].pop(sym, None)
+                await conn.execute(
+                    """
+                    UPDATE monetise_btc_mission
+                    SET completed_missions_count = completed_missions_count + 1,
+                        total_realized_gain_eur = total_realized_gain_eur + $1,
+                        last_event_message = $2, updated_at = NOW()
+                    WHERE id = 1
+                    """,
+                    gain, msg,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
+                    VALUES ('crypto', 'Kraken Pro', $1, $2, $3, $4, $5)
+                    """,
+                    f"{coin['name']} ({sym})", start_eur, exit_eur, gain, msg,
+                )
+            await poll_kraken_balances()
+            return {"executed": True, "action": "SELL", "symbol": sym, "message": msg}
+
+        # Placed as post-only LIMIT Maker sell on the order book (will be synced by sync_kraken_slots on fill)
+        crypto_market_state["pending_sells"][sym] = {
+            "start_eur": start_eur,
+            "est_exit": exit_eur,
+            "name": coin["name"],
+        }
+        msg = f"📋 Ordine vendita LIMIT Maker (0.25% fee) inserito su Kraken Pro: {sell_vol} {sym} a {_fmt_price(ask_price)}!"
         async with pool.acquire() as conn:
             await conn.execute(
-                """
-                UPDATE monetise_btc_mission
-                SET status = 'IDLE', symbol = 'BTC', name = 'Bitcoin', btc_qty = 0.0, sats = 0,
-                    entry_price_eur = 0.0, completed_steps_json = '[]',
-                    recalc_count = 0, recalc_reason = '',
-                    completed_missions_count = completed_missions_count + 1,
-                    total_realized_gain_eur = total_realized_gain_eur + $1,
-                    last_event_message = $2, updated_at = NOW()
-                WHERE id = 1
-                """,
-                gain, msg,
-            )
-            await conn.execute(
-                """
-                INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
-                VALUES ('crypto', 'Kraken Pro', $1, $2, $3, $4, $5)
-                """,
-                f"{coin['name']} ({sym})", float(plan.get("start_eur") or 1.0), exit_eur, gain, msg,
+                "UPDATE monetise_btc_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+                msg,
             )
         await poll_kraken_balances()
-        return {"executed": True, "action": "SELL", "symbol": sym, "message": msg}
+        return {"executed": True, "action": "SELL_LIMIT", "symbol": sym, "message": msg}
 
-    return {"executed": False, "reason": "unhandled"}
+    # PRIORITY 2: BUY a new verified dip coin if we have a free slot (< MAX_CRYPTO_SLOTS) and EUR cash
+    held_syms = {s["symbol"] for s in live_slots}
+    # Also include any real Kraken holding >= €1.00 as occupied
+    for h_sym, h_amt in (crypto_market_state.get("kraken_balances") or {}).items():
+        h_p = float((crypto_market_state["coins"].get(h_sym) or {}).get("price") or 0.0)
+        if h_amt * h_p >= 1.00:
+            held_syms.add(h_sym)
+    open_buy_syms = {
+        sym for sym, ods in open_by_sym.items() if any(o.get("type") == "buy" for o in ods)
+    }
+    occupied_slots = len(held_syms | open_buy_syms)
+    if occupied_slots >= MAX_CRYPTO_SLOTS:
+        return {"executed": False, "reason": f"Tutti i {MAX_CRYPTO_SLOTS} slot Cripto sono occupati"}
+
+    candidates = _score_crypto_candidates(lot_eur)
+    pick = next(
+        (c for c in candidates if c["is_dip"] and c["symbol"] not in held_syms and c["symbol"] not in open_buy_syms),
+        None,
+    )
+    if not pick:
+        return {"executed": False, "reason": "Nessuna nuova cripto verificata a sconto"}
+
+    sym = pick["symbol"]
+    coin = crypto_market_state["coins"].get(sym)
+    if not coin:
+        return {"executed": False, "error": f"Coppia non trovata: {sym}"}
+
+    bid_price = float(coin.get("bid") or coin["price"])
+    ordermin = float(coin.get("ordermin") or 0.0)
+    lot_dec = int(coin.get("lot_decimals") or 4)
+    pair_dec = int(coin.get("pair_decimals") or 3)
+    eff_lot = min(MAX_KRAKEN_ORDER_EUR, max(lot_eur, float(coin.get("min_eur") or 1.0) * 1.03))
+    vol = max(ordermin * 1.02, eff_lot / bid_price)
+    factor = 10 ** min(8, lot_dec)
+    vol = math.ceil(vol * factor) / factor
+    est_cost = round(vol * bid_price, 2)
+    if est_cost > MAX_KRAKEN_ORDER_EUR:
+        return {"executed": False, "error": f"Costo €{est_cost:.2f} supera il tetto €{MAX_KRAKEN_ORDER_EUR:.2f}"}
+
+    eur_cash = crypto_market_state.get("kraken_eur_cash")
+    if eur_cash is not None and float(eur_cash) < est_cost + 0.10:
+        return {"executed": False, "reason": f"Cash EUR insufficiente su Kraken (€{float(eur_cash):.2f})"}
+
+    crypto_market_state["last_auto_attempt_ts"] = now_ts
+    # Post-only LIMIT BUY at best bid -> guaranteed 0.25% Maker fee (auto-cancelled if unfilled after 4 min)
+    res = await place_kraken_limit_order(
+        coin["pair"], "buy", vol, bid_price, lot_dec, pair_dec, fallback_market=False
+    )
+    if not res.get("ok"):
+        err = res.get("error", "Errore Kraken")
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE monetise_btc_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+                f"⚠️ Ordine LIMIT Maker non inserito ({coin['name']}): {err[:140]}",
+            )
+        return {"executed": False, "error": err}
+
+    crypto_market_state["pending_buys"][sym] = {
+        "price": bid_price,
+        "est_cost": est_cost,
+        "name": coin["name"],
+        "pair": coin["pair"],
+    }
+    msg = f"📋 Ordine acquisto LIMIT Maker (0.25% fee) inserito su Kraken Pro: €{est_cost:.2f} di {coin['name']} ({sym}) a {_fmt_price(bid_price)}!"
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE monetise_btc_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+            msg,
+        )
+    await poll_kraken_balances()
+    await sync_kraken_slots(pool)
+    return {"executed": True, "action": "BUY_LIMIT", "symbol": sym, "message": msg}
 
 
 async def run_btc_auto_sim_step(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[str, Any]:
@@ -1035,17 +1271,15 @@ async def run_btc_auto_sim_step(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Di
         await confirm_btc_buy(pool, lot_eur, auto=True, symbol=plan.get("symbol"))
         return {"executed": True, "action": "BUY", "symbol": plan.get("symbol")}
     if plan.get("action_type") == "SELL":
-        await confirm_btc_sell(pool, lot_eur, auto=True)
+        await confirm_btc_sell(pool, lot_eur, auto=True, symbol=plan.get("symbol"))
         return {"executed": True, "action": "SELL"}
-    if plan.get("action_type") == "SWITCH":
-        await confirm_btc_buy(pool, plan.get("current_value_eur") or lot_eur, auto=True, symbol=plan.get("symbol"))
-        return {"executed": True, "action": "SWITCH", "symbol": plan.get("symbol")}
     return {"executed": False}
 
 
 async def background_btc_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, broadcast_fn) -> None:
     await refresh_btc_market(include_history=True)
     await poll_kraken_balances()
+    await sync_kraken_slots(pool)
     await run_btc_auto_sim_step(pool, lot_eur=1.00)
     await broadcast_fn()
     tick = 0
@@ -1056,5 +1290,6 @@ async def background_btc_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, b
             tick += 1
             await refresh_btc_market(include_history=(tick % 45 == 0))
             await poll_kraken_balances()
+            await sync_kraken_slots(pool)
             await run_btc_auto_sim_step(pool, lot_eur=1.00)
             await broadcast_fn()
