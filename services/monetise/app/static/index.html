@@ -535,9 +535,12 @@
     <!-- MODE TABS -->
     <div class="mode-tabs" role="tablist">
       <button id="tab-btn-earnings" type="button" class="mode-tab" onclick="switchTab('earnings')">💰 Incassi</button>
-      <button id="tab-btn-fx" type="button" class="mode-tab active" onclick="switchTab('fx')">💱 Valute (Wise)</button>
-      <button id="tab-btn-stocks" type="button" class="mode-tab" onclick="switchTab('stocks')">📈 Azioni (€1 → €1.01)</button>
-      <button id="tab-btn-btc" type="button" class="mode-tab" onclick="switchTab('btc')">🪙 Cripto (€1 → €1.01)</button>
+      <button id="tab-btn-fx" type="button" class="mode-tab active" onclick="switchTab('fx')">💱 Valute</button>
+      <button id="tab-btn-stocks" type="button" class="mode-tab" onclick="switchTab('stocks')">📈 Azioni EU</button>
+      <button id="tab-btn-us_stocks" type="button" class="mode-tab" onclick="switchTab('us_stocks')">🇺🇸 Azioni USA</button>
+      <button id="tab-btn-commodities" type="button" class="mode-tab" onclick="switchTab('commodities')">🥇 Materie Prime</button>
+      <button id="tab-btn-etfs" type="button" class="mode-tab" onclick="switchTab('etfs')">📊 ETF EUR</button>
+      <button id="tab-btn-btc" type="button" class="mode-tab" onclick="switchTab('btc')">🪙 Cripto</button>
     </div>
 
     <!-- ==================== TAB 0: EARNINGS DASHBOARD ==================== -->
@@ -857,6 +860,11 @@
         </div>
       </details>
     </div>
+
+    <!-- ==================== TABS 4-6: US STOCKS, COMMODITIES, ETFS (TRADING 212 LIVE) ==================== -->
+    <div id="tab-us_stocks" class="tab-pane"></div>
+    <div id="tab-commodities" class="tab-pane"></div>
+    <div id="tab-etfs" class="tab-pane"></div>
   </main>
 
   <!-- Admin Token Modal (only triggered at /admin) -->
@@ -1051,16 +1059,15 @@
     }
 
     function switchTab(tab) {
-      activeTab = (tab === "stocks" || tab === "btc" || tab === "earnings") ? tab : "fx";
+      const valid = ["earnings", "fx", "stocks", "us_stocks", "commodities", "etfs", "btc"];
+      activeTab = valid.includes(tab) ? tab : "fx";
       localStorage.setItem("monetise_active_tab", activeTab);
-      document.getElementById("tab-earnings").classList.toggle("active", activeTab === "earnings");
-      document.getElementById("tab-fx").classList.toggle("active", activeTab === "fx");
-      document.getElementById("tab-stocks").classList.toggle("active", activeTab === "stocks");
-      document.getElementById("tab-btc").classList.toggle("active", activeTab === "btc");
-      document.getElementById("tab-btn-earnings").classList.toggle("active", activeTab === "earnings");
-      document.getElementById("tab-btn-fx").classList.toggle("active", activeTab === "fx");
-      document.getElementById("tab-btn-stocks").classList.toggle("active", activeTab === "stocks");
-      document.getElementById("tab-btn-btc").classList.toggle("active", activeTab === "btc");
+      for (const k of valid) {
+        const pane = document.getElementById("tab-" + k);
+        const btn = document.getElementById("tab-btn-" + k);
+        if (pane) pane.classList.toggle("active", activeTab === k);
+        if (btn) btn.classList.toggle("active", activeTab === k);
+      }
     }
 
     function showToast(msg, ok = true) {
@@ -1500,6 +1507,9 @@
 
       renderSlotsGrid("fx-slots-section", "fx-slots-title", "fx-slots-grid", plan.slots || [], plan.max_slots || 3, "Wise");
       renderStockPlan(data.stock_plan);
+      renderExtraT212Tab("tab-us_stocks", data.us_stocks_plan, "🇺🇸", "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Trailing TP · 2 Slot");
+      renderExtraT212Tab("tab-commodities", data.commodities_plan, "🥇", "Materie Prime ETC EUR (Oro, Argento, Rame, Petrolio) · Fee €0.00 · Trailing TP · 2 Slot");
+      renderExtraT212Tab("tab-etfs", data.etfs_plan, "📊", "ETF Indici & Settori EUR (S&P 500, Nasdaq, AI, Difesa) · Fee €0.00 · Trailing TP · 2 Slot");
       renderBtcPlan(data.btc_plan);
       renderEarnings(data.earnings);
     }
@@ -1527,7 +1537,7 @@
       unEl.textContent = `Non realizzato: ${fmtSigned(e.total_unrealized_pnl_eur)}`;
       unEl.className = "kpi-sub " + (e.total_unrealized_pnl_eur > 0 ? "pos" : (e.total_unrealized_pnl_eur < 0 ? "neg" : ""));
 
-      const iconMap = { crypto: "🪙", stocks: "📈", fx: "💱" };
+      const iconMap = { crypto: "🪙", stocks: "📈", us_stocks: "🇺🇸", commodities: "🥇", etfs: "📊", fx: "💱" };
       document.getElementById("earn-sections-grid").innerHTML = (e.sections || []).map((s) => `
         <div class="sec-card">
           <div class="sec-card-top">
@@ -1994,6 +2004,110 @@
       } catch (err) {
         showToast("Errore download CSV: " + err.message, true);
       }
+    }
+
+    function renderExtraT212Tab(paneId, plan, icon, subtitle) {
+      const pane = document.getElementById(paneId);
+      if (!pane || !plan) return;
+      const isAction = plan.action_status === "ACTION_NOW";
+      const slots = plan.slots || [];
+      const parked = plan.parked_slots || [];
+      const maxSlots = plan.max_slots || 2;
+      const stepsHtml = (plan.steps || []).map((st) => {
+        const badgeCls = st.status === "DONE" ? "done" : (st.status === "ACTION_NOW" ? "live" : "wait");
+        const badgeTxt = st.status === "DONE" ? "✅ FATTO" : (st.status === "ACTION_NOW" ? "👉 FAI ORA" : (st.status === "WAITING" ? "⏳ IN ATTESA" : "🔒 LIBERO"));
+        return `
+          <div class="step-card ${st.status === "DONE" ? "step-done" : (st.status === "ACTION_NOW" ? "step-now" : "")}">
+            <div class="step-num">${st.status === "DONE" ? "✓" : st.step_num}</div>
+            <div>
+              <div class="step-title">${st.instruction}</div>
+              <div class="step-detail">${st.detail}</div>
+              ${renderStepBars(st)}
+            </div>
+            <div class="step-badge-col"><span class="pill ${badgeCls}">${badgeTxt}</span></div>
+          </div>`;
+      }).join("");
+
+      const activeCards = slots.map((s) => {
+        const gain = Number((s.current_value_eur || 0) - (s.start_eur || 0));
+        const pnlPct = Number(s.pnl_pct || 0);
+        const pillHtml = s.trailing_armed
+          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING ATTIVO</span>`
+          : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`;
+        return `
+          <div class="sec-card">
+            <div class="sec-card-top">
+              <strong>${s.name} <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
+              ${pillHtml}
+            </div>
+            <div class="sec-row"><span style="color:var(--muted)">Investito → Live</span><strong class="mono">€${Number(s.start_eur||0).toFixed(2)} → €${Number(s.current_value_eur||0).toFixed(2)}</strong></div>
+            <div class="sec-row"><span style="color:var(--muted)">P&amp;L Netto</span><strong class="mono ${gain>=0?"pos":"neg"}">${gain>=0?"+":"-"}€${Math.abs(gain).toFixed(2)} (${pnlPct>=0?"+":""}${pnlPct.toFixed(2)}%)</strong></div>
+            <div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ €${Number(s.target_price_eur||0).toFixed(2)}</strong></div>
+            <div class="progress-bar-wrap" style="margin-top:0.55rem"><div class="progress-bar-fill ${s.trailing_armed?"live":""}" style="width:${Math.min(100,Math.max(2,Number(s.progress_pct||0)))}%"></div></div>
+          </div>`;
+      }).join("");
+
+      const parkedHtml = parked.length
+        ? `<div style="grid-column:1/-1;margin-top:0.35rem;padding:0.6rem 0.85rem;border-radius:10px;background:rgba(148,163,184,0.08);border:1px dashed var(--border);font-size:0.8rem;color:var(--muted)">
+            📦 <strong>Tornati nel mucchio</strong> (in portafoglio, rientrano appena tornano a salire):
+            ${parked.map((p) => `<span class="mono" style="margin-left:0.45rem;color:var(--text)">${p.name} (${Number(p.pnl_pct||0).toFixed(2)}%)</span>`).join(" · ")}
+          </div>`
+        : "";
+
+      const rowsHtml = (plan.stocks || []).map((s) => `
+        <tr>
+          <td><strong>${s.name}</strong> <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span> ${s.is_dip ? '<span class="pill live" style="margin-left:0.3rem;padding:0.1rem 0.45rem;font-size:0.66rem">VERDE</span>' : ''}</td>
+          <td class="mono">€${Number(s.price||0).toFixed(2)}</td>
+          <td class="mono ${s.change_pct>=0?"pos":"neg"}">${s.change_pct>=0?"+":""}${Number(s.change_pct||0).toFixed(2)}%</td>
+          <td class="mono" style="color:var(--cyan)">≥ €${Number(s.target_price||0).toFixed(2)} (+${Number(s.req_move_pct||0).toFixed(2)}%)</td>
+          <td class="mono">${s.hits_90d}/${s.total_days}g</td>
+          <td class="mono">${s.percentile_90d}%</td>
+        </tr>`).join("");
+
+      pane.innerHTML = `
+        <div class="info-note" style="border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.09)">
+          ${icon} <strong>${plan.category_label || ""} — Trading 212 LIVE Auto-Pilot:</strong> ${subtitle}
+        </div>
+        <section class="card hero-move ${isAction ? "state-action" : "state-wait"}">
+          <div class="hero-eyebrow">
+            <span class="pill ${isAction ? "live" : "wait"}"><span class="dot"></span> ${isAction ? "🟢 SEGNALE ATTIVO" : "⏳ MONITORAGGIO LIVE"}</span>
+            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trading 212 LIVE · Auto-Pilot ${plan.auto_trade_enabled ? "ON" : "OFF"}</span>
+          </div>
+          <h1 class="hero-title">${plan.headline}</h1>
+          <p class="hero-sub">${plan.subheadline}</p>
+          <div class="hero-footer">
+            <div class="mini-stats">
+              <div class="mini-stat"><span>Slot Attivi</span><strong class="mono">${slots.length}/${maxSlots}</strong></div>
+              <div class="mini-stat"><span>Valore Live</span><strong class="mono">€${Number(plan.current_value_eur||0).toFixed(2)}</strong></div>
+              <div class="mini-stat"><span>Strumenti</span><strong class="mono">${(plan.stocks||[]).length}</strong></div>
+            </div>
+            <button type="button" class="btn" onclick="refreshStocksNow()">↻ Aggiorna Trading 212</button>
+          </div>
+        </section>
+        ${(slots.length || parked.length) ? `
+        <section class="card">
+          <div class="steps-header" style="margin-bottom:0.75rem">
+            <h2>⚡ Slot Attivi in Salita (${slots.length}/${maxSlots} · ${plan.category_label})</h2>
+            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trailing Take-Profit attivo · Soglia -1.0%</span>
+          </div>
+          <div class="sec-grid" style="margin-bottom:0">${activeCards}${parkedHtml}</div>
+        </section>` : ""}
+        <section class="card">
+          <div class="steps-header">
+            <h2>🗺️ Prospetto ${plan.category_label}</h2>
+            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Solo rimbalzo verde ≥ +0.10%</span>
+          </div>
+          <div class="steps-list">${stepsHtml}</div>
+        </section>
+        <details class="advanced-box">
+          <summary>${icon} Mostra tutti i ${(plan.stocks||[]).length} strumenti monitorati (${plan.category_label})</summary>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>Strumento</th><th>Prezzo EUR</th><th>Oggi</th><th>Target ≥ €1.01</th><th>Toccato 90g</th><th>Posizione 90g</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </details>`;
     }
 
     async function boot() {

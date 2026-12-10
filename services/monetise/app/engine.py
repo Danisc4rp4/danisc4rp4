@@ -840,16 +840,29 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         "equity_curve": equity_curve,
         "multihop": multihop_report,
         "guided_plan": (gp := await get_guided_plan_snapshot()),
-        "stock_plan": (sp := await stocks.get_stock_plan_snapshot(pool, lot_eur)),
+        "stock_plan": (sp := (t212_plans := await _get_t212_all_plans(lot_eur))["stocks"]),
+        "commodities_plan": (cp := t212_plans["commodities"]),
+        "etfs_plan": (ep := t212_plans["etfs"]),
+        "us_stocks_plan": (up := t212_plans["us_stocks"]),
         "btc_plan": (bp := await bitcoin.get_btc_plan_snapshot(pool, lot_eur)),
-        "earnings": await get_earnings_dashboard(gp, sp, bp),
+        "earnings": await get_earnings_dashboard(gp, sp, bp, cp=cp, ep=ep, up=up),
     }
+
+
+async def _get_t212_all_plans(lot_eur: float) -> Dict[str, Dict[str, Any]]:
+    assert pool is not None
+    if market_state["rates"].get("USD"):
+        stocks.stock_market_state["eur_usd_rate"] = float(market_state["rates"]["USD"])
+    return await stocks.get_t212_category_plans(pool, lot_eur)
 
 
 async def get_earnings_dashboard(
     gp: Dict[str, Any],
     sp: Dict[str, Any],
     bp: Dict[str, Any],
+    cp: Dict[str, Any] | None = None,
+    ep: Dict[str, Any] | None = None,
+    up: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Unified earnings dashboard across Wise FX, Trading 212 Stocks, and Kraken Pro Crypto."""
     assert pool is not None
@@ -865,6 +878,9 @@ async def get_earnings_dashboard(
 
     fx_slots = list(gp.get("slots") or []) + list(gp.get("parked_slots") or [])
     st_slots = list(sp.get("slots") or []) + list(sp.get("parked_slots") or [])
+    cp_slots = list((cp or {}).get("slots") or []) + list((cp or {}).get("parked_slots") or [])
+    ep_slots = list((ep or {}).get("slots") or []) + list((ep or {}).get("parked_slots") or [])
+    up_slots = list((up or {}).get("slots") or []) + list((up or {}).get("parked_slots") or [])
     cr_slots = list(bp.get("slots") or []) + list(bp.get("parked_slots") or [])
 
     def _fmt_slots(slots_list: List[Dict[str, Any]], max_s: int, use_name: bool = False, empty_txt: str = "Nessuna") -> str:
@@ -873,31 +889,43 @@ async def get_earnings_dashboard(
         labels = [str(s.get("name") if use_name else s.get("symbol")) for s in slots_list]
         return f"{', '.join(labels)} ({len(slots_list)}/{max_s})"
 
+    def _cat_open(slots_list: List[Dict[str, Any]]) -> tuple[float, float]:
+        if not slots_list:
+            return 0.0, 0.0
+        val = round(sum(float(s.get("current_value_eur") or 0.0) for s in slots_list), 2)
+        cost = round(sum(float(s.get("start_eur") or 0.0) for s in slots_list), 2)
+        return val, round(val - cost, 2)
+
     fx_gain = round(float(gp.get("total_realized_gain_eur") or 0.0), 2)
     fx_cycles = int(gp.get("completed_missions_count") or 0)
-    fx_open = round(sum(float(s.get("current_value_eur") or 0.0) for s in fx_slots), 2) if fx_slots else (
-        round(float(gp.get("current_value_eur") or 0.0), 2) if gp.get("mode") == "ACTIVE_MISSION" else 0.0
-    )
-    fx_start = round(sum(float(s.get("start_eur") or 0.0) for s in fx_slots), 2) if fx_slots else float(gp.get("start_eur") or 0.0)
-    fx_unreal = round(fx_open - fx_start, 2) if fx_open > 0 else 0.0
+    fx_open, fx_unreal = _cat_open(fx_slots)
 
     st_gain = round(float(sp.get("total_realized_gain_eur") or 0.0), 2)
     st_cycles = int(sp.get("completed_missions_count") or 0)
-    st_open = round(float(sp.get("current_value_eur") or 0.0), 2) if (st_slots or sp.get("mode") == "ACTIVE_MISSION") else 0.0
-    st_unreal = round(st_open - float(sp.get("start_eur") or 0.0), 2) if st_open > 0 else 0.0
+    st_open, st_unreal = _cat_open(st_slots)
+    cp_open, cp_unreal = _cat_open(cp_slots)
+    ep_open, ep_unreal = _cat_open(ep_slots)
+    up_open, up_unreal = _cat_open(up_slots)
+
+    cat_hist_gain: Dict[str, float] = {"commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0}
+    cat_hist_cycles: Dict[str, int] = {"commodities": 0, "etfs": 0, "us_stocks": 0}
+    for r in hist_rows:
+        sec_k = str(r["section"] or "")
+        if sec_k in cat_hist_gain:
+            cat_hist_gain[sec_k] = round(cat_hist_gain[sec_k] + float(r["gain_eur"]), 2)
+            cat_hist_cycles[sec_k] += 1
 
     cr_gain = round(float(bp.get("total_realized_gain_eur") or 0.0), 2)
     cr_cycles = int(bp.get("completed_missions_count") or 0)
-    cr_open = round(float(bp.get("current_value_eur") or 0.0), 2) if (cr_slots or bp.get("mode") == "ACTIVE_MISSION") else 0.0
-    cr_unreal = round(cr_open - float(bp.get("start_eur") or 0.0), 2) if cr_open > 0 else 0.0
+    cr_open, cr_unreal = _cat_open(cr_slots)
 
     st_is_real = bool(sp.get("t212_connected") and sp.get("t212_env") == "live")
     total_realized = round(fx_gain + st_gain + cr_gain, 2)
     real_money_gain = round(fx_gain + cr_gain + (st_gain if st_is_real else 0.0), 2)
     demo_gain = 0.0 if st_is_real else st_gain
     total_cycles = fx_cycles + st_cycles + cr_cycles
-    total_open_eur = round(fx_open + st_open + cr_open, 2)
-    total_unrealized = round(fx_unreal + st_unreal + cr_unreal, 2)
+    total_open_eur = round(fx_open + st_open + cp_open + ep_open + up_open + cr_open, 2)
+    total_unrealized = round(fx_unreal + st_unreal + cp_unreal + ep_unreal + up_unreal + cr_unreal, 2)
 
     history = [
         {
@@ -950,7 +978,7 @@ async def get_earnings_dashboard(
             },
             {
                 "key": "stocks",
-                "title": "Azioni (Trading 212)",
+                "title": "Azioni EU (Trading 212)",
                 "badge": "LIVE REALE" if st_is_real else ("DEMO AUTO" if sp.get("t212_connected") else "GUIDATA"),
                 "is_real": st_is_real,
                 "cycles": st_cycles,
@@ -958,6 +986,42 @@ async def get_earnings_dashboard(
                 "open_asset": _fmt_slots(st_slots, int(sp.get("max_slots") or 3), use_name=True, empty_txt="Nessuna"),
                 "open_value_eur": st_open,
                 "unrealized_pnl_eur": st_unreal,
+                "auto_pilot": bool(sp.get("auto_trade_enabled")),
+            },
+            {
+                "key": "us_stocks",
+                "title": "Azioni USA (Trading 212)",
+                "badge": "LIVE REALE" if st_is_real else "GUIDATA",
+                "is_real": st_is_real,
+                "cycles": cat_hist_cycles["us_stocks"],
+                "realized_gain_eur": cat_hist_gain["us_stocks"],
+                "open_asset": _fmt_slots(up_slots, 2, use_name=True, empty_txt="Nessuna"),
+                "open_value_eur": up_open,
+                "unrealized_pnl_eur": up_unreal,
+                "auto_pilot": bool(sp.get("auto_trade_enabled")),
+            },
+            {
+                "key": "commodities",
+                "title": "Materie Prime (Trading 212)",
+                "badge": "LIVE REALE" if st_is_real else "GUIDATA",
+                "is_real": st_is_real,
+                "cycles": cat_hist_cycles["commodities"],
+                "realized_gain_eur": cat_hist_gain["commodities"],
+                "open_asset": _fmt_slots(cp_slots, 2, use_name=True, empty_txt="Nessuna"),
+                "open_value_eur": cp_open,
+                "unrealized_pnl_eur": cp_unreal,
+                "auto_pilot": bool(sp.get("auto_trade_enabled")),
+            },
+            {
+                "key": "etfs",
+                "title": "ETF EUR (Trading 212)",
+                "badge": "LIVE REALE" if st_is_real else "GUIDATA",
+                "is_real": st_is_real,
+                "cycles": cat_hist_cycles["etfs"],
+                "realized_gain_eur": cat_hist_gain["etfs"],
+                "open_asset": _fmt_slots(ep_slots, 2, use_name=True, empty_txt="Nessuna"),
+                "open_value_eur": ep_open,
+                "unrealized_pnl_eur": ep_unreal,
                 "auto_pilot": bool(sp.get("auto_trade_enabled")),
             },
             {
