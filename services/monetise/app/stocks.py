@@ -869,8 +869,11 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                         msg,
                     )
                 return {"executed": True, "action": "BUY", "symbol": best["symbol"], "message": msg}
-            # If 404 ticker not found, place_t212_market_order added it to bad_tickers -> try next dip stock!
-            if res.get("status_code") == 404:
+            # If 404/400 ticker not found or instrument disabled, place_t212_market_order added it to bad_tickers -> try next dip stock!
+            err_low = str(res.get("error", "")).lower()
+            if res.get("status_code") in (400, 404) and any(
+                k in err_low for k in ("instrument", "ticker", "disabled", "not found", "precision")
+            ):
                 continue
             return {"executed": False, "error": res.get("error", "Errore acquisto")}
 
