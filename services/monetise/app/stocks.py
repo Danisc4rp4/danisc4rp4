@@ -74,7 +74,7 @@ TRADING212_ENV = os.getenv("TRADING212_ENV", "live").strip().lower()
 MAX_STOCK_ORDER_EUR = 1.15  # Strict hard safety cap per real Trading 212 order
 MAX_STOCK_SLOTS = 3         # Up to 3 active parallel €1 positions on DIFFERENT EUR stocks
 MAX_STOCK_TOTAL_SLOTS = 5   # Hard total cap including parked recovery positions (never sell at a loss!)
-STOCK_PARK_THRESHOLD_PCT = 2.5  # Below -2.5%: park slot in recovery & unlock a slot for another dip stock
+STOCK_PARK_THRESHOLD_PCT = 1.0  # Below -1.0%: park slot in recovery & unlock a slot for another dip stock
 TRADING212_BASE = (
     "https://live.trading212.com/api/v0"
     if TRADING212_ENV == "live"
@@ -609,7 +609,7 @@ def build_stock_guided_plan(
             })
         hold_recalc_note = (
             f"Ricalcolo #{primary['recalc_checks_done']} confermato ({pnl_pct:.2f}%): tenere {name} resta la scelta migliore "
-            f"(target €{target_sell_price:.2f} toccato {primary['hits_90d']}/{primary['total_days']}g). Barra resettata sul prossimo -3.5%."
+            f"(target €{target_sell_price:.2f} toccato {primary['hits_90d']}/{primary['total_days']}g). Barra resettata sul prossimo -{STOCK_PARK_THRESHOLD_PCT:.1f}%."
             if primary["recalc_checks_done"] >= 1
             else ""
         )
