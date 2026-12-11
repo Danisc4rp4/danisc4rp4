@@ -1836,7 +1836,7 @@
         const isAuto = !!sp.auto_trade_enabled;
         const envTxt = sp.t212_env === "live" ? "LIVE REALE" : "DEMO";
         infoNote.innerHTML = isAuto
-          ? `🤖 <strong>Trading 212 (${envTxt}) Auto-Pilot ATTIVO!</strong> 36 azioni europee EUR, fino a 3 slot paralleli con Trailing Take-Profit (tetto sicurezza max €1.15/slot).`
+          ? `🤖 <strong>Trading 212 (${envTxt}) Auto-Pilot ATTIVO!</strong> 36 azioni europee EUR, fino a 5 lotti indipendenti con Trailing Take-Profit (tetto sicurezza max €2.00/lotto).`
           : `🟢 <strong>Trading 212 (${envTxt}) connesso (Auto-Pilot in pausa).</strong> 36 azioni EUR · 3 slot · Trailing TP in <code>/admin</code>.`;
         if (!refreshBtn.disabled) refreshBtn.textContent = "↻ Controlla Trading 212 ora";
         if (adminToken) {

@@ -169,7 +169,7 @@ TRADING212_CREDS = (
     or os.getenv("TRADING212_API_KEY", "").strip()
 )
 TRADING212_ENV = os.getenv("TRADING212_ENV", "live").strip().lower()
-MAX_STOCK_ORDER_EUR = 1.15  # Strict hard safety cap per real Trading 212 order
+MAX_STOCK_ORDER_EUR = 2.00  # Strict hard safety cap per real Trading 212 order
 MAX_STOCK_SLOTS = 3         # Up to 3 active parallel €1 positions on DIFFERENT EUR stocks
 MAX_STOCK_TOTAL_SLOTS = 5   # Hard total cap including parked recovery positions (never sell at a loss!)
 STOCK_PARK_THRESHOLD_PCT = 1.0  # Below -1.0%: park slot in recovery & unlock a slot for another dip stock
