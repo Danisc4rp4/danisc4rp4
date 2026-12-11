@@ -747,7 +747,7 @@
       <section id="stock-slots-section" class="card" style="display:none">
         <div class="steps-header" style="margin-bottom:0.75rem">
           <h2 id="stock-slots-title">⚡ Slot Paralleli Attivi (Trading 212)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trailing Take-Profit attivo · Max 3 slot</span>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trailing Take-Profit attivo · Max 5 lotti</span>
         </div>
         <div id="stock-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
@@ -833,7 +833,7 @@
       <section id="btc-slots-section" class="card" style="display:none">
         <div class="steps-header" style="margin-bottom:0.75rem">
           <h2 id="btc-slots-title">⚡ Slot Paralleli Attivi (Kraken Pro)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Maker LIMIT 0.25% · Trailing TP · Max 3 slot</span>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Maker LIMIT 0.25% · Trailing TP · Max 5 lotti</span>
         </div>
         <div id="btc-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
@@ -1697,7 +1697,7 @@
         btcInfo.style.borderColor = "rgba(16, 185, 129, 0.45)";
         btcInfo.style.background = "rgba(16, 185, 129, 0.09)";
         btcInfo.innerHTML = bp.auto_sim_enabled
-          ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Ordini LIMIT Maker (fee 0.25%), Trailing Take-Profit e fino a 3 slot paralleli (tetto sicurezza max €3.50/ordine, prelievi disabilitati).`
+          ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Ordini LIMIT Maker (fee 0.25%), Trailing Take-Profit e fino a 5 lotti indipendenti (tetto sicurezza max €3.50/ordine, prelievi disabilitati).`
           : `🟢 <strong>Kraken Pro LIVE connesso!</strong> Ordini LIMIT Maker (0.25% fee) e Trailing TP pronti nell'area privata <code>/admin</code>.`;
       }
       if (adminToken) {
@@ -1765,7 +1765,7 @@
         `;
       }).join("");
 
-      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 3, "Kraken Pro", bp.parked_slots || []);
+      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 5, "Kraken Pro", bp.parked_slots || []);
 
       const sumEl = document.getElementById("btc-list-summary");
       if (sumEl && bp.coins) {
@@ -1837,7 +1837,7 @@
         const envTxt = sp.t212_env === "live" ? "LIVE REALE" : "DEMO";
         infoNote.innerHTML = isAuto
           ? `🤖 <strong>Trading 212 (${envTxt}) Auto-Pilot ATTIVO!</strong> 36 azioni europee EUR, fino a 5 lotti indipendenti con Trailing Take-Profit (tetto sicurezza max €2.00/lotto).`
-          : `🟢 <strong>Trading 212 (${envTxt}) connesso (Auto-Pilot in pausa).</strong> 36 azioni EUR · 3 slot · Trailing TP in <code>/admin</code>.`;
+          : `🟢 <strong>Trading 212 (${envTxt}) connesso (Auto-Pilot in pausa).</strong> 35 azioni EUR · 5 lotti · Trailing TP in <code>/admin</code>.`;
         if (!refreshBtn.disabled) refreshBtn.textContent = "↻ Controlla Trading 212 ora";
         if (adminToken) {
           autoBtn.style.display = "inline-flex";
@@ -1933,7 +1933,7 @@
         `;
       }).join("");
 
-      renderSlotsGrid("stock-slots-section", "stock-slots-title", "stock-slots-grid", sp.slots || [], sp.max_slots || 3, "Trading 212", sp.parked_slots || []);
+      renderSlotsGrid("stock-slots-section", "stock-slots-title", "stock-slots-grid", sp.slots || [], sp.max_slots || 5, "Trading 212", sp.parked_slots || []);
 
       const stSum = document.getElementById("stocks-list-summary");
       if (stSum && sp.stocks) {
