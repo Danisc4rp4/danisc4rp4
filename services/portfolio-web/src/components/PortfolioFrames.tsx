@@ -3,6 +3,13 @@
 import React, { memo, useEffect, useState } from "react";
 import { LANG_OPTIONS, LangCode, useI18n } from "@/lib/i18n";
 import {
+  localizeEducation,
+  localizeExperience,
+  localizeProfile,
+  localizeProject,
+  localizeSkillGroup,
+} from "@/lib/cvTranslations";
+import {
   educationSelectors,
   experienceSelectors,
   projectSelectors,
@@ -114,11 +121,12 @@ export const LiveTelemetryBar = memo(function LiveTelemetryBar() {
 });
 
 export const ProfileHeroFrame = memo(function ProfileHeroFrame() {
-  const { t } = useI18n();
-  const profile = useAppSelector((s) => s.profile);
+  const { lang, t } = useI18n();
+  const rawProfile = useAppSelector((s) => s.profile);
   const flashing = useFrameFlash("profile:1");
 
-  if (!profile) return null;
+  if (!rawProfile) return null;
+  const profile = localizeProfile(rawProfile, lang);
 
   return (
     <section className={`hero-card frame-box ${flashing ? "frame-flashing" : ""}`}>
@@ -223,10 +231,12 @@ const SkillGroupCardFrame = memo(function SkillGroupCardFrame({
 }: {
   id: number;
 }) {
-  const group = useAppSelector((s) => skillGroupSelectors.selectById(s, id));
+  const { lang } = useI18n();
+  const rawGroup = useAppSelector((s) => skillGroupSelectors.selectById(s, id));
   const flashing = useFrameFlash(`skill_groups:${id}`);
 
-  if (!group) return null;
+  if (!rawGroup) return null;
+  const group = localizeSkillGroup(rawGroup, lang);
 
   return (
     <div className={`card frame-box ${flashing ? "frame-flashing" : ""}`}>
@@ -279,11 +289,12 @@ const ProjectCardFrame = memo(function ProjectCardFrame({
 }: {
   id: number;
 }) {
-  const { t } = useI18n();
-  const project = useAppSelector((s) => projectSelectors.selectById(s, id));
+  const { lang, t } = useI18n();
+  const rawProject = useAppSelector((s) => projectSelectors.selectById(s, id));
   const flashing = useFrameFlash(`projects:${id}`);
 
-  if (!project) return null;
+  if (!rawProject) return null;
+  const project = localizeProject(rawProject, lang);
 
   return (
     <article className={`card project-card frame-box ${flashing ? "frame-flashing" : ""}`}>
@@ -355,11 +366,12 @@ const ExperienceCardFrame = memo(function ExperienceCardFrame({
 }: {
   id: number;
 }) {
-  const { t } = useI18n();
-  const exp = useAppSelector((s) => experienceSelectors.selectById(s, id));
+  const { lang, t } = useI18n();
+  const rawExp = useAppSelector((s) => experienceSelectors.selectById(s, id));
   const flashing = useFrameFlash(`experiences:${id}`);
 
-  if (!exp) return null;
+  if (!rawExp) return null;
+  const exp = localizeExperience(rawExp, lang);
 
   return (
     <article className={`card timeline-card frame-box ${flashing ? "frame-flashing" : ""}`}>
@@ -427,10 +439,12 @@ const EducationCardFrame = memo(function EducationCardFrame({
 }: {
   id: number;
 }) {
-  const edu = useAppSelector((s) => educationSelectors.selectById(s, id));
+  const { lang } = useI18n();
+  const rawEdu = useAppSelector((s) => educationSelectors.selectById(s, id));
   const flashing = useFrameFlash(`educations:${id}`);
 
-  if (!edu) return null;
+  if (!rawEdu) return null;
+  const edu = localizeEducation(rawEdu, lang);
 
   return (
     <div className={`card frame-box ${flashing ? "frame-flashing" : ""}`}>
