@@ -1173,7 +1173,12 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
         if res.get("mode") == "market":
             # Filled immediately via market fallback
             gain = round(exit_eur - start_eur, 2)
-            msg = f"🎉 Vendita Trailing TP eseguita su Kraken Pro: {coin['name']} ({sym}) → €{exit_eur:.2f} ({gain:+.2f}€ netti)!"
+            peak_eur = max(float(sell_slot.get("peak_net_eur") or 0.0), float(sell_slot.get("exact_net_eur") or exit_eur))
+            drop_pct = ((peak_eur - float(sell_slot.get("exact_net_eur") or exit_eur)) / peak_eur * 100.0) if peak_eur > 0 else 0.0
+            msg = (
+                f"🎉 Vendita Trailing TP eseguita su Kraken Pro: {coin['name']} ({sym}) → €{exit_eur:.2f} (+€{gain:.2f} netti) "
+                f"· Picco €{peak_eur:.3f} → Inversione -{drop_pct:.2f}%!"
+            )
             async with pool.acquire() as conn:
                 await conn.execute("DELETE FROM monetise_crypto_slots WHERE symbol = $1", sym)
                 crypto_market_state["slot_peaks"].pop(sym, None)

@@ -607,6 +607,7 @@
                 <th>Sezione</th>
                 <th>Asset</th>
                 <th>Ingresso → Uscita</th>
+                <th>Verifica Trailing TP</th>
                 <th>Incasso Netto</th>
               </tr>
             </thead>
@@ -1056,12 +1057,12 @@
         earnH2[1].textContent = t("earn_ledger");
       }
       const earnTh = document.querySelectorAll("#tab-earnings thead th");
-      if (earnTh.length >= 5) {
+      if (earnTh.length >= 6) {
         earnTh[0].textContent = t("th_date");
         earnTh[1].textContent = t("th_section");
         earnTh[2].textContent = t("th_asset");
         earnTh[3].textContent = t("th_inout");
-        earnTh[4].textContent = t("th_net");
+        earnTh[5].textContent = t("th_net");
       }
       const fxH2 = document.querySelector("#tab-fx .steps-header h2");
       if (fxH2) fxH2.textContent = t("fx_roadmap");
@@ -1616,17 +1617,24 @@
       const tbody = document.getElementById("earn-history-tbody");
       const rows = e.history || [];
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:1.2rem">Nessun ciclo ancora registrato nello storico.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:1.2rem">Nessun ciclo ancora registrato nello storico.</td></tr>`;
       } else {
-        tbody.innerHTML = rows.map((r) => `
+        tbody.innerHTML = rows.map((r) => {
+          const m = String(r.note || "").match(/Picco €([0-9.]+) → Inversione -([0-9.]+)%/);
+          const tpCell = m
+            ? `<span class="mono" style="font-size:0.78rem;color:var(--cyan)">Picco €${m[1]} → <strong>-${m[2]}%</strong></span>`
+            : `<span style="font-size:0.76rem;color:var(--muted)">—</span>`;
+          return `
           <tr>
             <td class="mono" style="color:var(--muted)">${new Date(r.closed_at).toLocaleString("it-IT")}</td>
             <td><strong>${iconMap[r.section] || ""} ${r.venue}</strong></td>
             <td><strong>${r.asset}</strong></td>
             <td class="mono">€${r.start_eur.toFixed(2)} → €${r.exit_eur.toFixed(2)}</td>
+            <td>${tpCell}</td>
             <td class="mono ${r.gain_eur >= 0 ? "pos" : "neg"}"><strong>${fmtSigned(r.gain_eur)}</strong></td>
           </tr>
-        `).join("");
+        `;
+        }).join("");
       }
     }
 

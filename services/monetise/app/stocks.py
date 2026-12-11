@@ -1011,7 +1011,12 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                 await _clear_slot_peak(pool, sl["symbol"])
                 gain = round(max(0.01, sl["ppl_eur"] if sl["ppl_eur"] >= 0.01 else (sl["current_value_eur"] - sl["start_eur"])), 2)
                 exit_eur = round(sl["start_eur"] + gain, 2)
-                msg = f"🎉 Vendita Trailing TP su {env_label}: {sl['name']} ({sl['symbol']}) → €{exit_eur:.2f} (+€{gain:.2f} netti)!"
+                peak_eur = max(float(sl.get("peak_net_eur") or 0.0), float(sl.get("exact_value_eur") or exit_eur))
+                drop_pct = ((peak_eur - float(sl.get("exact_value_eur") or exit_eur)) / peak_eur * 100.0) if peak_eur > 0 else 0.0
+                msg = (
+                    f"🎉 Vendita Trailing TP su {env_label}: {sl['name']} ({sl['symbol']}) → €{exit_eur:.2f} (+€{gain:.2f} netti) "
+                    f"· Picco €{peak_eur:.3f} → Inversione -{drop_pct:.2f}%!"
+                )
                 async with pool.acquire() as conn:
                     await conn.execute(
                         """
