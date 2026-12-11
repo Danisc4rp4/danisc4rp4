@@ -49,6 +49,16 @@ SECTION_CYCLES_GAUGE = Gauge(
     "Total completed cycles per Monetise section (fx, stocks, crypto)",
     ["section"],
 )
+POSITION_PNL_GAUGE = Gauge(
+    "monetise_position_pnl_eur",
+    "Live position P&L in EUR from entry (0.00) to sale",
+    ["section", "asset"],
+)
+POSITION_PEAK_GAUGE = Gauge(
+    "monetise_position_peak_pnl_eur",
+    "Live Trailing Take-Profit peak P&L in EUR above entry",
+    ["section", "asset"],
+)
 
 
 class ConfigUpdate(BaseModel):
@@ -176,15 +186,44 @@ async def health():
 async def metrics():
     if engine.pool is not None:
         snap = await engine.get_portfolio_snapshot()
-        EQUITY_GAUGE.set(snap["summary"]["total_equity_eur"])
-        PNL_GAUGE.set(snap["summary"]["net_pnl_eur"])
-        FEES_GAUGE.set(snap["summary"]["total_fees_paid_eur"])
-        TRADES_GAUGE.set(snap["summary"]["trades_count"])
+        port = snap.get("portfolio") or snap.get("summary") or {}
+        EQUITY_GAUGE.set(float(port.get("total_equity_eur") or 0.0))
+        PNL_GAUGE.set(float(port.get("net_pnl_eur") or 0.0))
+        FEES_GAUGE.set(float(port.get("fees_paid_eur") or port.get("total_fees_paid_eur") or 0.0))
+        TRADES_GAUGE.set(int(port.get("trades_count") or 0))
         for ccy, rate in engine.market_state["rates"].items():
             FX_RATE_GAUGE.labels(currency=ccy).set(rate)
         for sec in (snap.get("earnings") or {}).get("sections", []):
             SECTION_GAIN_GAUGE.labels(section=sec["key"]).set(sec["realized_gain_eur"])
             SECTION_CYCLES_GAUGE.labels(section=sec["key"]).set(sec["cycles"])
+
+        # Clear closed positions so each wave terminates cleanly at the exact moment of sale!
+        POSITION_PNL_GAUGE.clear()
+        POSITION_PEAK_GAUGE.clear()
+        plan_map = [
+            ("fx", snap.get("guided_plan") or {}),
+            ("stocks", snap.get("stock_plan") or {}),
+            ("commodities", snap.get("commodities_plan") or {}),
+            ("etfs", snap.get("etfs_plan") or {}),
+            ("us_stocks", snap.get("us_stocks_plan") or {}),
+            ("crypto", snap.get("btc_plan") or {}),
+        ]
+        for sec_key, pl in plan_map:
+            all_sl = list(pl.get("slots") or []) + list(pl.get("parked_slots") or [])
+            for sl in all_sl:
+                asset_lbl = str(sl.get("name") or sl.get("symbol") or "unknown")
+                start_e = float(sl.get("start_eur") or 0.0)
+                exact_v = float(
+                    sl.get("exact_value_eur")
+                    or sl.get("exact_net_eur")
+                    or sl.get("current_value_eur")
+                    or start_e
+                )
+                pnl_e = round(exact_v - start_e, 4)
+                POSITION_PNL_GAUGE.labels(section=sec_key, asset=asset_lbl).set(pnl_e)
+                peak_v = float(sl.get("peak_net_eur") or 0.0)
+                if peak_v > start_e:
+                    POSITION_PEAK_GAUGE.labels(section=sec_key, asset=asset_lbl).set(round(peak_v - start_e, 4))
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 

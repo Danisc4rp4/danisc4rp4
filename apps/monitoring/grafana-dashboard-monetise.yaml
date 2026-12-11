@@ -7,20 +7,20 @@ data:
   danisc4rp4-monetise.json: |
     {
       "uid": "danisc4rp4-monetise",
-      "title": "Monetise · Live Multi-Asset P&L & Cycles",
+      "title": "Monetise · Live Multi-Asset P&L & Waves",
       "tags": ["monetise", "trading212", "kraken", "wise", "danisc4rp4"],
       "timezone": "browser",
       "schemaVersion": 39,
-      "version": 1,
+      "version": 2,
       "refresh": "15s",
       "editable": false,
-      "time": { "from": "now-24h", "to": "now" },
+      "time": { "from": "now-6h", "to": "now" },
       "panels": [
         {
           "id": 1,
           "type": "stat",
           "title": "Total Realized Gain (EUR)",
-          "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             { "expr": "sum(monetise_section_realized_gain_eur)", "refId": "A" }
@@ -45,7 +45,7 @@ data:
           "id": 2,
           "type": "stat",
           "title": "Completed Profit Cycles",
-          "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             { "expr": "sum(monetise_section_cycles_total)", "refId": "A" }
@@ -61,8 +61,8 @@ data:
         {
           "id": 3,
           "type": "stat",
-          "title": "Stocks Realized (Trading 212)",
-          "gridPos": { "h": 5, "w": 4, "x": 12, "y": 0 },
+          "title": "Trading 212 Realized (EUR)",
+          "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             { "expr": "monetise_section_realized_gain_eur{section=\"stocks\"}", "refId": "A" }
@@ -78,8 +78,8 @@ data:
         {
           "id": 4,
           "type": "stat",
-          "title": "Crypto Realized (Kraken Pro)",
-          "gridPos": { "h": 5, "w": 4, "x": 16, "y": 0 },
+          "title": "Kraken Pro Realized (EUR)",
+          "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             { "expr": "monetise_section_realized_gain_eur{section=\"crypto\"}", "refId": "A" }
@@ -95,8 +95,8 @@ data:
         {
           "id": 5,
           "type": "stat",
-          "title": "FX Realized (Wise)",
-          "gridPos": { "h": 5, "w": 4, "x": 20, "y": 0 },
+          "title": "Wise FX Realized (EUR)",
+          "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             { "expr": "monetise_section_realized_gain_eur{section=\"fx\"}", "refId": "A" }
@@ -110,10 +110,81 @@ data:
           }
         },
         {
+          "id": 9,
+          "type": "timeseries",
+          "title": "🌊 Onde P&L Posizioni Live (da €0.00 ingresso → +€0.015 Trailing TP → Vendita)",
+          "gridPos": { "h": 11, "w": 24, "x": 0, "y": 4 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "expr": "monetise_position_pnl_eur",
+              "legendFormat": "{{asset}} ({{section}})",
+              "refId": "A"
+            }
+          ],
+          "options": {
+            "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "max", "min"] },
+            "tooltip": { "mode": "multi", "sort": "desc" }
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyEUR",
+              "decimals": 3,
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "smooth",
+                "lineWidth": 2.5,
+                "fillOpacity": 12,
+                "spanNulls": false,
+                "showPoints": "auto",
+                "thresholdsStyle": { "mode": "dashed" }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "transparent", "value": null },
+                  { "color": "yellow", "value": 0 },
+                  { "color": "green", "value": 0.015 }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "🚀 Picco Massimo Trailing Take-Profit (€ sopra ingresso)",
+          "gridPos": { "h": 7, "w": 24, "x": 0, "y": 15 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "expr": "monetise_position_peak_pnl_eur",
+              "legendFormat": "Picco {{asset}} ({{section}})",
+              "refId": "A"
+            }
+          ],
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom" }
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyEUR",
+              "decimals": 3,
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 15,
+                "spanNulls": false
+              }
+            }
+          }
+        },
+        {
           "id": 6,
           "type": "timeseries",
           "title": "Cumulative Realized Gain by Section (EUR)",
-          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 5 },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 22 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             {
@@ -134,7 +205,7 @@ data:
           "id": 7,
           "type": "timeseries",
           "title": "Completed Profit Cycles by Section",
-          "gridPos": { "h": 9, "w": 12, "x": 12, "y": 5 },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 22 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             {
@@ -155,7 +226,7 @@ data:
           "id": 8,
           "type": "timeseries",
           "title": "Live EUR FX Rates (Wise / ECB)",
-          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 14 },
+          "gridPos": { "h": 7, "w": 24, "x": 0, "y": 30 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             {
