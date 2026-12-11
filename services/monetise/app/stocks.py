@@ -430,9 +430,13 @@ async def place_t212_market_order(t212_ticker: str, quantity: float, default_pre
         factor = 10 ** prec
         if q >= 0:
             return math.ceil(q * factor) / factor
+        # For full-position SELL orders, preserve exact broker quantity (up to 8 decimals)
+        # so we never leave sub-€1.00 dust that triggers Trading 212 `min-opened-position-exceeded`!
+        if prec >= 8:
+            return -round(abs(q), 8)
         return -math.floor(abs(q) * factor) / factor
 
-    prec = default_prec
+    prec = 8 if float(quantity) < 0 else default_prec
     try:
         async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
             for _attempt in range(2):
