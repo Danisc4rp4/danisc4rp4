@@ -900,13 +900,15 @@ async def get_earnings_dashboard(
     fx_cycles = int(gp.get("completed_missions_count") or 0)
     fx_open, fx_unreal = _cat_open(fx_slots)
 
-    st_gain = round(float(sp.get("total_realized_gain_eur") or 0.0), 2)
-    st_cycles = int(sp.get("completed_missions_count") or 0)
+    st_total_t212_gain = round(float(sp.get("total_realized_gain_eur") or 0.0), 2)
+    st_total_t212_cycles = int(sp.get("completed_missions_count") or 0)
     st_open, st_unreal = _cat_open(st_slots)
     cp_open, cp_unreal = _cat_open(cp_slots)
     ep_open, ep_unreal = _cat_open(ep_slots)
     up_open, up_unreal = _cat_open(up_slots)
 
+    # Split Trading 212 realized gains & cycles cleanly across EU Stocks, US Stocks, Commodities, and ETFs
+    # so the sum of all 6 section cards ALWAYS equals Total Realized Gain and Total Cycles!
     cat_hist_gain: Dict[str, float] = {"commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0}
     cat_hist_cycles: Dict[str, int] = {"commodities": 0, "etfs": 0, "us_stocks": 0}
     for r in hist_rows:
@@ -915,15 +917,20 @@ async def get_earnings_dashboard(
             cat_hist_gain[sec_k] = round(cat_hist_gain[sec_k] + float(r["gain_eur"]), 2)
             cat_hist_cycles[sec_k] += 1
 
+    other_t212_gain = round(sum(cat_hist_gain.values()), 2)
+    other_t212_cycles = sum(cat_hist_cycles.values())
+    st_gain = round(st_total_t212_gain - other_t212_gain, 2)
+    st_cycles = max(0, st_total_t212_cycles - other_t212_cycles)
+
     cr_gain = round(float(bp.get("total_realized_gain_eur") or 0.0), 2)
     cr_cycles = int(bp.get("completed_missions_count") or 0)
     cr_open, cr_unreal = _cat_open(cr_slots)
 
     st_is_real = bool(sp.get("t212_connected") and sp.get("t212_env") == "live")
-    total_realized = round(fx_gain + st_gain + cr_gain, 2)
-    real_money_gain = round(fx_gain + cr_gain + (st_gain if st_is_real else 0.0), 2)
-    demo_gain = 0.0 if st_is_real else st_gain
-    total_cycles = fx_cycles + st_cycles + cr_cycles
+    total_realized = round(fx_gain + st_gain + other_t212_gain + cr_gain, 2)
+    real_money_gain = round(fx_gain + cr_gain + (st_total_t212_gain if st_is_real else 0.0), 2)
+    demo_gain = 0.0 if st_is_real else st_total_t212_gain
+    total_cycles = fx_cycles + st_cycles + other_t212_cycles + cr_cycles
     total_open_eur = round(fx_open + st_open + cp_open + ep_open + up_open + cr_open, 2)
     total_unrealized = round(fx_unreal + st_unreal + cp_unreal + ep_unreal + up_unreal + cr_unreal, 2)
 
