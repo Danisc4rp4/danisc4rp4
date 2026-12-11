@@ -1,0 +1,84 @@
+"""Unit tests for shared Monetise quantitative trading core (`quant_core.py`)."""
+from app.quant_core import (
+    compute_entry_score,
+    compute_progress_pct,
+    compute_rolling_drawdown_bar,
+    compute_target_sell_price,
+    empirical_hit_stats,
+    evaluate_trailing_take_profit,
+    is_rebound_ready,
+    is_sell_ready,
+    percentile_rank,
+)
+
+
+def test_is_sell_ready_blocks_breakeven_rounding():
+    # €1.0351 would round to €1.04, but exact net gain is < €0.015 buffer -> MUST NOT SELL
+    assert not is_sell_ready(1.0351, 1.03)
+    assert not is_sell_ready(1.044, 1.03)
+    # >= start + 0.015 passes
+    assert is_sell_ready(1.046, 1.03)
+    # Broker ppl check overrides if broker reports < €0.01
+    assert not is_sell_ready(1.050, 1.03, broker_ppl_eur=0.00)
+    assert is_sell_ready(1.050, 1.03, broker_ppl_eur=0.01)
+
+
+def test_trailing_take_profit_never_sells_while_climbing():
+    # Below floor -> not armed
+    r0 = evaluate_trailing_take_profit(1.010, 1.00, 0.0)
+    assert not r0["armed"] and not r0["should_sell"]
+
+    # Crosses floor (+0.02) -> armed, holds while climbing
+    r1 = evaluate_trailing_take_profit(1.020, 1.00, 0.0)
+    assert r1["armed"] and not r1["should_sell"]
+    assert r1["new_peak_eur"] == 1.020
+
+    # Keeps climbing to 1.050 -> still holds, raises peak
+    r2 = evaluate_trailing_take_profit(1.050, 1.00, r1["new_peak_eur"])
+    assert r2["armed"] and not r2["should_sell"]
+    assert r2["new_peak_eur"] == 1.050
+
+    # Small breath (-0.25% from 1.050 -> 1.0474) -> holds (< 0.50% pullback)
+    r3 = evaluate_trailing_take_profit(1.0474, 1.00, r2["new_peak_eur"])
+    assert r3["armed"] and not r3["should_sell"]
+
+    # Reversal >= 0.50% from peak (1.050 -> 1.044) -> SELLS!
+    r4 = evaluate_trailing_take_profit(1.044, 1.00, r2["new_peak_eur"])
+    assert r4["armed"] and r4["should_sell"]
+
+
+def test_trailing_take_profit_protects_minimum_profit_floor():
+    # Peaked at 1.019, dips back to 1.016 (within 0.002 of 1.015 floor) -> SELLS to lock >= +€0.01!
+    r = evaluate_trailing_take_profit(1.016, 1.00, 1.019)
+    assert r["armed"] and r["should_sell"]
+
+
+def test_anti_falling_knife_rebound_guard():
+    assert not is_rebound_ready(-1.5)
+    assert not is_rebound_ready(0.0)
+    assert is_rebound_ready(0.25)
+    assert is_rebound_ready(2.50)
+    # Overextended spike blocked
+    assert not is_rebound_ready(7.50)
+
+    s_green = compute_entry_score(60, 15, day_change_pct=0.8)
+    s_red = compute_entry_score(60, 15, day_change_pct=-0.8)
+    assert s_green > s_red + 60
+
+
+def test_target_sell_price_and_progress_and_drawdown():
+    tp_no_fee = compute_target_sell_price(1.00, 1.0, exit_fee_pct=0.0)
+    assert tp_no_fee == 1.015
+    tp_fee = compute_target_sell_price(1.00, 1.0, exit_fee_pct=0.25)
+    assert tp_fee > 1.017
+
+    assert compute_progress_pct(1.0075, 1.00, 1.015) == 50
+    assert compute_progress_pct(1.59, 1.65, 1.59, inverse=True) == 99
+
+    dd = compute_rolling_drawdown_bar(-1.16, threshold_pct=1.0)
+    assert dd["recalc_checks_done"] == 1
+    assert dd["recalc_used_pct"] == 16
+
+    stats = empirical_hit_stats([1.0, 1.02, 1.05, 0.99], 1.02, "gte")
+    assert stats["hits_90d"] == 2
+    assert percentile_rank([10.0, 20.0, 30.0, 40.0], 20.0) == 50

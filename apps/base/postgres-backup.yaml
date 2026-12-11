@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-backups-pvc
+  namespace: danisc4rp4-apps
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-nightly-backup
+  namespace: danisc4rp4-apps
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pg-dump
+              image: postgres:16-alpine
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: portfolio-secrets
+                      key: DATABASE_URL
+              command:
+                - sh
+                - -c
+                - |
+                  set -euo pipefail
+                  TS=$(date -u +%Y%m%d-%H%M%S)
+                  OUT="/backups/portfolio-${TS}.sql.gz"
+                  echo "[backup] Dumping PostgreSQL to ${OUT}..."
+                  pg_dump "${DATABASE_URL}" | gzip -9 > "${OUT}"
+                  ls -lh "${OUT}"
+                  # Retain last 14 days of nightly backups
+                  find /backups -name "portfolio-*.sql.gz" -type f -mtime +14 -delete
+                  echo "[backup] Done. Current backups:"
+                  ls -lh /backups
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: postgres-backups-pvc

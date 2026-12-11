@@ -1130,6 +1130,9 @@ async def reset_btc_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[s
 
 async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, force: bool = False) -> Dict[str, Any]:
     """Execute real Maker LIMIT (0.25% fee) orders on Kraken Pro with up to MAX_CRYPTO_SLOTS parallel slots + Trailing TP."""
+    from . import engine as _eng
+    if not force and not _eng.is_trading_leader:
+        return {"executed": False, "reason": "standby_follower"}
     if not crypto_market_state.get("kraken_connected"):
         return {"executed": False, "reason": "Kraken Pro non connesso"}
     now_ts = dt.datetime.now(dt.timezone.utc).timestamp()

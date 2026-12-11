@@ -1,0 +1,80 @@
+name: CI · Test & Build Container Images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/**"
+      - ".github/workflows/ci-images.yaml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test-monetise:
+    name: Unit Tests (quant_core & syntax)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: pip install --no-cache-dir pytest
+      - name: Python syntax check
+        run: python -m py_compile services/monetise/app/*.py services/portfolio-api/app/*.py
+      - name: Run quant_core unit tests
+        env:
+          PYTHONPATH: services/monetise
+        run: pytest -v services/monetise/tests
+
+  build-and-push:
+    name: Build & Push (${{ matrix.service }})
+    needs: test-monetise
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [monetise, portfolio-api, portfolio-web]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU (arm64 support)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata & immutable tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/danisc4rp4/${{ matrix.service }}
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=latest
+
+      - name: Build & Push linux/arm64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/${{ matrix.service }}
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -4,6 +4,7 @@ resources:
   - namespace.yaml
   - portfolio-secrets.sops.yaml
   - postgres.yaml
+  - postgres-backup.yaml
   - portfolio-api.yaml
   - portfolio-web.yaml
   - monetise.yaml

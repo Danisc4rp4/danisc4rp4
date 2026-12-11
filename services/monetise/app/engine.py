@@ -51,6 +51,47 @@ FALLBACK_RATES: Dict[str, float] = {
 
 pool: asyncpg.Pool | None = None
 sse_clients: Set[asyncio.Queue] = set()
+is_trading_leader: bool = False
+LEADER_LOCK_KEY: int = 884422
+
+
+async def leader_election_loop(stop_event: asyncio.Event) -> None:
+    """Hold a PostgreSQL session advisory lock so ONLY ONE pod executes live trades during zero-downtime rollouts."""
+    global is_trading_leader
+    conn: asyncpg.Connection | None = None
+    try:
+        while not stop_event.is_set():
+            try:
+                if conn is None or conn.is_closed():
+                    is_trading_leader = False
+                    conn = await asyncpg.connect(DATABASE_URL)
+                if not is_trading_leader:
+                    acquired = await conn.fetchval("SELECT pg_try_advisory_lock($1)", LEADER_LOCK_KEY)
+                    if acquired:
+                        is_trading_leader = True
+                else:
+                    # Lightweight heartbeat to ensure session is alive
+                    await conn.fetchval("SELECT 1")
+            except Exception:
+                is_trading_leader = False
+                if conn is not None:
+                    try:
+                        await conn.close()
+                    except Exception:
+                        pass
+                    conn = None
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=3.0)
+            except asyncio.TimeoutError:
+                pass
+    finally:
+        is_trading_leader = False
+        if conn is not None and not conn.is_closed():
+            try:
+                await conn.fetchval("SELECT pg_advisory_unlock($1)", LEADER_LOCK_KEY)
+                await conn.close()
+            except Exception:
+                pass
 
 market_state: Dict[str, Any] = {
     "base": "EUR",

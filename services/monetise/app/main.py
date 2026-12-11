@@ -94,6 +94,7 @@ async def lifespan(_app: FastAPI):
     await engine.init_db()
     assert engine.pool is not None
     stop_event = asyncio.Event()
+    leader_task = asyncio.create_task(engine.leader_election_loop(stop_event))
     worker = asyncio.create_task(engine.background_fx_worker(stop_event))
     stock_worker = asyncio.create_task(
         stocks.background_stock_worker(engine.pool, stop_event, engine.broadcast_snapshot)
@@ -105,6 +106,7 @@ async def lifespan(_app: FastAPI):
         yield
     finally:
         stop_event.set()
+        leader_task.cancel()
         worker.cancel()
         stock_worker.cancel()
         btc_worker.cancel()
@@ -177,6 +179,7 @@ async def health():
         "status": "ok",
         "service": "monetise",
         "pod": POD_NAME,
+        "trading_leader": engine.is_trading_leader,
         "wise_connected": engine.market_state["wise_connected"],
         "rates_updated_at": engine.market_state["updated_at"],
     }

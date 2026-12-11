@@ -986,6 +986,9 @@ async def set_stock_auto_trade(pool: asyncpg.Pool, enabled: bool) -> None:
 
 async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, force: bool = False) -> Dict[str, Any]:
     """Multi-slot (up to 3 parallel EUR stocks) + Trailing Take-Profit autopilot on Trading 212."""
+    from . import engine as _eng
+    if not force and not _eng.is_trading_leader:
+        return {"executed": False, "reason": "standby_follower"}
     if not stock_market_state.get("t212_connected") or not stock_market_state.get("t212_last_poll_ok"):
         return {"executed": False, "reason": "In attesa di risposta HTTP 200 da Trading 212"}
     env_label = "Trading 212 Live" if TRADING212_ENV == "live" else "Trading 212 Demo"
