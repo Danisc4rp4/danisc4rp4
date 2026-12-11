@@ -1,5 +1,6 @@
 """Unit tests for shared Monetise quantitative trading core (`quant_core.py`)."""
 from app.quant_core import (
+    can_open_additional_lot,
     compute_entry_score,
     compute_progress_pct,
     compute_rolling_drawdown_bar,
@@ -82,3 +83,17 @@ def test_target_sell_price_and_progress_and_drawdown():
     stats = empirical_hit_stats([1.0, 1.02, 1.05, 0.99], 1.02, "gte")
     assert stats["hits_90d"] == 2
     assert percentile_rank([10.0, 20.0, 30.0, 40.0], 20.0) == 50
+
+
+def test_can_open_additional_lot_grid_rules():
+    # No existing lot -> always allowed
+    assert can_open_additional_lot(10.0, [], min_drop_pct=2.0, max_lots_per_symbol=2)
+    # Near same price (9.90 vs 10.00 = -1.0% < 2.0%) -> reuse existing lot (False)
+    assert not can_open_additional_lot(9.90, [10.0], min_drop_pct=2.0, max_lots_per_symbol=2)
+    # Dropped significantly (9.50 vs 10.00 = -5.0% >= 2.0%) -> open independent lower lot (True!)
+    assert can_open_additional_lot(9.50, [10.0], min_drop_pct=2.0, max_lots_per_symbol=2)
+    # Already at max_lots_per_symbol=2 -> blocked (False)
+    assert not can_open_additional_lot(8.00, [10.0, 9.50], min_drop_pct=2.0, max_lots_per_symbol=2)
+    # Crypto requires >= 4.0% drop
+    assert not can_open_additional_lot(9.70, [10.0], min_drop_pct=4.0, max_lots_per_symbol=2)
+    assert can_open_additional_lot(9.50, [10.0], min_drop_pct=4.0, max_lots_per_symbol=2)

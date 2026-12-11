@@ -157,6 +157,30 @@ def is_rebound_ready(
     return min_green_pct <= chg <= max_chase_pct
 
 
+def can_open_additional_lot(
+    live_price: float,
+    existing_entry_prices: List[float],
+    min_drop_pct: float = 2.0,
+    max_lots_per_symbol: int = 2,
+) -> bool:
+    """Shared Multi-Lot Grid guard:
+    - If no existing lots on this symbol: allowed (True).
+    - If already at `max_lots_per_symbol`: blocked (False).
+    - If live price is at least `min_drop_pct` BELOW the lowest existing lot's entry price:
+      allowed (True) so we capture the rebound from the lower level as an independent lot!
+    - If live price is near an existing lot's entry price: blocked (False) — reuse the existing lot instead.
+    """
+    if not existing_entry_prices:
+        return True
+    if len(existing_entry_prices) >= max_lots_per_symbol:
+        return False
+    lowest_entry = min(float(p) for p in existing_entry_prices if float(p) > 0)
+    if lowest_entry <= 0 or live_price <= 0:
+        return False
+    drop_from_lowest_pct = ((lowest_entry - live_price) / lowest_entry) * 100.0
+    return drop_from_lowest_pct >= float(min_drop_pct)
+
+
 def compute_entry_score(
     hits_90d: int,
     percentile_90d: int,

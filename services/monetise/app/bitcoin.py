@@ -14,6 +14,7 @@ import asyncpg
 import httpx
 
 from .quant_core import (
+    can_open_additional_lot,
     compute_entry_score,
     compute_progress_pct,
     compute_rolling_drawdown_bar,
@@ -1240,8 +1241,21 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
         return {"executed": False, "reason": f"Slot Cripto pieni ({active_occupied}/{MAX_CRYPTO_SLOTS} attivi, {total_occupied}/{MAX_CRYPTO_TOTAL_SLOTS} totali)"}
 
     candidates = _score_crypto_candidates(lot_eur)
+    entries_by_sym: Dict[str, List[float]] = {}
+    for s in live_slots:
+        entries_by_sym.setdefault(s["symbol"], []).append(float(s["entry_price_eur"]))
     pick = next(
-        (c for c in candidates if c["is_dip"] and c["symbol"] not in held_syms and c["symbol"] not in open_buy_syms),
+        (
+            c for c in candidates
+            if c["is_dip"]
+            and c["symbol"] not in open_buy_syms
+            and can_open_additional_lot(
+                float(c["price"]),
+                entries_by_sym.get(c["symbol"]) or [],
+                min_drop_pct=4.0,
+                max_lots_per_symbol=2,
+            )
+        ),
         None,
     )
     if not pick:

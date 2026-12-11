@@ -10,6 +10,7 @@ import asyncpg
 import httpx
 
 from .quant_core import (
+    can_open_additional_lot,
     compute_entry_score,
     compute_progress_pct,
     compute_rolling_drawdown_bar,
@@ -191,6 +192,7 @@ stock_market_state: Dict[str, Any] = {
     "t212_total_eur": None,
     "t212_realized_pnl_eur": None,
     "slot_peaks": {},           # symbol -> peak_net_eur for Trailing Take-Profit
+    "open_lots": [],            # independent open lots from monetise_lots (venue='t212')
     "last_auto_attempt_ts": 0.0,
     "last_order_error": "",
     "bad_tickers": set(),       # tickers that returned 400 invalid ticker on T212
@@ -279,6 +281,27 @@ async def init_stock_tables(conn: asyncpg.Connection) -> None:
     )
     rows = await conn.fetch("SELECT symbol, peak_net_eur FROM monetise_slot_peaks WHERE section = 'stocks'")
     stock_market_state["slot_peaks"] = {r["symbol"]: float(r["peak_net_eur"]) for r in rows}
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS monetise_lots (
+            id SERIAL PRIMARY KEY,
+            venue TEXT NOT NULL,
+            category TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            t212_ticker TEXT NOT NULL DEFAULT '',
+            name TEXT NOT NULL DEFAULT '',
+            qty DOUBLE PRECISION NOT NULL,
+            entry_price_eur DOUBLE PRECISION NOT NULL,
+            cost_eur DOUBLE PRECISION NOT NULL,
+            peak_net_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+            status TEXT NOT NULL DEFAULT 'OPEN',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            closed_at TIMESTAMPTZ
+        );
+        """
+    )
+    lot_rows = await conn.fetch("SELECT * FROM monetise_lots WHERE venue = 't212' AND status = 'OPEN' ORDER BY id ASC")
+    stock_market_state["open_lots"] = [dict(r) for r in lot_rows]
 
 
 async def _save_slot_peak(pool: asyncpg.Pool, symbol: str, peak_eur: float) -> None:
@@ -484,6 +507,44 @@ async def detect_t212_changes(pool: asyncpg.Pool) -> Dict[str, Any]:
             "UPDATE monetise_stock_mission SET last_t212_snapshot_json = $1, updated_at = NOW() WHERE id = 1",
             json.dumps(curr_map),
         )
+        # Reconcile independent lots in `monetise_lots` with live Trading 212 portfolio
+        eur_usd = max(0.5, float(stock_market_state.get("eur_usd_rate") or 1.08))
+        open_rows = await conn.fetch("SELECT * FROM monetise_lots WHERE venue = 't212' AND status = 'OPEN' ORDER BY id ASC")
+        by_sym: Dict[str, List[Dict[str, Any]]] = {}
+        for r in open_rows:
+            by_sym.setdefault(r["symbol"], []).append(dict(r))
+
+        live_syms: set[str] = set()
+        for p in positions:
+            qty = float(p.get("quantity") or 0.0)
+            if qty <= 0:
+                continue
+            t212_ticker = str(p.get("ticker") or "")
+            meta = _match_t212_ticker(t212_ticker)
+            sym = meta["symbol"]
+            live_syms.add(sym)
+            if sym not in by_sym:
+                is_usd = (meta.get("currency") == "USD") or t212_ticker.endswith("_US_EQ")
+                raw_avg = float(p.get("averagePrice") or 0.0)
+                avg_eur = (raw_avg / eur_usd) if is_usd else raw_avg
+                cost_eur = round(qty * avg_eur, 2) if avg_eur > 0 else 1.00
+                await conn.execute(
+                    """
+                    INSERT INTO monetise_lots (venue, category, symbol, t212_ticker, name, qty, entry_price_eur, cost_eur, peak_net_eur, status)
+                    VALUES ('t212', $1, $2, $3, $4, $5, $6, $7, 0.0, 'OPEN')
+                    """,
+                    meta.get("category", "stocks"), sym, t212_ticker, meta["name"],
+                    round(qty, 8), round(avg_eur, 6), cost_eur,
+                )
+        # Close any DB lot whose symbol vanished completely from Trading 212
+        for sym, lots in by_sym.items():
+            if sym not in live_syms:
+                await conn.execute(
+                    "UPDATE monetise_lots SET status = 'CLOSED', closed_at = NOW() WHERE venue = 't212' AND symbol = $1 AND status = 'OPEN'",
+                    sym,
+                )
+        refreshed = await conn.fetch("SELECT * FROM monetise_lots WHERE venue = 't212' AND status = 'OPEN' ORDER BY id ASC")
+        stock_market_state["open_lots"] = [dict(r) for r in refreshed]
     return {"detected": False}
 
 
@@ -491,6 +552,7 @@ def _score_buy_candidates(
     lot_eur: float,
     exclude_symbols: set[str] | None = None,
     category: str = "stocks",
+    existing_entries: Dict[str, List[float]] | None = None,
 ) -> List[Dict[str, Any]]:
     cat_cfg = T212_CATEGORIES.get(category, T212_CATEGORIES["stocks"])
     lot = max(1.00, round(float(lot_eur), 2))
@@ -502,6 +564,7 @@ def _score_buy_candidates(
     # Include both buy & sell FX fees when computing safe target
     safe_goal_eur = (goal_eur + 0.005) / max(0.5, (1.0 - fx_fee_pct / 100.0) ** 2)
     excluded = exclude_symbols or set()
+    entries_map = existing_entries or {}
     bad_t = stock_market_state.get("bad_tickers") or set()
 
     candidates: List[Dict[str, Any]] = []
@@ -526,11 +589,19 @@ def _score_buy_candidates(
         stats = _empirical_hit_stats(history, target_price, "gte")
         pct_rank = int(q.get("percentile_90d", 50))
 
+        # Multi-lot grid rule: allow a 2nd independent lot ONLY if price dropped >= 2.0% below existing lot!
+        # Near the same price, reuse the existing lot instead of rebuying.
+        sym_entries = entries_map.get(meta["symbol"]) or []
+        lot_allowed = (
+            can_open_additional_lot(price_eur, sym_entries, min_drop_pct=2.0, max_lots_per_symbol=2)
+            if sym_entries
+            else (meta["symbol"] not in excluded)
+        )
         is_dip = (
             est_cost <= MAX_STOCK_ORDER_EUR
             and pct_rank <= 55
             and stats["hits_90d"] >= 8
-            and (meta["symbol"] not in excluded)
+            and lot_allowed
             and is_rebound_ready(float(q.get("change_pct") or 0.0), min_green_pct=0.10, max_chase_pct=4.00)
         )
         score = compute_entry_score(stats["hits_90d"], pct_rank, day_change_pct=float(q.get("change_pct") or 0.0))
@@ -565,75 +636,125 @@ def _score_buy_candidates(
 
 
 def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
-    """Build live multi-slot view directly from Trading 212's real /equity/portfolio."""
+    """Build live multi-lot slot view combining live Trading 212 prices with independent `monetise_lots`."""
     slots: List[Dict[str, Any]] = []
     peaks = stock_market_state.get("slot_peaks") or {}
     eur_usd = max(0.5, float(stock_market_state.get("eur_usd_rate") or 1.08))
+
+    # Index live broker positions by normalized symbol
+    pos_by_sym: Dict[str, Dict[str, Any]] = {}
     for p in (stock_market_state.get("t212_positions") or []):
-        qty = float(p.get("quantity") or 0.0)
-        if qty <= 0:
+        if float(p.get("quantity") or 0.0) <= 0:
             continue
-        t212_ticker = str(p.get("ticker") or "")
-        meta = _match_t212_ticker(t212_ticker)
+        meta = _match_t212_ticker(str(p.get("ticker") or ""))
+        pos_by_sym[meta["symbol"]] = {"pos": p, "meta": meta}
+
+    open_lots = list(stock_market_state.get("open_lots") or [])
+    # Group open lots by symbol to know if a symbol has multiple independent lots
+    lots_by_sym: Dict[str, List[Dict[str, Any]]] = {}
+    for lt in open_lots:
+        lots_by_sym.setdefault(lt["symbol"], []).append(lt)
+
+    # Fallback if DB lots haven't been synced yet: synthesize 1 lot per live broker position
+    if not open_lots:
+        for sym, info in pos_by_sym.items():
+            p, meta = info["pos"], info["meta"]
+            t212_ticker = str(p.get("ticker") or "")
+            is_usd = (meta.get("currency") == "USD") or t212_ticker.endswith("_US_EQ")
+            raw_avg = float(p.get("averagePrice") or 0.0)
+            avg_p = (raw_avg / eur_usd) if is_usd else raw_avg
+            qty = float(p.get("quantity") or 0.0)
+            lots_by_sym[sym] = [{
+                "id": None,
+                "category": meta.get("category", "stocks"),
+                "symbol": sym,
+                "t212_ticker": t212_ticker,
+                "name": meta["name"],
+                "qty": qty,
+                "entry_price_eur": avg_p,
+                "cost_eur": round(qty * avg_p, 2) if avg_p > 0 else 1.00,
+                "peak_net_eur": float(peaks.get(sym) or 0.0),
+            }]
+
+    for sym, sym_lots in lots_by_sym.items():
+        info = pos_by_sym.get(sym)
+        if not info:
+            continue
+        p, meta = info["pos"], info["meta"]
         pos_cat = meta.get("category", "stocks")
         if category is not None and pos_cat != category:
             continue
         cat_cfg = T212_CATEGORIES.get(pos_cat, T212_CATEGORIES["stocks"])
-        sym = meta["symbol"]
+        t212_ticker = str(p.get("ticker") or "")
         is_usd = (meta.get("currency") == "USD") or t212_ticker.endswith("_US_EQ")
-        raw_avg = float(p.get("averagePrice") or 0.0)
-        raw_cur = float(p.get("currentPrice") or raw_avg)
-        avg_p = (raw_avg / eur_usd) if is_usd else raw_avg
+        raw_cur = float(p.get("currentPrice") or p.get("averagePrice") or 0.0)
         cur_p = (raw_cur / eur_usd) if is_usd else raw_cur
-        # Trading 212 `ppl` is ALREADY denominated in account currency (EUR)!
-        ppl = float(p.get("ppl") or 0.0)
-        cost_eur = round(qty * avg_p, 2) if avg_p > 0 else 1.00
-        exact_val = qty * cur_p
-        val_eur = round(exact_val, 2)
-        goal_eur = round(cost_eur + 0.01, 2)
+        total_broker_qty = float(p.get("quantity") or 0.0)
+        total_broker_ppl = float(p.get("ppl") or 0.0)
+        multi = len(sym_lots) > 1
         exit_fee_pct = float(cat_cfg["fx_fee_pct"])
-        target_p = round(compute_target_sell_price(cost_eur, qty, exit_fee_pct=exit_fee_pct), 4)
-        pnl_pct = round(((cur_p - avg_p) / avg_p * 100.0), 2) if avg_p > 0 else 0.0
-        progress = compute_progress_pct(cur_p, avg_p, target_p, inverse=False)
         park_thr = float(cat_cfg["park_pct"])
-        dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=park_thr)
-        parked = pnl_pct <= -park_thr
-        peak = float(peaks.get(sym) or 0.0)
-        tp = evaluate_trailing_take_profit(exact_val * (1.0 - exit_fee_pct / 100.0), cost_eur, peak, broker_ppl_eur=ppl)
         q = stock_market_state["quotes"].get(sym) or {}
         hist_raw = list(q.get("history") or [])
         hist = [round(h / eur_usd, 4) for h in hist_raw] if is_usd else hist_raw
-        stats = _empirical_hit_stats(hist, target_p, "gte")
 
-        slots.append({
-            "symbol": sym,
-            "t212_ticker": t212_ticker,
-            "name": meta["name"],
-            "category": pos_cat,
-            "shares": round(qty, 5),
-            "entry_price": round(avg_p, 4),
-            "live_price": round(cur_p, 4),
-            "target_price": target_p,
-            "target_price_eur": target_p,
-            "start_eur": cost_eur,
-            "goal_eur": goal_eur,
-            "exact_value_eur": exact_val,
-            "current_value_eur": val_eur,
-            "ppl_eur": round(ppl, 2),
-            "pnl_pct": pnl_pct,
-            "progress_pct": 100 if tp["armed"] else progress,
-            "trailing_armed": tp["armed"],
-            "should_sell": tp["should_sell"],
-            "parked": parked,
-            "peak_net_eur": tp["new_peak_eur"],
-            "trailing_floor_eur": tp["trailing_floor_eur"],
-            "recalc_threshold_pct": dd["recalc_threshold_pct"],
-            "recalc_checks_done": dd["recalc_checks_done"],
-            "recalc_used_pct": dd["recalc_used_pct"],
-            "hits_90d": stats["hits_90d"],
-            "total_days": stats["total_days"],
-            "est_days": stats["est_days"],
-        })
+        for idx_lot, lt in enumerate(sym_lots, start=1):
+            qty = min(float(lt["qty"]), total_broker_qty) if multi else total_broker_qty
+            if qty <= 0:
+                continue
+            avg_p = float(lt["entry_price_eur"] or cur_p)
+            cost_eur = round(float(lt["cost_eur"] or (qty * avg_p)), 2)
+            exact_val = qty * cur_p
+            val_eur = round(exact_val, 2)
+            goal_eur = round(cost_eur + 0.01, 2)
+            target_p = round(compute_target_sell_price(cost_eur, qty, exit_fee_pct=exit_fee_pct), 4)
+            pnl_pct = round(((cur_p - avg_p) / avg_p * 100.0), 2) if avg_p > 0 else 0.0
+            progress = compute_progress_pct(cur_p, avg_p, target_p, inverse=False)
+            dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=park_thr)
+            parked = pnl_pct <= -park_thr
+            peak_key = f"{sym}#{lt['id']}" if lt.get("id") else sym
+            peak = max(float(lt.get("peak_net_eur") or 0.0), float(peaks.get(peak_key) or 0.0))
+            # For single-lot positions verify broker ppl; for independent 2nd lots use lot's own exact net value!
+            broker_ppl_arg = total_broker_ppl if not multi else None
+            tp = evaluate_trailing_take_profit(
+                exact_val * (1.0 - exit_fee_pct / 100.0), cost_eur, peak, broker_ppl_eur=broker_ppl_arg
+            )
+            stats = _empirical_hit_stats(hist, target_p, "gte")
+            # For partial sells on Trading 212, ensure remaining position stays >= €1.01 (no dust rejection!)
+            rem_val = (total_broker_qty - qty) * cur_p
+            can_sell_partial = (not multi) or (rem_val >= 1.01)
+
+            slots.append({
+                "lot_id": lt.get("id"),
+                "peak_key": peak_key,
+                "symbol": sym,
+                "t212_ticker": t212_ticker,
+                "name": f"{meta['name']} #{idx_lot}" if multi else meta["name"],
+                "category": pos_cat,
+                "shares": round(qty, 6),
+                "entry_price": round(avg_p, 4),
+                "live_price": round(cur_p, 4),
+                "target_price": target_p,
+                "target_price_eur": target_p,
+                "start_eur": cost_eur,
+                "goal_eur": goal_eur,
+                "exact_value_eur": exact_val,
+                "current_value_eur": val_eur,
+                "ppl_eur": round(total_broker_ppl if not multi else (exact_val - cost_eur), 2),
+                "pnl_pct": pnl_pct,
+                "progress_pct": 100 if tp["armed"] else progress,
+                "trailing_armed": tp["armed"],
+                "should_sell": bool(tp["should_sell"] and can_sell_partial),
+                "parked": parked,
+                "peak_net_eur": tp["new_peak_eur"],
+                "trailing_floor_eur": tp["trailing_floor_eur"],
+                "recalc_threshold_pct": dd["recalc_threshold_pct"],
+                "recalc_checks_done": dd["recalc_checks_done"],
+                "recalc_used_pct": dd["recalc_used_pct"],
+                "hits_90d": stats["hits_90d"],
+                "total_days": stats["total_days"],
+                "est_days": stats["est_days"],
+            })
     return slots
 
 
@@ -1002,16 +1123,23 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
     if not force and row and not bool(row["auto_trade_enabled"]):
         return {"executed": False, "reason": "auto_trade_disabled"}
 
-    # 1. Evaluate Trailing Take-Profit on ALL open slots
+    # 1. Evaluate Trailing Take-Profit on ALL open independent lots
     live_slots = _build_live_slots()
     for sl in live_slots:
-        if sl["trailing_armed"] and sl["peak_net_eur"] > float(stock_market_state["slot_peaks"].get(sl["symbol"], 0.0)):
-            await _save_slot_peak(pool, sl["symbol"], sl["peak_net_eur"])
+        pkey = sl.get("peak_key") or sl["symbol"]
+        if sl["trailing_armed"] and sl["peak_net_eur"] > float(stock_market_state["slot_peaks"].get(pkey, 0.0)):
+            await _save_slot_peak(pool, pkey, sl["peak_net_eur"])
+            if sl.get("lot_id"):
+                async with pool.acquire() as conn:
+                    await conn.execute("UPDATE monetise_lots SET peak_net_eur = $1 WHERE id = $2", float(sl["peak_net_eur"]), int(sl["lot_id"]))
         if sl["should_sell"]:
             stock_market_state["last_auto_attempt_ts"] = now_ts
             res = await place_t212_market_order(sl["t212_ticker"], -sl["shares"])
             if res.get("ok"):
-                await _clear_slot_peak(pool, sl["symbol"])
+                await _clear_slot_peak(pool, pkey)
+                if sl.get("lot_id"):
+                    async with pool.acquire() as conn:
+                        await conn.execute("UPDATE monetise_lots SET status = 'CLOSED', closed_at = NOW() WHERE id = $1", int(sl["lot_id"]))
                 gain = round(max(0.01, sl["ppl_eur"] if sl["ppl_eur"] >= 0.01 else (sl["current_value_eur"] - sl["start_eur"])), 2)
                 exit_eur = round(sl["start_eur"] + gain, 2)
                 peak_eur = max(float(sl.get("peak_net_eur") or 0.0), float(sl.get("exact_value_eur") or exit_eur))
@@ -1046,14 +1174,16 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
     if cash is not None and cash < 1.20:
         return {"executed": False, "reason": "Cash insufficiente per nuovo slot"}
 
-    held_syms = {s["symbol"] for s in live_slots}
+    entries_by_sym: Dict[str, List[float]] = {}
+    for s in live_slots:
+        entries_by_sym.setdefault(s["symbol"], []).append(float(s["entry_price"]))
     for cat in ("us_stocks", "commodities", "etfs", "stocks"):
         cat_cfg = T212_CATEGORIES[cat]
         cat_slots = [s for s in live_slots if s.get("category", "stocks") == cat]
         cat_active = [s for s in cat_slots if not s.get("parked")]
         if len(cat_active) >= int(cat_cfg["max_slots"]) or len(cat_slots) >= int(cat_cfg["max_total_slots"]):
             continue
-        cands = _score_buy_candidates(lot_eur, exclude_symbols=held_syms, category=cat)
+        cands = _score_buy_candidates(lot_eur, existing_entries=entries_by_sym, category=cat)
         dip_cands = [c for c in cands if c["is_dip"]]
         qty_prec = int(cat_cfg["qty_prec"])
         factor = 10 ** qty_prec
@@ -1069,8 +1199,18 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             if res.get("ok"):
                 actual_qty = float(res.get("executed_qty") or qty)
                 actual_eur = round(actual_qty * price_eur, 2)
-                msg = f"🤖 [{cat_cfg['label']}] Slot {len(cat_active)+1}/{cat_cfg['max_slots']} aperto su {env_label}: {actual_qty:.4g} {best['name']} (€{actual_eur:.2f})!"
+                lot_num = len(entries_by_sym.get(best["symbol"]) or []) + 1
+                lot_tag = f" (Lotto #{lot_num})" if lot_num > 1 else ""
+                msg = f"🤖 [{cat_cfg['label']}] Slot {len(cat_active)+1}/{cat_cfg['max_slots']} aperto su {env_label}: {actual_qty:.4g} {best['name']}{lot_tag} (€{actual_eur:.2f})!"
                 async with pool.acquire() as conn:
+                    await conn.execute(
+                        """
+                        INSERT INTO monetise_lots (venue, category, symbol, t212_ticker, name, qty, entry_price_eur, cost_eur, peak_net_eur, status)
+                        VALUES ('t212', $1, $2, $3, $4, $5, $6, $7, 0.0, 'OPEN')
+                        """,
+                        cat, best["symbol"], best["t212"], best["name"],
+                        round(actual_qty, 8), round(price_eur, 6), actual_eur,
+                    )
                     await conn.execute(
                         "UPDATE monetise_stock_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
                         msg,
