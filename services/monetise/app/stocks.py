@@ -318,7 +318,11 @@ async def fetch_single_stock(client: httpx.AsyncClient, meta_info: Dict[str, str
         price = float(meta.get("regularMarketPrice") or (closes[-1] if closes else 0.0))
         if price <= 0:
             return None
-        prev_close = float(meta.get("chartPreviousClose") or meta.get("previousClose") or (closes[-2] if len(closes) >= 2 else price))
+        if len(closes) >= 2:
+            # Yahoo's `chartPreviousClose` is 3 MONTHS ago! Use yesterday's actual daily close instead.
+            prev_close = closes[-2] if abs(closes[-1] - price) / max(price, 1e-9) < 0.002 else closes[-1]
+        else:
+            prev_close = float(meta.get("previousClose") or price)
         change_pct = ((price - prev_close) / prev_close * 100.0) if prev_close > 0 else 0.0
         high_90d = max(closes + [price]) if closes else price
         low_90d = min(closes + [price]) if closes else price
@@ -893,8 +897,8 @@ def build_stock_guided_plan(
         "mode": "READY_TO_START",
         "action_status": "WAIT",
         "action_type": "WAIT",
-        "headline": "ASPETTA: nessuna delle 36 azioni EUR è a sconto adesso",
-        "subheadline": "Monitoraggio live attivo su Milano, Francoforte, Parigi e Amsterdam.",
+        "headline": f"ASPETTA: nessuno strumento ({cat_label}) è in rimbalzo verde adesso",
+        "subheadline": f"Monitoraggio live attivo su {len(candidates)} {cat_label}. Appena uno gira in verde (≥ +0.10%) a sconto, parte l'acquisto automatico.",
         "symbol": best["symbol"],
         "name": best["name"],
         "action_amount_eur": lot,
@@ -909,7 +913,10 @@ def build_stock_guided_plan(
         "recalc_reason": "",
         "steps": [],
         "slots": [],
-        "max_slots": MAX_STOCK_SLOTS,
+        "parked_slots": [],
+        "max_slots": cat_max_slots,
+        "category": category,
+        "category_label": cat_label,
         "stocks": candidates,
         "t212_connected": stock_market_state["t212_connected"],
         "t212_env": stock_market_state["t212_env"],
