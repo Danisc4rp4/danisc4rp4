@@ -733,7 +733,7 @@ def build_stock_guided_plan(
                 else f"Slot #{idx}: tieni {sl['name']} ({sl['symbol']}) fino a ≥ €{sl['target_price']:.2f}"
             )
             sl_det = (
-                f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.30% dal picco."
+                f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.50% dal picco."
                 if sl["trailing_armed"]
                 else f"Prezzo live €{sl['live_price']:.3f} (manca +{sl_miss:.2f}%). Toccato {sl['hits_90d']}/{sl['total_days']}g in 90g{sl_est}."
             )

@@ -89,7 +89,7 @@ def build_guided_plan(
             start_eur=start_eur,
             peak_net_eur=prev_peak,
             min_net_buffer_eur=0.015,
-            trail_drop_pct=0.25,
+            trail_drop_pct=0.50,
         )
 
         # Build live FX slot cards (primary mission currency + any other open non-EUR Wise jars >= €0.50)
@@ -277,7 +277,7 @@ def build_guided_plan(
                 else f"Aspetta e poi cambia {amt:.2f} {curr} → EUR"
             ),
             "detail": (
-                f"Profitto già blindato! Lascio correre finché {curr} si rafforza; avviso di cambiare se arretra dello 0.25% dal picco."
+                f"Profitto già blindato! Lascio correre finché {curr} si rafforza; avviso di cambiare se arretra dello 0.50% dal picco."
                 if tp["armed"]
                 else (
                     f"Attuale: 1 EUR = {live_eur_curr:.4f} {curr} · Serve ≤ {direct_exit_rate:.4f} "

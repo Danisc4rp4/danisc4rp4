@@ -75,7 +75,7 @@ def evaluate_trailing_take_profit(
     start_eur: float,
     peak_net_eur: float = 0.0,
     min_net_buffer_eur: float = DEFAULT_MIN_NET_BUFFER_EUR,
-    trail_drop_pct: float = 0.30,
+    trail_drop_pct: float = 0.50,
     broker_ppl_eur: float | None = None,
 ) -> Dict[str, Any]:
     """Shared Trailing Take-Profit engine:

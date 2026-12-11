@@ -614,7 +614,7 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             start_eur=start_eur,
             peak_net_eur=prev_peak,
             min_net_buffer_eur=0.015,
-            trail_drop_pct=0.30,
+            trail_drop_pct=0.50,
         )
         if tp["new_peak_net_eur"] > mem_peak:
             crypto_market_state["slot_peaks"][sym] = tp["new_peak_net_eur"]
@@ -848,7 +848,7 @@ def build_btc_guided_plan(
             est_txt = f" (~{s['est_days']}g stimati)" if s.get("est_days") else ""
             if s["trailing_armed"]:
                 instr = f"🚀 TRAILING ATTIVO su {s['name']} ({s['symbol']}): picco €{s['peak_net_eur']:.2f}, floor €{s['trailing_floor_eur']:.2f}"
-                det = f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.30% dal picco."
+                det = f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.50% dal picco."
             else:
                 instr = f"Slot #{idx}: tieni {s['name']} ({s['symbol']}) fino a ≥ {s['target_price_fmt']}"
                 det = f"Prezzo live {s['price_fmt']} (manca +{missing_pct:.2f}%). Toccato {s['hits_90d']}/{s['total_days']}g in 90g{est_txt}."
