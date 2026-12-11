@@ -1081,12 +1081,23 @@ async def get_t212_category_plans(pool: asyncpg.Pool, lot_eur: float) -> Dict[st
             "total_realized_gain_eur": round(float(row["total_realized_gain_eur"]), 2),
         }
     out: Dict[str, Dict[str, Any]] = {}
+    t212_cash = stock_market_state.get("t212_cash_eur")
+    t212_conn = bool(stock_market_state.get("t212_connected"))
     for cat in ("stocks", "commodities", "etfs", "us_stocks"):
         p = build_stock_guided_plan(lot_eur=lot_eur, mission=mission, category=cat)
         p["auto_trade_enabled"] = auto_enabled
-        p["t212_cash_eur"] = stock_market_state.get("t212_cash_eur")
+        p["t212_cash_eur"] = t212_cash
         p["t212_total_eur"] = stock_market_state.get("t212_total_eur")
         p["last_order_error"] = stock_market_state.get("last_order_error", "")
+        open_cnt = len(p.get("slots") or [])
+        max_s = int(p.get("max_slots") or 3)
+        if t212_conn and t212_cash is not None and open_cnt < max_s and float(t212_cash) < 1.20:
+            p["cash_warning"] = (
+                f"💳 In attesa di liquidità EUR su Trading 212: €{float(t212_cash):.2f} disponibili "
+                f"(minimo prossimo ordine €1.20). Riparte in automatico appena chiude un lotto."
+            )
+        else:
+            p["cash_warning"] = ""
         out[cat] = p
     return out
 

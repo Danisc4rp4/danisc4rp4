@@ -757,6 +757,24 @@ async def get_guided_plan_snapshot() -> Dict[str, Any]:
                     sl["symbol"], float(sl["peak_net_eur"]),
                 )
     plan["wise_connected"] = market_state["wise_connected"]
+    wise_eur = next(
+        (float(j.get("amount") or 0.0) for j in (market_state.get("wise_live_balances") or []) if j.get("currency") == "EUR"),
+        None,
+    )
+    plan["wise_eur_cash"] = round(wise_eur, 2) if wise_eur is not None else None
+    min_fx_lot = max(1.00, float(lot_eur))
+    if (
+        market_state["wise_connected"]
+        and wise_eur is not None
+        and len(plan.get("slots") or []) < int(plan.get("max_slots") or 3)
+        and wise_eur < min_fx_lot
+    ):
+        plan["cash_warning"] = (
+            f"💳 In attesa di liquidità EUR su Wise: €{wise_eur:.2f} disponibili "
+            f"(minimo prossimo lotto €{min_fx_lot:.2f}). Riparte appena chiude una valuta."
+        )
+    else:
+        plan["cash_warning"] = ""
     plan["last_event_message"] = last_msg
     plan["completed_missions_count"] = completed_cnt
     plan["total_realized_gain_eur"] = round(total_gain, 2)

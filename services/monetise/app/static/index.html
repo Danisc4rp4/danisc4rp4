@@ -628,6 +628,7 @@
 
       <div id="event-banner" class="event-banner"></div>
       <div id="recalc-banner" class="recalc-banner"></div>
+      <div id="fx-cash-banner" class="recalc-banner"></div>
 
       <h1 id="hero-headline" class="hero-title">Caricamento piano Wise...</h1>
       <p id="hero-sub" class="hero-sub">Sto leggendo i tassi ufficiali Wise e gli ultimi 90 giorni di storico BCE.</p>
@@ -711,6 +712,7 @@
 
         <div id="stock-event-banner" class="event-banner"></div>
         <div id="stock-recalc-banner" class="recalc-banner"></div>
+        <div id="stock-cash-banner" class="recalc-banner"></div>
 
         <h1 id="stock-hero-headline" class="hero-title">Caricamento prezzi azioni europee...</h1>
         <p id="stock-hero-sub" class="hero-sub">Sto analizzando le principali azioni europee in Euro (Milano, Francoforte, Parigi, Amsterdam) sugli ultimi 90 giorni.</p>
@@ -797,6 +799,7 @@
 
         <div id="btc-event-banner" class="event-banner"></div>
         <div id="btc-recalc-banner" class="recalc-banner"></div>
+        <div id="btc-cash-banner" class="recalc-banner"></div>
 
         <h1 id="btc-hero-headline" class="hero-title">Caricamento criptovalute verificate...</h1>
         <p id="btc-hero-sub" class="hero-sub">Sto analizzando tutte le criptovalute verificate in Euro su Kraken 24/7 e lo storico a 90 giorni.</p>
@@ -1467,6 +1470,16 @@
         recBanner.style.display = "none";
       }
 
+      const fxCashBanner = document.getElementById("fx-cash-banner");
+      if (fxCashBanner) {
+        if (plan.cash_warning) {
+          fxCashBanner.style.display = "block";
+          fxCashBanner.textContent = plan.cash_warning;
+        } else {
+          fxCashBanner.style.display = "none";
+        }
+      }
+
       document.getElementById("stat-start").textContent = `€${plan.start_eur.toFixed(2)}`;
       document.getElementById("stat-goal").textContent = `≥ €${plan.goal_eur.toFixed(2)}`;
       const curEl = document.getElementById("stat-curr");
@@ -1681,6 +1694,16 @@
         recBanner.style.display = "none";
       }
 
+      const btcCashBanner = document.getElementById("btc-cash-banner");
+      if (btcCashBanner) {
+        if (bp.cash_warning) {
+          btcCashBanner.style.display = "block";
+          btcCashBanner.textContent = bp.cash_warning;
+        } else {
+          btcCashBanner.style.display = "none";
+        }
+      }
+
       document.getElementById("btc-stat-count").textContent = bp.verified_liquid_count
         ? `${bp.verified_liquid_count} EUR`
         : "—";
@@ -1864,6 +1887,16 @@
         recBanner.textContent = "🔄 " + sp.recalc_reason;
       } else {
         recBanner.style.display = "none";
+      }
+
+      const stockCashBanner = document.getElementById("stock-cash-banner");
+      if (stockCashBanner) {
+        if (sp.cash_warning) {
+          stockCashBanner.style.display = "block";
+          stockCashBanner.textContent = sp.cash_warning;
+        } else {
+          stockCashBanner.style.display = "none";
+        }
       }
 
       document.getElementById("stock-stat-start").textContent = `€${sp.start_eur.toFixed(2)}`;
@@ -2103,6 +2136,7 @@
             <span class="pill ${isAction ? "live" : "wait"}"><span class="dot"></span> ${isAction ? "🟢 SEGNALE ATTIVO" : "⏳ MONITORAGGIO LIVE"}</span>
             <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trading 212 LIVE · Auto-Pilot ${plan.auto_trade_enabled ? "ON" : "OFF"}</span>
           </div>
+          ${plan.cash_warning ? `<div class="recalc-banner" style="display:block">${plan.cash_warning}</div>` : ""}
           <h1 class="hero-title">${plan.headline}</h1>
           <p class="hero-sub">${plan.subheadline}</p>
           <div class="hero-footer">

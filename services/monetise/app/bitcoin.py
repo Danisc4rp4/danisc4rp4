@@ -834,6 +834,21 @@ def build_btc_guided_plan(
     open_orders_count = len(crypto_market_state.get("kraken_open_orders") or {})
     held_syms = {s["symbol"] for s in live_slots}
 
+    eur_cash = crypto_market_state.get("kraken_eur_cash")
+    next_dip = next((c for c in candidates if c.get("is_dip")), None)
+    min_needed = round(float((next_dip or {}).get("eff_lot_eur") or 2.50) + 0.10, 2)
+    cash_warning = ""
+    if (
+        crypto_market_state.get("kraken_connected")
+        and eur_cash is not None
+        and len(active_slots) < MAX_CRYPTO_SLOTS
+        and float(eur_cash) < min_needed
+    ):
+        cash_warning = (
+            f"💳 In attesa di liquidità EUR su Kraken Pro: €{float(eur_cash):.2f} disponibili "
+            f"(minimo prossimo ordine ~€{min_needed:.2f}). Riparte in automatico appena chiude un lotto."
+        )
+
     base_meta = {
         "price_eur": btc_coin["price"] if btc_coin else 0.0,
         "change_24h_pct": btc_coin["change_24h_pct"] if btc_coin else 0.0,
@@ -841,6 +856,8 @@ def build_btc_guided_plan(
         "verified_liquid_count": crypto_market_state.get("verified_liquid_count", 0),
         "fee_pct_per_leg": CRYPTO_FEE_PCT,
         "kraken_connected": bool(crypto_market_state.get("kraken_connected")),
+        "kraken_eur_cash": eur_cash,
+        "cash_warning": cash_warning,
         "last_order_error": crypto_market_state.get("last_order_error", ""),
         "auto_sim_enabled": auto_sim,
         "updated_at": crypto_market_state.get("updated_at"),
