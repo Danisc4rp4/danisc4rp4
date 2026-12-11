@@ -286,8 +286,6 @@ def build_guided_plan(
             ),
             "progress_pct": 100 if tp["armed"] else prog,
             "pnl_pct": fx_pnl_pct,
-            "recalc_threshold_pct": recalc_threshold_pct,
-            "recalc_used_pct": recalc_used_pct,
             "hits_90d": direct_stats["hits_90d"],
         }
 

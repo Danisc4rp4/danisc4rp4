@@ -29,8 +29,8 @@ from .quant_core import (
 # Kraken Pro Maker (post-only LIMIT) fee: 0.25% per leg (vs 0.80% market taker!)
 CRYPTO_FEE_PCT = 0.25
 MAX_KRAKEN_ORDER_EUR = 3.50  # Strict hard safety cap per real Kraken order
-MAX_CRYPTO_SLOTS = 3         # Up to 3 active parallel verified crypto slots on Kraken Pro
-MAX_CRYPTO_TOTAL_SLOTS = 5   # Hard total cap including parked recovery slots (never sell at a loss!)
+MAX_CRYPTO_SLOTS = 5         # Up to 5 independent crypto lots on Kraken Pro
+MAX_CRYPTO_TOTAL_SLOTS = 5   # Hard total cap on Kraken Pro
 CRYPTO_PARK_THRESHOLD_PCT = 2.0  # Below -2.0%: park slot in recovery & unlock a slot for another dip crypto
 
 KRAKEN_CREDS = os.getenv("KRAKEN_CREDS", "").strip()
@@ -753,8 +753,12 @@ def build_btc_guided_plan(
     candidates = _score_crypto_candidates(lot)
     btc_coin = crypto_market_state["coins"].get("BTC")
     live_slots = _evaluate_crypto_slots(slot_rows or [])
-    active_slots = [s for s in live_slots if not s.get("parked")]
-    parked_slots = [s for s in live_slots if s.get("parked")]
+    live_slots.sort(
+        key=lambda s: (s["trailing_should_sell"], s["trailing_armed"], s["progress_pct"], s["pnl_pct"]),
+        reverse=True,
+    )
+    active_slots = live_slots
+    parked_slots: List[Dict[str, Any]] = []
     open_orders_count = len(crypto_market_state.get("kraken_open_orders") or {})
     held_syms = {s["symbol"] for s in live_slots}
 
@@ -851,8 +855,12 @@ def build_btc_guided_plan(
                 instr = f"🚀 TRAILING ATTIVO su {s['name']} ({s['symbol']}): picco €{s['peak_net_eur']:.2f}, floor €{s['trailing_floor_eur']:.2f}"
                 det = f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.50% dal picco."
             else:
-                instr = f"Slot #{idx}: tieni {s['name']} ({s['symbol']}) fino a ≥ {s['target_price_fmt']}"
-                det = f"Prezzo live {s['price_fmt']} (manca +{missing_pct:.2f}%). Toccato {s['hits_90d']}/{s['total_days']}g in 90g{est_txt}."
+                instr = f"Lotto #{idx}: tieni {s['name']} ({s['symbol']}) fino a ≥ {s['target_price_fmt']}"
+                det = (
+                    f"Sotto ingresso di {s['pnl_pct']:+.2f}% (live {s['price_fmt']} → target {s['target_price_fmt']})."
+                    if s["pnl_pct"] < 0
+                    else f"Sopra ingresso ({s['pnl_pct']:+.2f}% · live {s['price_fmt']}, manca +{missing_pct:.2f}%)."
+                )
             steps.append({
                 "step_num": idx,
                 "status": "WAITING",
@@ -863,8 +871,6 @@ def build_btc_guided_plan(
                 "detail": det,
                 "progress_pct": s["progress_pct"],
                 "pnl_pct": s["pnl_pct"],
-                "recalc_threshold_pct": s["recalc_threshold_pct"],
-                "recalc_used_pct": s["recalc_used_pct"],
                 "hits_90d": s["hits_90d"],
             })
         if len(active_slots) < MAX_CRYPTO_SLOTS:

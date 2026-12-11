@@ -4,6 +4,13 @@ All notable changes to the **danisc4rp4** Cloud-Native Platform & **Monetise** M
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-11
+
+### Changed
+- **Unified Open Lots View (No More Artificial "Parked Pool")**: Removed the artificial `-1% / -2%` parked-pool split and the red "Recalculation Threshold" bars across Stocks, US Stocks, Commodities, ETFs, Crypto, and Wise FX.
+- **Distance-from-Zero Indicator**: All open independent lots are now displayed together sorted from closest-to-sale (`🚀 TRAILING ATTIVO` / highest profit) down to underwater lots showing their exact distance below entry (`📉 -X.XX% da 0%`) until they recover to `0%` and reach their Trailing Take-Profit target.
+- **Cleaner Slot Limits**: Unified per-section lot caps (`5` EU Stocks, `3` US Stocks, `3` Commodities, `3` EUR ETFs, `5` Crypto, `3` Wise FX) governed directly by available cash and the `max 2 lots/asset` grid rule.
+
 ## [2.0.0] - 2026-12-11
 
 ### Added

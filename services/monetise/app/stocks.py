@@ -132,7 +132,7 @@ STOCK_MAP: Dict[str, Dict[str, str]] = {s["symbol"]: s for s in ALL_T212_UNIVERS
 T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     "stocks": {
         "label": "Azioni EU",
-        "max_slots": 3,
+        "max_slots": 5,
         "max_total_slots": 5,
         "park_pct": 1.0,
         "fx_fee_pct": 0.0,
@@ -140,7 +140,7 @@ T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     },
     "commodities": {
         "label": "Materie Prime (ETC EUR)",
-        "max_slots": 2,
+        "max_slots": 3,
         "max_total_slots": 3,
         "park_pct": 1.0,
         "fx_fee_pct": 0.0,
@@ -148,7 +148,7 @@ T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     },
     "etfs": {
         "label": "ETF EUR",
-        "max_slots": 2,
+        "max_slots": 3,
         "max_total_slots": 3,
         "park_pct": 1.0,
         "fx_fee_pct": 0.0,
@@ -156,7 +156,7 @@ T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     },
     "us_stocks": {
         "label": "Azioni USA (15:30–22:00)",
-        "max_slots": 2,
+        "max_slots": 3,
         "max_total_slots": 3,
         "park_pct": 1.0,
         "fx_fee_pct": 0.15,
@@ -772,14 +772,16 @@ def build_stock_guided_plan(
     held_syms = {s["symbol"] for s in live_slots}
     candidates = _score_buy_candidates(lot, exclude_symbols=held_syms, category=category)
 
-    # Primary active slot (prefer one ready to sell, then trailing, then highest progress)
+    # Primary active slot (all open lots sorted closest-to-sale first, no artificial "parked" split)
     if live_slots:
-        active_slots = [s for s in live_slots if not s.get("parked")]
-        parked_slots = [s for s in live_slots if s.get("parked")]
+        live_slots.sort(
+            key=lambda s: (s["should_sell"], s["trailing_armed"], s["progress_pct"], s["pnl_pct"]),
+            reverse=True,
+        )
+        active_slots = live_slots
+        parked_slots: List[Dict[str, Any]] = []
         sell_slot = next((s for s in live_slots if s["should_sell"]), None)
-        display_slots = active_slots if active_slots else live_slots
-        display_slots.sort(key=lambda s: (s["should_sell"], s["trailing_armed"], s["progress_pct"]), reverse=True)
-        primary = sell_slot or display_slots[0]
+        primary = sell_slot or live_slots[0]
         sym = primary["symbol"]
         name = primary["name"]
         shares = primary["shares"]
@@ -860,7 +862,11 @@ def build_stock_guided_plan(
             sl_det = (
                 f"Profitto già blindato! Lascio correre finché sale; vendo automaticamente se arretra dello 0.50% dal picco."
                 if sl["trailing_armed"]
-                else f"Prezzo live €{sl['live_price']:.3f} (manca +{sl_miss:.2f}%). Toccato {sl['hits_90d']}/{sl['total_days']}g in 90g{sl_est}."
+                else (
+                    f"Sotto ingresso di {sl['pnl_pct']:+.2f}% (live €{sl['live_price']:.3f}, ingresso €{sl['entry_price']:.3f} → target €{sl['target_price']:.2f})."
+                    if sl["pnl_pct"] < 0
+                    else f"Sopra ingresso ({sl['pnl_pct']:+.2f}% · live €{sl['live_price']:.3f}, manca +{sl_miss:.2f}% al target €{sl['target_price']:.2f})."
+                )
             )
             all_slot_steps.append({
                 "step_num": idx,
@@ -872,8 +878,6 @@ def build_stock_guided_plan(
                 "detail": sl_det,
                 "progress_pct": sl["progress_pct"],
                 "pnl_pct": sl["pnl_pct"],
-                "recalc_threshold_pct": sl["recalc_threshold_pct"],
-                "recalc_used_pct": sl["recalc_used_pct"],
                 "hits_90d": sl["hits_90d"],
             })
         if len(active_slots) < cat_max_slots:
@@ -1180,8 +1184,7 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
     for cat in ("us_stocks", "commodities", "etfs", "stocks"):
         cat_cfg = T212_CATEGORIES[cat]
         cat_slots = [s for s in live_slots if s.get("category", "stocks") == cat]
-        cat_active = [s for s in cat_slots if not s.get("parked")]
-        if len(cat_active) >= int(cat_cfg["max_slots"]) or len(cat_slots) >= int(cat_cfg["max_total_slots"]):
+        if len(cat_slots) >= int(cat_cfg["max_total_slots"]):
             continue
         cands = _score_buy_candidates(lot_eur, existing_entries=entries_by_sym, category=cat)
         dip_cands = [c for c in cands if c["is_dip"]]
@@ -1201,7 +1204,7 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                 actual_eur = round(actual_qty * price_eur, 2)
                 lot_num = len(entries_by_sym.get(best["symbol"]) or []) + 1
                 lot_tag = f" (Lotto #{lot_num})" if lot_num > 1 else ""
-                msg = f"🤖 [{cat_cfg['label']}] Slot {len(cat_active)+1}/{cat_cfg['max_slots']} aperto su {env_label}: {actual_qty:.4g} {best['name']}{lot_tag} (€{actual_eur:.2f})!"
+                msg = f"🤖 [{cat_cfg['label']}] Lotto {len(cat_slots)+1}/{cat_cfg['max_total_slots']} aperto su {env_label}: {actual_qty:.4g} {best['name']}{lot_tag} (€{actual_eur:.2f})!"
                 async with pool.acquire() as conn:
                     await conn.execute(
                         """

@@ -1962,7 +1962,7 @@
         return;
       }
       sec.style.display = "block";
-      if (title) title.textContent = `⚡ Slot Attivi in Salita (${(slots || []).length}/${maxSlots} · ${venue})`;
+      if (title) title.textContent = `⚡ Lotti Aperti (${(slots || []).length}/${maxSlots} · ${venue})`;
       const activeHtml = (slots || []).map((s) => {
         const gain = Number((s.current_value_eur || 0) - (s.start_eur || 0));
         const pnlPct = Number(s.pnl_pct || 0);
@@ -1970,7 +1970,9 @@
           ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING ATTIVO</span>`
           : (s.has_open_order
               ? `<span class="pill wait">📋 LIMIT IN BOOK</span>`
-              : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`);
+              : (pnlPct < 0
+                  ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">📉 ${pnlPct.toFixed(2)}% da 0%</span>`
+                  : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`));
         const trailNote = s.trailing_armed
           ? `<div class="sec-row"><span style="color:var(--muted)">Picco / Floor TP</span><strong class="mono pos">€${Number(s.peak_net_eur || 0).toFixed(2)} / €${Number(s.trailing_floor_eur || 0).toFixed(2)}</strong></div>`
           : `<div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ ${s.target_price_fmt || ("€" + Number(s.target_price_eur || 0).toFixed(2))}</strong></div>`;
@@ -2059,7 +2061,9 @@
         const pnlPct = Number(s.pnl_pct || 0);
         const pillHtml = s.trailing_armed
           ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING ATTIVO</span>`
-          : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`;
+          : (pnlPct < 0
+              ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">📉 ${pnlPct.toFixed(2)}% da 0%</span>`
+              : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`);
         return `
           <div class="sec-card">
             <div class="sec-card-top">
@@ -2113,8 +2117,8 @@
         ${(slots.length || parked.length) ? `
         <section class="card">
           <div class="steps-header" style="margin-bottom:0.75rem">
-            <h2>⚡ Slot Attivi in Salita (${slots.length}/${maxSlots} · ${plan.category_label})</h2>
-            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trailing Take-Profit attivo · Soglia -1.0%</span>
+            <h2>⚡ Lotti Aperti (${slots.length}/${maxSlots} · ${plan.category_label})</h2>
+            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Lotti indipendenti · Trailing Take-Profit 0.50%</span>
           </div>
           <div class="sec-grid" style="margin-bottom:0">${activeCards}${parkedHtml}</div>
         </section>` : ""}
