@@ -100,6 +100,27 @@ spec:
                 name: monetise
                 port:
                   number: 8010
+    # 2b. Coder AI (Google Gemma local coding engine)
+    - host: coder.danisc4rp4.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: coder-ai
+                port:
+                  number: 8020
+    - host: coder.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: coder-ai
+                port:
+                  number: 8020
     # 3. Dedicated diagnostic subdomain
     - host: whoami.danisc4rp4.com
       http:

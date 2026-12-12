@@ -5,8 +5,9 @@ TF_DIR := terraform
 API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
 WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
 MONETISE_IMAGE := ghcr.io/danisc4rp4/monetise:latest
+CODER_AI_IMAGE := ghcr.io/danisc4rp4/coder-ai:latest
 
-.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token wise-secret-set secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status
+.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token wise-secret-set secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status ai-setup ai-chat ai-deploy
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -79,6 +80,18 @@ tf-destroy: cluster-up ## Tear down Terraform-managed Cloudflare & K8s resources
 	TF_VAR_cloudflare_api_token="$$(security find-generic-password -a "$$USER" -s "danisc4rp4-cloudflare-api-token" -w)" \
 	GITHUB_TOKEN="$$(gh auth token)" \
 	terraform -chdir=$(TF_DIR) destroy
+
+ai-setup: ## Install Ollama + Google Gemma (gemma3:12b) and build danisc4rp4-coder on macOS GPU Metal
+	./scripts/02-ai-gemma.sh
+
+ai-chat: ## Open an interactive coding chat with your local danisc4rp4-coder (Gemma) model
+	ollama run danisc4rp4-coder
+
+ai-deploy: cluster-up ## Build coder-ai image (with ai/prompts/), import into K3s, and roll out Zero-Downtime
+	docker build -f services/coder-ai/Dockerfile -t $(CODER_AI_IMAGE) .
+	k3d image import $(CODER_AI_IMAGE) -c $(CLUSTER_NAME)
+	kubectl -n danisc4rp4-apps rollout restart deployment/coder-ai || true
+	kubectl -n danisc4rp4-apps rollout status deployment/coder-ai --timeout=90s || true
 
 status: ## Check cluster nodes, tunnel pods, Flux sync, and Portfolio Pods/DB/Ingress
 	@echo "=== Nodes ==="

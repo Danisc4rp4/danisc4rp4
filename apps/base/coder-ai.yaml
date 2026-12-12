@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coder-ai
+  namespace: danisc4rp4-apps
+  labels:
+    app: coder-ai
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: coder-ai
+  template:
+    metadata:
+      labels:
+        app: coder-ai
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8020"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: coder-ai
+          image: ghcr.io/danisc4rp4/coder-ai:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8020
+          env:
+            - name: OLLAMA_BASE_URL
+              value: "http://host.k3d.internal:11434"
+            - name: CODER_AI_MODEL
+              value: "danisc4rp4-coder"
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: portfolio-secrets
+                  key: ADMIN_TOKEN
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 3"]
+          readinessProbe:
+            httpGet:
+              path: /api/ai/health
+              port: 8020
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/ai/health
+              port: 8020
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coder-ai
+  namespace: danisc4rp4-apps
+  labels:
+    app: coder-ai
+spec:
+  type: ClusterIP
+  selector:
+    app: coder-ai
+  ports:
+    - name: http
+      port: 8020
+      targetPort: 8020

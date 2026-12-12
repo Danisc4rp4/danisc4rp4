@@ -8,4 +8,5 @@ resources:
   - portfolio-api.yaml
   - portfolio-web.yaml
   - monetise.yaml
+  - coder-ai.yaml
   - whoami.yaml
