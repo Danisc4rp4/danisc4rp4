@@ -34,7 +34,21 @@ make ai-chat
 
 # 3. Builda e importa l'immagine del microservizio coder-ai nel cluster K3s
 make ai-deploy
+
+# 4. Esegui un ciclo autonomo di Gemma (osserva Monetise/Grafana → testa → apre 1 PR su GitHub)
+make ai-autopilot
+
+# 5. Modalità watcher continuo (resta fermo se c'è già una PR aperta; riparte appena la mergi!)
+make ai-watch
 ```
+
+## Ciclo Autonomo a Pull Request (`ai/autonomous_loop.py`)
+
+1. **Gate 1 PR alla volta:** se esiste già una PR aperta con branch `gemma/*`, non calcola nulla e non usa GPU.
+2. **Osservazione live (read-only):** legge `/api/monetise/health`, `/api/monetise/state` (Wise Valute, Trading 212 Azioni EU/USA/Materie Prime/ETF, Kraken Pro Cripto) e `/metrics` Prometheus.
+3. **Proposta mirata con Gemma (`danisc4rp4-coder`):** sceglie 1 miglioramento concreto in `profits`, `monitoring` o `tests`.
+4. **Guardrail + Verifica:** blocca ogni modifica a segreti o tetti di spesa (`MAX_STOCK_ORDER_EUR`, `MAX_KRAKEN_ORDER_EUR`), lancia `py_compile` + unit test; se qualcosa fallisce fa rollback pulito senza aprire nessuna PR.
+5. **Pull Request dettagliata:** crea il branch `gemma/<timestamp>-<slug>`, committa, pusha e apre la PR su GitHub con analisi completa in italiano.
 
 ## Struttura
 
