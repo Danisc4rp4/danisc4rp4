@@ -112,7 +112,7 @@ data:
         {
           "id": 9,
           "type": "timeseries",
-          "title": "🌊 Onde P&L Posizioni Live (da €0.00 ingresso → +€0.015 Trailing TP → Vendita)",
+          "title": "🌊 Live Positions P&L (from €0.00 entry → +€0.015 Trailing TP → Sale)",
           "gridPos": { "h": 11, "w": 24, "x": 0, "y": 4 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
@@ -153,7 +153,7 @@ data:
         {
           "id": 10,
           "type": "timeseries",
-          "title": "🚀 Picco Massimo Trailing Take-Profit (€ sopra ingresso)",
+          "title": "🚀 Peak Trailing Take-Profit (€ above entry)",
           "gridPos": { "h": 7, "w": 24, "x": 0, "y": 15 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
