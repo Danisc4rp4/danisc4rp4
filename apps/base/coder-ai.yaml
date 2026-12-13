@@ -79,3 +79,11 @@ spec:
     - name: http
       port: 8020
       targetPort: 8020
+
+
+livenessProbe:
+            httpGet:
+              path: /api/ai/health
+              port: 8020
+            initialDelaySeconds: 10
+            periodSeconds: 15
