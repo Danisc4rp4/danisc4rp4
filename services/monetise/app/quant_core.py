@@ -115,7 +115,7 @@ def evaluate_trailing_take_profit(
 
     # Check pullback from peak
     pullback_pct = ((new_peak - exact_net_eur) / new_peak) * 100.0 if new_peak > 0 else 0.0
-    if pullback_pct >= trail_drop_pct or exact_net_eur <= floor_eur + 0.002:
+    if pullback_pct >= trail_drop_pct or (exact_net_eur <= floor_eur + 0.002 and exact_net_eur >= floor_eur):
         return {
             "armed": True, "should_sell": True,
             "new_peak_eur": round(new_peak, 4), "new_peak_net_eur": round(new_peak, 4),
