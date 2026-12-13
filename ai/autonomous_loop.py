@@ -36,9 +36,22 @@ TEMPO_OTLP_URL = os.getenv("TEMPO_OTLP_URL", "http://127.0.0.1:8080/v1/traces")
 PROMPT_FILE = REPO_ROOT / "ai" / "prompts" / "autonomous-improver.md"
 
 ALLOWED_PREFIXES = (
-    "services/monetise/app/",
-    "services/monetise/tests/",
-    "apps/monitoring/grafana-dashboard-monetise.yaml",
+    "services/monetise/",
+    "services/portfolio-api/",
+    "services/portfolio-web/src/",
+    "services/coder-ai/",
+    "apps/base/",
+    "apps/monitoring/",
+    "ai/README.md",
+    "ai/prompts/",
+    "README.md",
+)
+FORBIDDEN_PATH_SUBSTRINGS = (
+    ".sops.",
+    "secret",
+    ".env",
+    "terraform/",
+    ".github/",
 )
 FORBIDDEN_PATTERNS = (
     "MAX_STOCK_ORDER_EUR",
@@ -51,12 +64,6 @@ FORBIDDEN_PATTERNS = (
     ".env",
     "kubectl apply",
 )
-
-CONTEXT_FILES = [
-    "services/monetise/app/quant_core.py",
-    "services/monetise/tests/test_quant_core.py",
-    "apps/monitoring/grafana-dashboard-monetise.yaml",
-]
 
 
 def _run(cmd: List[str], cwd: pathlib.Path = REPO_ROOT, check: bool = True) -> subprocess.CompletedProcess:
@@ -253,50 +260,95 @@ def _extract_json_block(raw: str) -> Dict[str, Any]:
     return json.loads(candidate[start : end + 1])
 
 
-def _pick_cycle_focus(recent_prs: List[Dict[str, Any]]) -> Dict[str, str]:
-    """Rotate focus across monitoring, profits, and tests so Gemma explores diverse improvements."""
+def _pick_cycle_focus(recent_prs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Rotate focus across all 6 system areas so Gemma improves the entire codebase safely."""
     focuses = [
         {
-            "category": "monitoring",
+            "category": "profits",
+            "files": [
+                "services/monetise/app/quant_core.py",
+                "services/monetise/tests/test_quant_core.py",
+            ],
             "instruction": (
-                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `monitoring`.\n"
-                "Proponi un miglioramento utile e concreto in `apps/monitoring/grafana-dashboard-monetise.yaml` "
-                "(oppure aggiungi una nuova metrica Prometheus pulita in `services/monetise/app/main.py` se utile). "
-                "Esempi: aggiungere un pannello chiaro per i cash warning / liquidità residua, oppure migliorare descrizioni/soglie di un pannello esistente."
+                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `profits`.\n"
+                "Migliora la logica quantitativa condivisa in `services/monetise/app/quant_core.py` "
+                "(es. edge case su `compute_entry_score`, `is_rebound_ready`, `can_open_additional_lot` o `evaluate_trailing_take_profit`) "
+                "e aggiungi il relativo test con `action: 'append'` in `services/monetise/tests/test_quant_core.py`."
             ),
         },
         {
-            "category": "profits",
+            "category": "monitoring",
+            "files": [
+                "apps/monitoring/grafana-dashboard-monetise.yaml",
+                "apps/monitoring/grafana-dashboard-ai-logs.yaml",
+            ],
             "instruction": (
-                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `profits`.\n"
-                "Proponi un miglioramento concreto e sicuro alla logica quantitativa in `services/monetise/app/quant_core.py` "
-                "(es. gestione edge case su `compute_entry_score`, `is_rebound_ready`, `can_open_additional_lot` o `evaluate_trailing_take_profit`) "
-                "E aggiungi il relativo test con `action: 'append'` in `services/monetise/tests/test_quant_core.py`."
+                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `monitoring`.\n"
+                "Migliora una dashboard Grafana in `apps/monitoring/grafana-dashboard-monetise.yaml` o `apps/monitoring/grafana-dashboard-ai-logs.yaml` "
+                "(es. soglie più chiare, descrizioni, o un nuovo pannello utile su metriche/log esistenti)."
+            ),
+        },
+        {
+            "category": "monetise-engine",
+            "files": [
+                "services/monetise/app/main.py",
+                "services/monetise/app/quant_core.py",
+            ],
+            "instruction": (
+                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `monetise-engine`.\n"
+                "Migliora resilienza, osservabilità (/metrics, /health, logging strutturato) o pulizia del codice in `services/monetise/app/main.py`."
             ),
         },
         {
             "category": "tests",
+            "files": [
+                "services/monetise/app/quant_core.py",
+                "services/monetise/tests/test_quant_core.py",
+            ],
             "instruction": (
                 "FOCUS OBBLIGATORIO DI QUESTO CICLO: `tests`.\n"
                 "Aggiungi un nuovo unit test in `services/monetise/tests/test_quant_core.py` usando `action: 'append'` "
-                "(così non rischi errori di search/replace) per una funzione NON ancora coperta o un nuovo edge case "
-                "(es. `compute_target_sell_price`, `compute_progress_pct`, `compute_rolling_drawdown_bar`, `empirical_hit_stats`, `percentile_rank`)."
+                "per una funzione o edge case non ancora testato."
+            ),
+        },
+        {
+            "category": "devops-ai",
+            "files": [
+                "services/coder-ai/app/main.py",
+                "apps/base/coder-ai.yaml",
+                "ai/README.md",
+            ],
+            "instruction": (
+                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `devops-ai`.\n"
+                "Migliora il microservizio `services/coder-ai/app/main.py` (es. metriche, validazione, diagnostica), "
+                "il manifest `apps/base/coder-ai.yaml` oppure la documentazione in `ai/README.md`."
+            ),
+        },
+        {
+            "category": "portfolio",
+            "files": [
+                "services/portfolio-api/app/main.py",
+                "README.md",
+            ],
+            "instruction": (
+                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `portfolio`.\n"
+                "Migliora `services/portfolio-api/app/main.py` (es. header cache, gestione errori, health/metrics) oppure aggiorna `README.md` "
+                "(RICORDA: mai inserire nomi di aziende, città o date personali del CV!)."
             ),
         },
     ]
-    merged_or_closed = len(recent_prs)
-    return focuses[merged_or_closed % len(focuses)]
+    return focuses[len(recent_prs) % len(focuses)]
 
 
 def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "") -> Dict[str, Any]:
     system_prompt = PROMPT_FILE.read_text(encoding="utf-8")
     focus = _pick_cycle_focus(telemetry.get("recent_prs") or [])
     files_blob = []
-    for rel in CONTEXT_FILES:
+    for rel in focus["files"]:
         fpath = REPO_ROOT / rel
         if fpath.exists():
             content = fpath.read_text(encoding="utf-8")
-            files_blob.append(f"=== FILE: {rel} ===\n{content[:12000]}")
+            files_blob.append(f"=== FILE: {rel} ===\n{content[:11000]}")
 
     past_titles = [str(p.get("title", "")) for p in (telemetry.get("recent_prs") or [])]
     user_msg = (
@@ -335,8 +387,8 @@ def validate_edits(edits: List[Dict[str, Any]]) -> None:
         rel = str(e.get("path", "")).lstrip("/")
         if not any(rel.startswith(pref) for pref in ALLOWED_PREFIXES):
             raise ValueError(f"Path non consentito dai guardrail di sicurezza: {rel}")
-        if ".." in rel:
-            raise ValueError(f"Path traversal non consentito: {rel}")
+        if ".." in rel or any(sub in rel.lower() for sub in FORBIDDEN_PATH_SUBSTRINGS):
+            raise ValueError(f"Path protetto bloccato per sicurezza: {rel}")
         body = str(e.get("replace", "")) + "\n" + str(e.get("content", ""))
         for pat in FORBIDDEN_PATTERNS:
             if pat in body:
@@ -383,13 +435,27 @@ def apply_edits(edits: List[Dict[str, Any]]) -> List[str]:
 
 
 def run_verification_suite() -> str:
-    """Compile all monetise python modules and execute all unit test functions."""
+    """Compile all Python services, validate Grafana dashboard JSONs, and execute all unit tests."""
     logs: List[str] = []
-    app_files = sorted(str(p) for p in (REPO_ROOT / "services" / "monetise" / "app").glob("*.py"))
-    res_compile = _run([sys.executable, "-m", "py_compile", *app_files], check=False)
+    py_files: List[str] = []
+    for svc in ("monetise", "coder-ai", "portfolio-api"):
+        app_dir = REPO_ROOT / "services" / svc / "app"
+        if app_dir.exists():
+            py_files.extend(sorted(str(p) for p in app_dir.glob("*.py")))
+    res_compile = _run([sys.executable, "-m", "py_compile", *py_files], check=False)
     if res_compile.returncode != 0:
         raise RuntimeError(f"py_compile fallito:\n{res_compile.stderr}")
-    logs.append(f"py_compile OK ({len(app_files)} file)")
+    logs.append(f"py_compile OK ({len(py_files)} file)")
+
+    # Validate JSON embedded in Grafana dashboard manifests
+    dash_count = 0
+    for dash in sorted((REPO_ROOT / "apps" / "monitoring").glob("grafana-dashboard*.yaml")):
+        raw = dash.read_text(encoding="utf-8")
+        m = re.search(r"\.json:\s*\|\s*\n(.*)", raw, flags=re.DOTALL)
+        if m:
+            json.loads(m.group(1))
+            dash_count += 1
+    logs.append(f"Grafana JSON OK ({dash_count})")
 
     test_runner = (
         "import importlib, pathlib, sys; "
