@@ -536,3 +536,30 @@ async def export_tax_csv():
             "Cache-Control": "no-store",
         },
     )
+
+
+import logging
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+# Example usage within the code
+
+@app.get("/api/monetise/health")
+def health():
+    logger.info("Health check endpoint accessed")
+    return {
+        "status": "ok",
+        "service": "monetise",
+        "pod": POD_NAME,
+        "trading_leader": engine.is_trading_leader,
+        "wise_connected": engine.market_state["wise_connected"],
+        "rates_updated_at": engine.market_state["updated_at"],
+    }
+
+@app.post("/api/monetise/auth/verify", dependencies=[Depends(verify_admin)])
+def verify_auth():
+    logger.info("Authentication verification requested")
+    return {
+        "authenticated": True, "pod": POD_NAME
+    }
