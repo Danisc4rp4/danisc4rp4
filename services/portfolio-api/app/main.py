@@ -606,3 +606,16 @@ async def delete_education(item_id: int):
         res = await conn.execute("DELETE FROM educations WHERE id = $1", item_id)
     if res == "DELETE 0":
         raise HTTPException(status_code=404, detail="Education not found")
+
+
+@app.get("/api/portfolio/health")
+async def health():
+    pool = _pool()
+    async with pool.acquire() as conn:
+        await conn.fetchval("SELECT 1")
+    return {
+        "status": "ok",
+        "service": "portfolio-api",
+        "pod": POD_NAME,
+        "sse_clients": len(db.sse_subscribers),
+    }
