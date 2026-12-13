@@ -22,6 +22,12 @@ def empirical_hit_stats(series: List[float], target: float, direction: str = "gt
             "hit_rate_pct": 0,
             "est_days": None
         }
+        return {
+            "hits_90d": 0,
+            "total_days": 0,
+            "hit_rate_pct": 0,
+            "est_days": None
+        }
     """Count how many days in the 90-day real history actually reached `target`."""
     if not series:
         return {"hits_90d": 0, "total_days": 0, "hit_rate_pct": 0, "est_days": None}
