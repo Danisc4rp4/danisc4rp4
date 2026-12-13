@@ -4,7 +4,11 @@ resources:
   - namespace.yaml
   - monitoring-secrets.sops.yaml
   - prometheus.yaml
+  - loki.yaml
+  - promtail.yaml
+  - tempo.yaml
   - grafana-dashboard.yaml
   - grafana-visitors-dashboard.yaml
   - grafana-dashboard-monetise.yaml
+  - grafana-dashboard-ai-logs.yaml
   - grafana.yaml

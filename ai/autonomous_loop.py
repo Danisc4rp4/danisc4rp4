@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -30,6 +31,8 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 MODEL_NAME = os.getenv("CODER_AI_MODEL", "danisc4rp4-coder")
 MONETISE_URL = os.getenv("MONETISE_URL", "https://monetise.danisc4rp4.com").rstrip("/")
+LOKI_PUSH_URL = os.getenv("LOKI_PUSH_URL", "http://127.0.0.1:8080/loki/api/v1/push")
+TEMPO_OTLP_URL = os.getenv("TEMPO_OTLP_URL", "http://127.0.0.1:8080/v1/traces")
 PROMPT_FILE = REPO_ROOT / "ai" / "prompts" / "autonomous-improver.md"
 
 ALLOWED_PREFIXES = (
@@ -66,16 +69,90 @@ def _http_get_text(url: str, timeout: float = 15.0) -> str:
         return resp.read().decode("utf-8", errors="replace")
 
 
-def _http_post_json(url: str, payload: Dict[str, Any], timeout: float = 240.0) -> Dict[str, Any]:
+def _http_post_json(url: str, payload: Dict[str, Any], timeout: float = 240.0, headers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={"Content-Type": "application/json", "User-Agent": "danisc4rp4-gemma-agent/1.0"},
-        method="POST",
-    )
+    hdrs = {"Content-Type": "application/json", "User-Agent": "danisc4rp4-gemma-agent/1.0"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        raw = resp.read().decode("utf-8", errors="replace").strip()
+        return json.loads(raw) if raw else {}
+
+
+def log_event(message: str, event: str = "info", level: str = "info") -> None:
+    """Print to stdout AND push structured log line to Grafana Loki (fail-silent if Loki is unreachable)."""
+    print(message, flush=True)
+    try:
+        ts_ns = str(time.time_ns())
+        payload = {
+            "streams": [
+                {
+                    "stream": {
+                        "app": "gemma-agent",
+                        "namespace": "danisc4rp4-apps",
+                        "model": MODEL_NAME,
+                        "level": level,
+                        "event": event,
+                    },
+                    "values": [[ts_ns, message]],
+                }
+            ]
+        }
+        _http_post_json(LOKI_PUSH_URL, payload, timeout=2.5, headers={"Host": "loki.localhost"})
+    except Exception:
+        pass
+
+
+def push_tempo_trace(cycle_name: str, start_ns: int, end_ns: int, spans: List[Dict[str, Any]], outcome: str) -> None:
+    """Push an OTLP/JSON trace of the Gemma autonomous cycle directly to Grafana Tempo."""
+    try:
+        trace_id = secrets.token_hex(16)
+        root_span_id = secrets.token_hex(8)
+        otlp_spans = [
+            {
+                "traceId": trace_id,
+                "spanId": root_span_id,
+                "name": cycle_name,
+                "kind": 1,
+                "startTimeUnixNano": str(start_ns),
+                "endTimeUnixNano": str(end_ns),
+                "attributes": [
+                    {"key": "ai.model", "value": {"stringValue": MODEL_NAME}},
+                    {"key": "cycle.outcome", "value": {"stringValue": outcome}},
+                ],
+            }
+        ]
+        for sp in spans:
+            otlp_spans.append({
+                "traceId": trace_id,
+                "spanId": secrets.token_hex(8),
+                "parentSpanId": root_span_id,
+                "name": sp["name"],
+                "kind": 1,
+                "startTimeUnixNano": str(sp["start_ns"]),
+                "endTimeUnixNano": str(sp["end_ns"]),
+                "attributes": [
+                    {"key": k, "value": {"stringValue": str(v)}}
+                    for k, v in (sp.get("attrs") or {}).items()
+                ],
+            })
+        payload = {
+            "resourceSpans": [
+                {
+                    "resource": {
+                        "attributes": [
+                            {"key": "service.name", "value": {"stringValue": "gemma-agent"}},
+                            {"key": "service.namespace", "value": {"stringValue": "danisc4rp4-apps"}},
+                        ]
+                    },
+                    "scopeSpans": [{"scope": {"name": "danisc4rp4.gemma"}, "spans": otlp_spans}],
+                }
+            ]
+        }
+        _http_post_json(TEMPO_OTLP_URL, payload, timeout=3.0, headers={"Host": "tempo.localhost"})
+    except Exception:
+        pass
 
 
 def get_open_gemma_prs() -> List[Dict[str, Any]]:
@@ -334,38 +411,48 @@ def run_verification_suite() -> str:
 
 
 def run_single_cycle(dry_run: bool = False) -> int:
-    print(f"[{dt.datetime.now().strftime('%H:%M:%S')}] 🔍 Controllo PR aperte di Gemma su GitHub...")
+    cycle_start_ns = time.time_ns()
+    spans: List[Dict[str, Any]] = []
+
+    t0 = time.time_ns()
+    log_event(f"[{dt.datetime.now().strftime('%H:%M:%S')}] 🔍 Controllo PR aperte di Gemma su GitHub...", event="check_pr")
     open_prs = get_open_gemma_prs()
+    spans.append({"name": "check_open_pr", "start_ns": t0, "end_ns": time.time_ns(), "attrs": {"open_count": len(open_prs)}})
     if open_prs:
         pr = open_prs[0]
-        print(f"⏸️  PR #{pr['number']} già aperta ({pr['headRefName']}): {pr['title']}")
-        print(f"    URL: {pr['url']}")
-        print("    In attesa del merge: non calcolo nulla.")
+        log_event(f"⏸️  PR #{pr['number']} già aperta ({pr['headRefName']}): {pr['title']} — {pr['url']} (in attesa del merge)", event="pr_open_skip")
+        push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="skipped_pr_open")
         return 0
 
     if not dry_run:
         status = _run(["git", "status", "--porcelain"]).stdout.strip()
         if status:
-            print("⚠️  Working tree locale non pulito: salto questo ciclo per non toccare modifiche locali.")
+            log_event("⚠️  Working tree locale non pulito: salto questo ciclo per non toccare modifiche locali.", event="dirty_tree", level="warn")
+            push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="skipped_dirty_tree")
             return 1
         # Sincronizza sempre main PRIMA di leggere i file locali, così Gemma vede le PR appena mergiate!
         _run(["git", "checkout", "main"])
         _run(["git", "pull", "--ff-only", "origin", "main"])
 
-    print("📡 Raccolta telemetria live (Monetise, Wise, Trading 212, Kraken Pro, Prometheus)...")
+    t_tel = time.time_ns()
+    log_event("📡 Raccolta telemetria live (Monetise, Wise, Trading 212, Kraken Pro, Prometheus)...", event="collect_telemetry")
     telemetry = collect_live_telemetry()
+    spans.append({"name": "collect_telemetry", "start_ns": t_tel, "end_ns": time.time_ns(), "attrs": {"recent_prs": len(telemetry.get("recent_prs") or [])}})
 
-    print(f"🧠 Analisi con Google Gemma ({MODEL_NAME}) su {OLLAMA_URL}...")
+    log_event(f"🧠 Analisi con Google Gemma ({MODEL_NAME}) su {OLLAMA_URL}...", event="gemma_thinking")
     proposal: Optional[Dict[str, Any]] = None
     retry_feedback = ""
     past_titles_lower = [str(p.get("title", "")).lower() for p in (telemetry.get("recent_prs") or [])]
 
     for attempt in (1, 2):
+        t_inf = time.time_ns()
         try:
             proposal = ask_gemma_for_improvement(telemetry, retry_feedback=retry_feedback)
         except urllib.error.URLError as exc:
-            print(f"✗ Ollama/Gemma non raggiungibile su {OLLAMA_URL} (esegui prima `make ai-setup`): {exc}")
+            log_event(f"✗ Ollama/Gemma non raggiungibile su {OLLAMA_URL}: {exc}", event="ollama_error", level="error")
+            push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="ollama_error")
             return 1
+        spans.append({"name": f"gemma_inference_attempt_{attempt}", "start_ns": t_inf, "end_ns": time.time_ns(), "attrs": {"attempt": attempt}})
 
         title = str(proposal.get("title") or "Miglioramento proposto da Gemma").strip()[:72]
         category = str(proposal.get("category") or "tests").strip().lower()
@@ -374,16 +461,16 @@ def run_single_cycle(dry_run: bool = False) -> int:
         pr_desc = str(proposal.get("pr_description") or "").strip()
         edits = list(proposal.get("edits") or [])
 
-        print(f"💡 Proposta Gemma (tentativo {attempt}) [{category}]: {title}")
+        log_event(f"💡 Proposta Gemma (tentativo {attempt}) [{category}]: {title}", event="proposal")
         if any(title.lower() in pt for pt in past_titles_lower):
             retry_feedback = f"Il titolo '{title}' è già stato usato in una PR precedente! Proponi un miglioramento COMPLETAMENTE DIVERSO."
-            print(f"↻ {retry_feedback}")
+            log_event(f"↻ {retry_feedback}", event="duplicate_retry", level="warn")
             continue
         try:
             validate_edits(edits)
         except Exception as exc:
             retry_feedback = str(exc)
-            print(f"↻ Guardrail/validazione fallita, riprovo: {exc}")
+            log_event(f"↻ Guardrail/validazione fallita, riprovo: {exc}", event="guardrail_retry", level="warn")
             continue
 
         if dry_run:
@@ -392,18 +479,20 @@ def run_single_cycle(dry_run: bool = False) -> int:
             print("\n--- DRY RUN: File proposti ---")
             for e in edits:
                 print(f"  • {e.get('action', 'replace')} -> {e.get('path')}")
+            push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="dry_run_ok")
             return 0
 
         branch_name = f"gemma/{dt.datetime.now().strftime('%Y%m%d-%H%M')}-{slug}"
         orig_branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+        t_apply = time.time_ns()
         try:
             _run(["git", "checkout", "-b", branch_name])
 
             touched = apply_edits(edits)
-            print(f"✏️  Modificati {len(touched)} file: {', '.join(touched)}")
+            log_event(f"✏️  Modificati {len(touched)} file: {', '.join(touched)}", event="edits_applied")
 
             test_summary = run_verification_suite()
-            print(f"✅ Verifica superata: {test_summary}")
+            log_event(f"✅ Verifica superata: {test_summary}", event="tests_passed")
 
             commit_msg = f"feat(gemma-{category}): {title}"
             _run(["git", "add", *touched])
@@ -427,17 +516,21 @@ def run_single_cycle(dry_run: bool = False) -> int:
                 "--title", f"[Gemma AI · {category}] {title}",
                 "--body", pr_body,
             ])
-            print(f"🚀 Pull Request creata con successo: {pr_res.stdout.strip()}")
+            pr_url = pr_res.stdout.strip()
+            log_event(f"🚀 Pull Request creata con successo: {pr_url}", event="pr_created")
+            spans.append({"name": "apply_verify_and_pr", "start_ns": t_apply, "end_ns": time.time_ns(), "attrs": {"pr_url": pr_url, "category": category}})
+            push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="pr_created")
             _run(["git", "checkout", "main"])
             return 0
         except Exception as exc:
             retry_feedback = f"Errore durante applicazione/test: {exc}. Usa `action: 'append'` o un `search` copiato letteralmente dal file."
-            print(f"✗ Tentativo {attempt} annullato (rollback pulito): {exc}")
+            log_event(f"✗ Tentativo {attempt} annullato (rollback pulito): {exc}", event="rollback", level="warn")
             _run(["git", "reset", "--hard"], check=False)
             _run(["git", "clean", "-fd"], check=False)
             _run(["git", "checkout", orig_branch or "main"], check=False)
             _run(["git", "branch", "-D", branch_name], check=False)
-    print("✗ Nessuna PR creata dopo 2 tentativi.")
+    log_event("✗ Nessuna PR creata dopo 2 tentativi.", event="cycle_failed", level="error")
+    push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="failed")
     return 1
 
 
