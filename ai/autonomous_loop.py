@@ -52,6 +52,7 @@ FORBIDDEN_PATTERNS = (
 CONTEXT_FILES = [
     "services/monetise/app/quant_core.py",
     "services/monetise/tests/test_quant_core.py",
+    "apps/monitoring/grafana-dashboard-monetise.yaml",
 ]
 
 
@@ -155,6 +156,12 @@ def collect_live_telemetry() -> Dict[str, Any]:
     except Exception:
         telemetry["recent_commits"] = []
 
+    try:
+        pr_hist = _run(["gh", "pr", "list", "--state", "all", "--limit", "8", "--json", "number,title,state,headRefName"])
+        telemetry["recent_prs"] = json.loads(pr_hist.stdout or "[]")
+    except Exception:
+        telemetry["recent_prs"] = []
+
     return telemetry
 
 
@@ -179,11 +186,14 @@ def ask_gemma_for_improvement(telemetry: Dict[str, Any]) -> Dict[str, Any]:
             files_blob.append(f"=== FILE: {rel} ===\n{content[:12000]}")
 
     user_msg = (
-        "Ecco la telemetria live attuale di Monetise (Valute Wise, Trading 212, Kraken Pro, Prometheus):\n"
+        "Ecco la telemetria live attuale di Monetise (Valute Wise, Trading 212, Kraken Pro, Prometheus) "
+        "e lo storico delle PR recenti (`recent_prs`):\n"
         f"```json\n{json.dumps(telemetry, indent=2, ensure_ascii=False)}\n```\n\n"
         "Ecco i file core attualmente nel repository:\n\n"
         + "\n\n".join(files_blob)
-        + "\n\nProponi UN SOLO miglioramento ad alto impatto (profits, monitoring o tests) nel formato JSON richiesto."
+        + "\n\nIMPORTANTE: guarda `recent_prs` e `recent_commits` e NON proporre mai una modifica o un test già esistente o già proposto in una PR precedente. "
+        "Varia tra `profits`, `monitoring` (es. nuovi pannelli/metriche Grafana) e `tests` (nuovi casi non ancora coperti). "
+        "Proponi UN SOLO miglioramento ad alto impatto nel formato JSON richiesto."
     )
 
     resp = _http_post_json(
@@ -290,6 +300,9 @@ def run_single_cycle(dry_run: bool = False) -> int:
         if status:
             print("⚠️  Working tree locale non pulito: salto questo ciclo per non toccare modifiche locali.")
             return 1
+        # Sincronizza sempre main PRIMA di leggere i file locali, così Gemma vede le PR appena mergiate!
+        _run(["git", "checkout", "main"])
+        _run(["git", "pull", "--ff-only", "origin", "main"])
 
     print("📡 Raccolta telemetria live (Monetise, Wise, Trading 212, Kraken Pro, Prometheus)...")
     telemetry = collect_live_telemetry()
@@ -322,8 +335,6 @@ def run_single_cycle(dry_run: bool = False) -> int:
     branch_name = f"gemma/{dt.datetime.now().strftime('%Y%m%d-%H%M')}-{slug}"
     orig_branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
     try:
-        _run(["git", "checkout", "main"])
-        _run(["git", "pull", "--ff-only", "origin", "main"])
         _run(["git", "checkout", "-b", branch_name])
 
         touched = apply_edits(edits)
