@@ -114,3 +114,18 @@ def test_empirical_hit_stats_empty_series():
     }
     actual_result = empirical_hit_stats(series, target, direction)
     assert actual_result == expected_result
+
+
+def test_empirical_hit_stats_empty_series():
+    # Test with an empty series
+    series = []
+    target = 1.0
+    direction = "gte"
+    expected_result = {
+        "hits_90d": 0,
+        "total_days": 0,
+        "hit_rate_pct": 0,
+        "est_days": None
+    }
+    actual_result = empirical_hit_stats(series, target, direction)
+    assert actual_result == expected_result
