@@ -15,6 +15,13 @@ DEFAULT_MIN_NET_BUFFER_EUR = 0.015
 
 
 def empirical_hit_stats(series: List[float], target: float, direction: str = "gte") -> Dict[str, Any]:
+    if not series:
+        return {
+            "hits_90d": 0,
+            "total_days": 0,
+            "hit_rate_pct": 0,
+            "est_days": None
+        }
     """Count how many days in the 90-day real history actually reached `target`."""
     if not series:
         return {"hits_90d": 0, "total_days": 0, "hit_rate_pct": 0, "est_days": None}
