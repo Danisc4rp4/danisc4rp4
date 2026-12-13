@@ -1,4 +1,3 @@
-"""Unit tests for shared Monetise quantitative trading core (`quant_core.py`)."""
 from app.quant_core import (
     can_open_additional_lot,
     compute_entry_score,
@@ -23,14 +22,13 @@ def test_is_sell_ready_blocks_breakeven_rounding():
     assert not is_sell_ready(1.050, 1.03, broker_ppl_eur=0.00)
     assert is_sell_ready(1.050, 1.03, broker_ppl_eur=0.01)
 
-
 def test_trailing_take_profit_never_sells_while_climbing():
     # Below floor -> not armed
     r0 = evaluate_trailing_take_profit(1.010, 1.00, 0.0)
     assert not r0["armed"] and not r0["should_sell"]
 
     # Crosses floor (+0.02) -> armed, holds while climbing
-    r1 = evaluate_trailing_take_profit(1.020, 1.00, 0.0)
+    r1 = evaluate_trailing_take_profit(1.020, 1.00, r0["new_peak_eur"])
     assert r1["armed"] and not r1["should_sell"]
     assert r1["new_peak_eur"] == 1.020
 
@@ -54,6 +52,12 @@ def test_trailing_take_profit_protects_minimum_profit_floor():
     assert r["armed"] and r["should_sell"]
 
 
+def test_trailing_take_profit_floor_lock():
+    # Armati a 1.00, peak a 1.02, scende a 1.015 (floor) con broker che conferma +€0.01 -> SELLS!
+    r = evaluate_trailing_take_profit(1.015, 1.00, 1.02)
+    assert r["armed"] and r["should_sell"]
+
+
 def test_anti_falling_knife_rebound_guard():
     assert not is_rebound_ready(-1.5)
     assert not is_rebound_ready(0.0)
@@ -65,7 +69,6 @@ def test_anti_falling_knife_rebound_guard():
     s_green = compute_entry_score(60, 15, day_change_pct=0.8)
     s_red = compute_entry_score(60, 15, day_change_pct=-0.8)
     assert s_green > s_red + 60
-
 
 def test_target_sell_price_and_progress_and_drawdown():
     tp_no_fee = compute_target_sell_price(1.00, 1.0, exit_fee_pct=0.0)
