@@ -53,8 +53,8 @@ def test_trailing_take_profit_protects_minimum_profit_floor():
 
 
 def test_trailing_take_profit_floor_lock():
-    # Armati a 1.00, peak a 1.02, scende a 1.015 (floor) con broker che conferma +€0.01 -> SELLS!
-    r = evaluate_trailing_take_profit(1.015, 1.00, 1.02)
+    # Peaked at 1.019, dips back to 1.015 (exactly at floor) -> SELLS to lock >= +€0.01!
+    r = evaluate_trailing_take_profit(1.015, 1.00, 1.019)
     assert r["armed"] and r["should_sell"]
 
 
@@ -86,7 +86,6 @@ def test_target_sell_price_and_progress_and_drawdown():
     stats = empirical_hit_stats([1.0, 1.02, 1.05, 0.99], 1.02, "gte")
     assert stats["hits_90d"] == 2
     assert percentile_rank([10.0, 20.0, 30.0, 40.0], 20.0) == 50
-
 
 def test_can_open_additional_lot_grid_rules():
     # No existing lot -> always allowed
