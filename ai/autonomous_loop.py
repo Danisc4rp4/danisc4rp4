@@ -176,8 +176,44 @@ def _extract_json_block(raw: str) -> Dict[str, Any]:
     return json.loads(candidate[start : end + 1])
 
 
-def ask_gemma_for_improvement(telemetry: Dict[str, Any]) -> Dict[str, Any]:
+def _pick_cycle_focus(recent_prs: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Rotate focus across monitoring, profits, and tests so Gemma explores diverse improvements."""
+    focuses = [
+        {
+            "category": "monitoring",
+            "instruction": (
+                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `monitoring`.\n"
+                "Proponi un miglioramento utile e concreto in `apps/monitoring/grafana-dashboard-monetise.yaml` "
+                "(oppure aggiungi una nuova metrica Prometheus pulita in `services/monetise/app/main.py` se utile). "
+                "Esempi: aggiungere un pannello chiaro per i cash warning / liquidità residua, oppure migliorare descrizioni/soglie di un pannello esistente."
+            ),
+        },
+        {
+            "category": "profits",
+            "instruction": (
+                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `profits`.\n"
+                "Proponi un miglioramento concreto e sicuro alla logica quantitativa in `services/monetise/app/quant_core.py` "
+                "(es. gestione edge case su `compute_entry_score`, `is_rebound_ready`, `can_open_additional_lot` o `evaluate_trailing_take_profit`) "
+                "E aggiungi il relativo test con `action: 'append'` in `services/monetise/tests/test_quant_core.py`."
+            ),
+        },
+        {
+            "category": "tests",
+            "instruction": (
+                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `tests`.\n"
+                "Aggiungi un nuovo unit test in `services/monetise/tests/test_quant_core.py` usando `action: 'append'` "
+                "(così non rischi errori di search/replace) per una funzione NON ancora coperta o un nuovo edge case "
+                "(es. `compute_target_sell_price`, `compute_progress_pct`, `compute_rolling_drawdown_bar`, `empirical_hit_stats`, `percentile_rank`)."
+            ),
+        },
+    ]
+    merged_or_closed = len(recent_prs)
+    return focuses[merged_or_closed % len(focuses)]
+
+
+def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "") -> Dict[str, Any]:
     system_prompt = PROMPT_FILE.read_text(encoding="utf-8")
+    focus = _pick_cycle_focus(telemetry.get("recent_prs") or [])
     files_blob = []
     for rel in CONTEXT_FILES:
         fpath = REPO_ROOT / rel
@@ -185,15 +221,17 @@ def ask_gemma_for_improvement(telemetry: Dict[str, Any]) -> Dict[str, Any]:
             content = fpath.read_text(encoding="utf-8")
             files_blob.append(f"=== FILE: {rel} ===\n{content[:12000]}")
 
+    past_titles = [str(p.get("title", "")) for p in (telemetry.get("recent_prs") or [])]
     user_msg = (
-        "Ecco la telemetria live attuale di Monetise (Valute Wise, Trading 212, Kraken Pro, Prometheus) "
-        "e lo storico delle PR recenti (`recent_prs`):\n"
+        f"{focus['instruction']}\n\n"
+        f"PR GIÀ FATTE (VIETATO RIPETERE TITOLI O TEST SIMILI): {json.dumps(past_titles, ensure_ascii=False)}\n\n"
+        "Telemetria live attuale di Monetise (Wise, Trading 212, Kraken Pro, Prometheus):\n"
         f"```json\n{json.dumps(telemetry, indent=2, ensure_ascii=False)}\n```\n\n"
-        "Ecco i file core attualmente nel repository:\n\n"
+        "File nel repository:\n\n"
         + "\n\n".join(files_blob)
-        + "\n\nIMPORTANTE: guarda `recent_prs` e `recent_commits` e NON proporre mai una modifica o un test già esistente o già proposto in una PR precedente. "
-        "Varia tra `profits`, `monitoring` (es. nuovi pannelli/metriche Grafana) e `tests` (nuovi casi non ancora coperti). "
-        "Proponi UN SOLO miglioramento ad alto impatto nel formato JSON richiesto."
+        + "\n\nNota sugli edit: puoi usare `action: 'replace'` (con `search` identico al file), `action: 'append'` (per aggiungere codice in fondo al file, con `content`), oppure `action: 'create'`."
+        + (f"\n\n⚠️ CORREZIONE RICHIESTA DAL TENTATIVO PRECEDENTE:\n{retry_feedback}" if retry_feedback else "")
+        + "\n\nRestituisci SOLO il JSON richiesto."
     )
 
     resp = _http_post_json(
@@ -202,7 +240,7 @@ def ask_gemma_for_improvement(telemetry: Dict[str, Any]) -> Dict[str, Any]:
             "model": MODEL_NAME,
             "stream": False,
             "format": "json",
-            "options": {"temperature": 0.2, "num_ctx": 16384},
+            "options": {"temperature": 0.45, "num_ctx": 16384},
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_msg},
@@ -240,6 +278,16 @@ def apply_edits(edits: List[Dict[str, Any]]) -> List[str]:
                 raise ValueError(f"Contenuto vuoto per create su {rel}")
             fpath.parent.mkdir(parents=True, exist_ok=True)
             fpath.write_text(content, encoding="utf-8")
+            touched.append(rel)
+        elif action == "append":
+            if not fpath.exists():
+                raise ValueError(f"File inesistente per append: {rel}")
+            addition = str(e.get("content") or e.get("replace") or "")
+            if not addition.strip():
+                raise ValueError(f"Contenuto vuoto per append su {rel}")
+            original = fpath.read_text(encoding="utf-8")
+            sep = "\n\n" if not original.endswith("\n\n") else ""
+            fpath.write_text(original + sep + addition.strip() + "\n", encoding="utf-8")
             touched.append(rel)
         elif action == "replace":
             if not fpath.exists():
@@ -308,73 +356,89 @@ def run_single_cycle(dry_run: bool = False) -> int:
     telemetry = collect_live_telemetry()
 
     print(f"🧠 Analisi con Google Gemma ({MODEL_NAME}) su {OLLAMA_URL}...")
-    try:
-        proposal = ask_gemma_for_improvement(telemetry)
-    except urllib.error.URLError as exc:
-        print(f"✗ Ollama/Gemma non raggiungibile su {OLLAMA_URL} (esegui prima `make ai-setup`): {exc}")
-        return 1
+    proposal: Optional[Dict[str, Any]] = None
+    retry_feedback = ""
+    past_titles_lower = [str(p.get("title", "")).lower() for p in (telemetry.get("recent_prs") or [])]
 
-    title = str(proposal.get("title") or "Miglioramento proposto da Gemma").strip()[:72]
-    category = str(proposal.get("category") or "tests").strip().lower()
-    raw_slug = str(proposal.get("branch_slug") or "improvement").lower()
-    slug = re.sub(r"[^a-z0-9-]+", "-", raw_slug).strip("-")[:32] or "improvement"
-    pr_desc = str(proposal.get("pr_description") or "").strip()
-    edits = list(proposal.get("edits") or [])
+    for attempt in (1, 2):
+        try:
+            proposal = ask_gemma_for_improvement(telemetry, retry_feedback=retry_feedback)
+        except urllib.error.URLError as exc:
+            print(f"✗ Ollama/Gemma non raggiungibile su {OLLAMA_URL} (esegui prima `make ai-setup`): {exc}")
+            return 1
 
-    print(f"💡 Proposta Gemma [{category}]: {title}")
-    validate_edits(edits)
+        title = str(proposal.get("title") or "Miglioramento proposto da Gemma").strip()[:72]
+        category = str(proposal.get("category") or "tests").strip().lower()
+        raw_slug = str(proposal.get("branch_slug") or "improvement").lower()
+        slug = re.sub(r"[^a-z0-9-]+", "-", raw_slug).strip("-")[:32] or "improvement"
+        pr_desc = str(proposal.get("pr_description") or "").strip()
+        edits = list(proposal.get("edits") or [])
 
-    if dry_run:
-        print("\n--- DRY RUN: Descrizione PR ---")
-        print(pr_desc)
-        print("\n--- DRY RUN: File proposti ---")
-        for e in edits:
-            print(f"  • {e.get('action', 'replace')} -> {e.get('path')}")
-        return 0
+        print(f"💡 Proposta Gemma (tentativo {attempt}) [{category}]: {title}")
+        if any(title.lower() in pt for pt in past_titles_lower):
+            retry_feedback = f"Il titolo '{title}' è già stato usato in una PR precedente! Proponi un miglioramento COMPLETAMENTE DIVERSO."
+            print(f"↻ {retry_feedback}")
+            continue
+        try:
+            validate_edits(edits)
+        except Exception as exc:
+            retry_feedback = str(exc)
+            print(f"↻ Guardrail/validazione fallita, riprovo: {exc}")
+            continue
 
-    branch_name = f"gemma/{dt.datetime.now().strftime('%Y%m%d-%H%M')}-{slug}"
-    orig_branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
-    try:
-        _run(["git", "checkout", "-b", branch_name])
+        if dry_run:
+            print("\n--- DRY RUN: Descrizione PR ---")
+            print(pr_desc)
+            print("\n--- DRY RUN: File proposti ---")
+            for e in edits:
+                print(f"  • {e.get('action', 'replace')} -> {e.get('path')}")
+            return 0
 
-        touched = apply_edits(edits)
-        print(f"✏️  Modificati {len(touched)} file: {', '.join(touched)}")
+        branch_name = f"gemma/{dt.datetime.now().strftime('%Y%m%d-%H%M')}-{slug}"
+        orig_branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+        try:
+            _run(["git", "checkout", "-b", branch_name])
 
-        test_summary = run_verification_suite()
-        print(f"✅ Verifica superata: {test_summary}")
+            touched = apply_edits(edits)
+            print(f"✏️  Modificati {len(touched)} file: {', '.join(touched)}")
 
-        commit_msg = f"feat(gemma-{category}): {title}"
-        _run(["git", "add", *touched])
-        _run(["git", "commit", "-m", commit_msg])
-        _run(["git", "push", "-u", "origin", branch_name])
+            test_summary = run_verification_suite()
+            print(f"✅ Verifica superata: {test_summary}")
 
-        pr_body = (
-            f"{pr_desc}\n\n"
-            f"---\n"
-            f"### 🤖 Verifica automatica pre-PR\n"
-            f"- **Modello:** `{MODEL_NAME}` (Google Gemma locale)\n"
-            f"- **Categoria:** `{category}`\n"
-            f"- **File modificati:** {', '.join(f'`{t}`' for t in touched)}\n"
-            f"- **Test & compilazione:** `{test_summary}`\n"
-            f"- **Guardrail:** nessun segreto o limite di spesa modificato.\n"
-        )
-        pr_res = _run([
-            "gh", "pr", "create",
-            "--base", "main",
-            "--head", branch_name,
-            "--title", f"[Gemma AI · {category}] {title}",
-            "--body", pr_body,
-        ])
-        print(f"🚀 Pull Request creata con successo: {pr_res.stdout.strip()}")
-        _run(["git", "checkout", "main"])
-        return 0
-    except Exception as exc:
-        print(f"✗ Ciclo annullato (rollback pulito, nessuna PR aperta): {exc}")
-        _run(["git", "reset", "--hard"], check=False)
-        _run(["git", "clean", "-fd"], check=False)
-        _run(["git", "checkout", orig_branch or "main"], check=False)
-        _run(["git", "branch", "-D", branch_name], check=False)
-        return 1
+            commit_msg = f"feat(gemma-{category}): {title}"
+            _run(["git", "add", *touched])
+            _run(["git", "commit", "-m", commit_msg])
+            _run(["git", "push", "-u", "origin", branch_name])
+
+            pr_body = (
+                f"{pr_desc}\n\n"
+                f"---\n"
+                f"### 🤖 Verifica automatica pre-PR\n"
+                f"- **Modello:** `{MODEL_NAME}` (Google Gemma locale)\n"
+                f"- **Categoria:** `{category}`\n"
+                f"- **File modificati:** {', '.join(f'`{t}`' for t in touched)}\n"
+                f"- **Test & compilazione:** `{test_summary}`\n"
+                f"- **Guardrail:** nessun segreto o limite di spesa modificato.\n"
+            )
+            pr_res = _run([
+                "gh", "pr", "create",
+                "--base", "main",
+                "--head", branch_name,
+                "--title", f"[Gemma AI · {category}] {title}",
+                "--body", pr_body,
+            ])
+            print(f"🚀 Pull Request creata con successo: {pr_res.stdout.strip()}")
+            _run(["git", "checkout", "main"])
+            return 0
+        except Exception as exc:
+            retry_feedback = f"Errore durante applicazione/test: {exc}. Usa `action: 'append'` o un `search` copiato letteralmente dal file."
+            print(f"✗ Tentativo {attempt} annullato (rollback pulito): {exc}")
+            _run(["git", "reset", "--hard"], check=False)
+            _run(["git", "clean", "-fd"], check=False)
+            _run(["git", "checkout", orig_branch or "main"], check=False)
+            _run(["git", "branch", "-D", branch_name], check=False)
+    print("✗ Nessuna PR creata dopo 2 tentativi.")
+    return 1
 
 
 def main() -> int:
