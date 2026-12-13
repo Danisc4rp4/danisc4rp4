@@ -32,7 +32,7 @@ spec:
             - containerPort: 8020
           env:
             - name: OLLAMA_BASE_URL
-              value: "http://host.k3d.internal:11434"
+              value: "http://192.168.5.2:11434"
             - name: CODER_AI_MODEL
               value: "danisc4rp4-coder"
             - name: ADMIN_TOKEN
