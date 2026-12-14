@@ -661,6 +661,10 @@ def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
             log_event(f"✗ Ollama/Gemma non raggiungibile su {OLLAMA_URL}: {exc}", event="ollama_error", level="error")
             push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="ollama_error")
             return 1
+        except (json.JSONDecodeError, ValueError) as exc:
+            retry_feedback = f"Il JSON restituito non era valido ({exc}). Restituisci un JSON valido, compatto e con le virgolette correttamente escapate."
+            log_event(f"↻ JSON malformato da Gemma (tentativo {attempt}), riprovo: {exc}", event="json_retry", level="warn")
+            continue
         spans.append({"name": f"gemma_inference_attempt_{attempt}", "start_ns": t_inf, "end_ns": time.time_ns(), "attrs": {"attempt": attempt}})
 
         title = str(proposal.get("title") or "Miglioramento proposto da Gemma").strip()[:72]
