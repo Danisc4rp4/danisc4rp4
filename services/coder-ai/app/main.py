@@ -63,7 +63,7 @@ def _require_admin(authorization: str | None) -> None:
 
 async def _check_ollama() -> Dict[str, Any]:
     try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+        async with httpx.AsyncClient(timeout=180.0) as client:
             r = await client.get(f"{OLLAMA_BASE_URL}/api/tags")
             if r.status_code == 200:
                 models = [m.get("name", "") for m in (r.json().get("models") or [])]
