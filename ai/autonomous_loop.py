@@ -304,13 +304,12 @@ def _get_next_backlog_task() -> Optional[Dict[str, Any]]:
             return {
                 "category": category,
                 "raw_line": stripped,
-                "files": list(dict.fromkeys(files)),
+                "files": list(dict.fromkeys([f for f in files if f != "ai/backlog.md"])),
                 "instruction": (
-                    f"TASK PRIORITARIO DAL BACKLOG (`ai/backlog.md`) — CATEGORIA `{category}`:\n"
+                    f"TASK PRIORITARIO DAL BACKLOG — CATEGORIA `{category}`:\n"
                     f"Implementa esattamente questo task:\n> {desc}\n\n"
-                    f"IMPORTANTE: includi negli `edits` anche la spunta in `ai/backlog.md` sostituendo:\n"
-                    f"  search: `{stripped}`\n"
-                    f"  replace: `{stripped.replace('- [ ] ', '- [x] ', 1)}`"
+                    "NOTA: NON modificare `ai/backlog.md` (verrà spuntato automaticamente dallo script). "
+                    "Mantieni il JSON compatto e valido, usando sempre il percorso completo del file dalla root del repo."
                 ),
             }
     return None
@@ -418,7 +417,7 @@ def _pick_cycle_focus(recent_prs: List[Dict[str, Any]], offset: int = 0) -> Dict
     }
 
 
-def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "", attempt_offset: int = 0) -> Dict[str, Any]:
+def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "", attempt_offset: int = 0) -> tuple[Dict[str, Any], Dict[str, Any]]:
     system_prompt = PROMPT_FILE.read_text(encoding="utf-8")
     focus = _pick_cycle_focus(telemetry.get("recent_prs") or [], offset=attempt_offset)
     if focus.get("target_file"):
@@ -457,7 +456,18 @@ def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "
         },
     )
     content = (resp.get("message") or {}).get("content", "")
-    return _extract_json_block(content)
+    return _extract_json_block(content), focus
+
+
+def _normalize_edit_paths(edits: List[Dict[str, Any]], focus_files: List[str]) -> None:
+    """Resolve shortened relative paths (e.g. 'src/app/page.tsx') against focus_files."""
+    for e in edits:
+        rel = str(e.get("path", "")).lstrip("/")
+        if rel and not (REPO_ROOT / rel).exists():
+            for ff in focus_files:
+                if ff.endswith("/" + rel) or ff.endswith(rel):
+                    e["path"] = ff
+                    break
 
 
 def validate_edits(edits: List[Dict[str, Any]]) -> None:
@@ -656,7 +666,7 @@ def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
     for attempt in (1, 2):
         t_inf = time.time_ns()
         try:
-            proposal = ask_gemma_for_improvement(telemetry, retry_feedback=retry_feedback, attempt_offset=attempt - 1)
+            proposal, focus = ask_gemma_for_improvement(telemetry, retry_feedback=retry_feedback, attempt_offset=attempt - 1)
         except urllib.error.URLError as exc:
             log_event(f"✗ Ollama/Gemma non raggiungibile su {OLLAMA_URL}: {exc}", event="ollama_error", level="error")
             push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="ollama_error")
@@ -673,6 +683,7 @@ def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
         slug = re.sub(r"[^a-z0-9-]+", "-", raw_slug).strip("-")[:32] or "improvement"
         pr_desc = str(proposal.get("pr_description") or "").strip()
         edits = list(proposal.get("edits") or [])
+        _normalize_edit_paths(edits, focus.get("files") or [])
 
         log_event(f"💡 Proposta Gemma (tentativo {attempt}) [{category}]: {title}", event="proposal")
         if any(title.lower() in pt for pt in past_titles_lower):
@@ -702,6 +713,14 @@ def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
             _run(["git", "checkout", "-b", branch_name])
 
             touched = apply_edits(edits)
+            # Auto-check off backlog item in Python so Gemma doesn't waste JSON tokens editing backlog.md
+            if focus.get("raw_line") and BACKLOG_FILE.exists():
+                bl_txt = BACKLOG_FILE.read_text(encoding="utf-8")
+                old_ln = str(focus["raw_line"])
+                if old_ln in bl_txt:
+                    BACKLOG_FILE.write_text(bl_txt.replace(old_ln, old_ln.replace("- [ ] ", "- [x] ", 1), 1), encoding="utf-8")
+                    if "ai/backlog.md" not in touched:
+                        touched.append("ai/backlog.md")
             log_event(f"✏️  Modificati {len(touched)} file: {', '.join(touched)}", event="edits_applied")
 
             test_summary = run_verification_suite()
