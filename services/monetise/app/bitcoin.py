@@ -23,6 +23,7 @@ from .quant_core import (
     evaluate_trailing_take_profit,
     is_rebound_ready,
     is_sell_ready,
+    load_strategy_params,
     percentile_rank as _percentile_rank,
 )
 
@@ -525,6 +526,7 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
         # Good verified entry: has 90d history, tight spread (<0.30%), liquid (>€50k/24h), under safety cap,
         # discounted vs 90d/SMA20, target hit >= 10d, AND actively rebounding in green (no falling knives!)
         within_cap = (eff_lot <= MAX_KRAKEN_ORDER_EUR) if kraken_live else True
+        kr_params = load_strategy_params()["kraken"]
         is_dip = (
             has_hist
             and within_cap
@@ -532,7 +534,11 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
             and c["spread_pct"] <= 0.30
             and (pct_rank <= 55 or below_sma_pct <= -1.0)
             and stats["hits_90d"] >= 10
-            and is_rebound_ready(float(c.get("change_24h_pct") or 0.0), min_green_pct=0.10, max_chase_pct=4.50)
+            and is_rebound_ready(
+                float(c.get("change_24h_pct") or 0.0),
+                min_green_pct=kr_params["min_green_pct"],
+                max_chase_pct=kr_params["max_chase_pct"],
+            )
         )
         score = (
             compute_entry_score(
@@ -649,7 +655,7 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             start_eur=start_eur,
             peak_net_eur=prev_peak,
             min_net_buffer_eur=0.015,
-            trail_drop_pct=0.25,
+            trail_drop_pct=load_strategy_params()["kraken"]["trail_drop_pct"],
         )
         if tp["new_peak_net_eur"] > mem_peak:
             crypto_market_state["slot_peaks"][peak_key] = tp["new_peak_net_eur"]
@@ -1347,7 +1353,7 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
             and can_open_additional_lot(
                 float(c["price"]),
                 entries_by_sym.get(c["symbol"]) or [],
-                min_drop_pct=4.0,
+                min_drop_pct=load_strategy_params()["kraken"]["additional_lot_drop_pct"],
                 max_lots_per_symbol=2,
             )
         ),
@@ -1365,7 +1371,8 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
     ordermin = float(coin.get("ordermin") or 0.0)
     lot_dec = int(coin.get("lot_decimals") or 4)
     pair_dec = int(coin.get("pair_decimals") or 3)
-    eff_lot = min(MAX_KRAKEN_ORDER_EUR, max(lot_eur, float(coin.get("min_eur") or 1.0) * 1.03))
+    kr_lot = load_strategy_params()["kraken"]["target_lot_eur"]
+    eff_lot = min(MAX_KRAKEN_ORDER_EUR, max(lot_eur, kr_lot, float(coin.get("min_eur") or 1.0) * 1.03))
     vol = max(ordermin * 1.02, eff_lot / bid_price)
     factor = 10 ** min(8, lot_dec)
     vol = math.ceil(vol * factor) / factor

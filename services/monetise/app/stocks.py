@@ -19,6 +19,7 @@ from .quant_core import (
     evaluate_trailing_take_profit,
     is_rebound_ready,
     is_sell_ready,
+    load_strategy_params,
     percentile_rank as _percentile_rank,
 )
 
@@ -140,24 +141,24 @@ T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     },
     "commodities": {
         "label": "Materie Prime (ETC EUR)",
-        "max_slots": 3,
-        "max_total_slots": 3,
+        "max_slots": 5,
+        "max_total_slots": 5,
         "park_pct": 1.0,
         "fx_fee_pct": 0.0,
         "qty_prec": 2,
     },
     "etfs": {
         "label": "ETF EUR",
-        "max_slots": 3,
-        "max_total_slots": 3,
+        "max_slots": 5,
+        "max_total_slots": 5,
         "park_pct": 1.0,
         "fx_fee_pct": 0.0,
         "qty_prec": 2,
     },
     "us_stocks": {
         "label": "Azioni USA (15:30–22:00)",
-        "max_slots": 3,
-        "max_total_slots": 3,
+        "max_slots": 5,
+        "max_total_slots": 5,
         "park_pct": 1.0,
         "fx_fee_pct": 0.15,
         "qty_prec": 4,
@@ -170,7 +171,7 @@ TRADING212_CREDS = (
 )
 TRADING212_ENV = os.getenv("TRADING212_ENV", "live").strip().lower()
 MAX_STOCK_ORDER_EUR = 2.00  # Strict hard safety cap per real Trading 212 order
-MAX_STOCK_SLOTS = 3         # Up to 3 active parallel €1 positions on DIFFERENT EUR stocks
+MAX_STOCK_SLOTS = 5         # Up to 5 active parallel positions per Trading 212 section
 MAX_STOCK_TOTAL_SLOTS = 5   # Hard total cap including parked recovery positions (never sell at a loss!)
 STOCK_PARK_THRESHOLD_PCT = 1.0  # Below -1.0%: park slot in recovery & unlock a slot for another dip stock
 TRADING212_BASE = (
@@ -591,9 +592,12 @@ def _score_buy_candidates(
 
         # Multi-lot grid rule: allow a 2nd independent lot ONLY if price dropped >= 2.0% below existing lot!
         # Near the same price, reuse the existing lot instead of rebuying.
+        t2_params = load_strategy_params()["t212"]
         sym_entries = entries_map.get(meta["symbol"]) or []
         lot_allowed = (
-            can_open_additional_lot(price_eur, sym_entries, min_drop_pct=2.0, max_lots_per_symbol=2)
+            can_open_additional_lot(
+                price_eur, sym_entries, min_drop_pct=t2_params["additional_lot_drop_pct"], max_lots_per_symbol=2
+            )
             if sym_entries
             else (meta["symbol"] not in excluded)
         )
@@ -602,7 +606,11 @@ def _score_buy_candidates(
             and pct_rank <= 55
             and stats["hits_90d"] >= 8
             and lot_allowed
-            and is_rebound_ready(float(q.get("change_pct") or 0.0), min_green_pct=0.10, max_chase_pct=4.00)
+            and is_rebound_ready(
+                float(q.get("change_pct") or 0.0),
+                min_green_pct=t2_params["min_green_pct"],
+                max_chase_pct=t2_params["max_chase_pct"],
+            )
         )
         score = compute_entry_score(stats["hits_90d"], pct_rank, day_change_pct=float(q.get("change_pct") or 0.0))
         candidates.append({
@@ -1090,7 +1098,7 @@ async def get_t212_category_plans(pool: asyncpg.Pool, lot_eur: float) -> Dict[st
         p["t212_total_eur"] = stock_market_state.get("t212_total_eur")
         p["last_order_error"] = stock_market_state.get("last_order_error", "")
         open_cnt = len(p.get("slots") or [])
-        max_s = int(p.get("max_slots") or 3)
+        max_s = int(p.get("max_slots") or 5)
         if t212_conn and t212_cash is not None and open_cnt < max_s and float(t212_cash) < 1.20:
             p["cash_warning"] = (
                 f"💳 In attesa di liquidità EUR su Trading 212: €{float(t212_cash):.2f} disponibili "
@@ -1203,7 +1211,8 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
         factor = 10 ** qty_prec
         for best in dip_cands[:4]:
             price_eur = float(best["price"])
-            lot = max(1.00, round(float(lot_eur), 2))
+            t2_lot = load_strategy_params()["t212"]["target_lot_eur"]
+            lot = max(1.00, round(max(float(lot_eur), t2_lot), 2))
             qty = math.ceil(((lot + 0.02) / price_eur) * factor) / factor
             est_cost = round(qty * price_eur, 2)
             if est_cost > MAX_STOCK_ORDER_EUR:

@@ -6,12 +6,58 @@ Any bugfix or safety refinement made here automatically applies to ALL three ass
 
 from __future__ import annotations
 
+import json
+import pathlib
 from typing import Any, Dict, List
 
 # Unrounded net profit buffer above real entry cost (including entry fee) required before selling.
 # Prevents round(..., 2) break-even sells (e.g. €1.0351 rounding to €1.04) and clears bid-ask spread,
 # guaranteeing at least +€0.01 REAL net profit on every closed cycle.
 DEFAULT_MIN_NET_BUFFER_EUR = 0.015
+
+STRATEGY_PARAMS_PATH = pathlib.Path(__file__).resolve().parent / "strategy_params.json"
+STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
+    # venue -> param -> (min_safe, max_safe, default)
+    "t212": {
+        "target_lot_eur": (1.02, 2.00, 1.15),
+        "trail_drop_pct": (0.10, 0.80, 0.25),
+        "min_green_pct": (0.05, 0.50, 0.10),
+        "max_chase_pct": (2.0, 6.0, 4.0),
+        "additional_lot_drop_pct": (1.5, 6.0, 2.0),
+    },
+    "kraken": {
+        "target_lot_eur": (2.30, 3.50, 2.75),
+        "trail_drop_pct": (0.10, 0.80, 0.25),
+        "min_green_pct": (0.05, 0.50, 0.10),
+        "max_chase_pct": (2.0, 6.0, 4.5),
+        "additional_lot_drop_pct": (2.0, 8.0, 4.0),
+    },
+    "wise": {
+        "target_lot_eur": (1.00, 3.00, 1.00),
+        "trail_drop_pct": (0.10, 0.80, 0.25),
+    },
+}
+
+
+def load_strategy_params() -> Dict[str, Dict[str, float]]:
+    """Load Gemma-tunable strategy parameters from strategy_params.json, strictly clamped to hard safety bounds."""
+    raw: Dict[str, Any] = {}
+    try:
+        if STRATEGY_PARAMS_PATH.exists():
+            raw = json.loads(STRATEGY_PARAMS_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        raw = {}
+    out: Dict[str, Dict[str, float]] = {}
+    for venue, spec in STRATEGY_BOUNDS.items():
+        v_raw = raw.get(venue) if isinstance(raw.get(venue), dict) else {}
+        out[venue] = {}
+        for key, (lo, hi, default) in spec.items():
+            try:
+                val = float(v_raw.get(key, default))
+            except (TypeError, ValueError):
+                val = default
+            out[venue][key] = round(max(lo, min(hi, val)), 4)
+    return out
 
 
 def empirical_hit_stats(series: List[float], target: float, direction: str = "gte") -> Dict[str, Any]:
