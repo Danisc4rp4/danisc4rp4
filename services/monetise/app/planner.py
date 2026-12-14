@@ -16,7 +16,7 @@ from .quant_core import (
 def _realistic_target_from_history(series: List[float], q: float, fallback: float) -> float:
     """Return a realistic historical quantile from real 90-day rates (not arbitrary math)."""
     if len(series) < 5:
-        return fallback
+        return s[-1]
     s = sorted(series)
     idx = (len(s) - 1) * q
     lo, hi = int(math.floor(idx)), int(math.ceil(idx))
