@@ -1537,7 +1537,7 @@
         </tr>
       `).join("");
 
-      renderSlotsGrid("fx-slots-section", "fx-slots-title", "fx-slots-grid", plan.slots || [], plan.max_slots || 3, "Wise");
+      renderSlotsGrid("fx-slots-section", "fx-slots-title", "fx-slots-grid", plan.slots || [], plan.max_slots || 5, "Wise");
       renderStockPlan(data.stock_plan);
       renderExtraT212Tab("tab-us_stocks", data.us_stocks_plan, "🇺🇸", "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Trailing TP · 2 Slot");
       renderExtraT212Tab("tab-commodities", data.commodities_plan, "🥇", "Materie Prime ETC EUR (Oro, Argento, Rame, Petrolio) · Fee €0.00 · Trailing TP · 2 Slot");
@@ -2073,7 +2073,7 @@
       const isAction = plan.action_status === "ACTION_NOW";
       const slots = plan.slots || [];
       const parked = plan.parked_slots || [];
-      const maxSlots = plan.max_slots || 2;
+      const maxSlots = plan.max_slots || 5;
       const stepsHtml = (plan.steps || []).map((st) => {
         const badgeCls = st.status === "DONE" ? "done" : (st.status === "ACTION_NOW" ? "live" : "wait");
         const badgeTxt = st.status === "DONE" ? "✅ FATTO" : (st.status === "ACTION_NOW" ? "👉 FAI ORA" : (st.status === "WAITING" ? "⏳ IN ATTESA" : "🔒 LIBERO"));

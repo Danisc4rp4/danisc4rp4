@@ -166,7 +166,7 @@ def build_guided_plan(
                 "recalculated": recalc_count > 0,
                 "recalc_reason": recalc_reason,
                 "slots": fx_slots,
-                "max_slots": 3,
+                "max_slots": 5,
                 "trailing_tp_enabled": True,
                 "steps": completed_steps + [step_now],
             }
@@ -250,7 +250,7 @@ def build_guided_plan(
                 "recalculated": True,
                 "recalc_reason": f"Percorso ricalcolato via {nxt} (tasso di uscita toccato {best_relay['nxt_stats']['hits_90d']} volte in 90g vs {direct_stats['hits_90d']} per {curr} diretto).",
                 "slots": fx_slots,
-                "max_slots": 3,
+                "max_slots": 5,
                 "trailing_tp_enabled": True,
                 "steps": completed_steps + [relay_step, final_step],
             }
@@ -296,10 +296,10 @@ def build_guided_plan(
                 f"al momento (target toccato {direct_stats['hits_90d']} giorni in 90g). Barra resettata sul prossimo -0.5%."
             )
 
-        # If Wise has free slots (< 3), also suggest the best next currency to open manually on Wise!
+        # If Wise has free slots (< 5), also suggest the best next currency to open manually on Wise!
         extra_steps: List[Dict[str, Any]] = []
         held_fx = {s["symbol"] for s in fx_slots}
-        if len(fx_slots) < 3:
+        if len(fx_slots) < 5:
             best_extra = None
             for cand_c in currencies:
                 if cand_c in held_fx:
@@ -349,7 +349,7 @@ def build_guided_plan(
             "headline": (
                 f"🚀 TRAILING TP ATTIVO — {amt:.2f} {curr} (€{net_eur_now:.2f})"
                 if tp["armed"]
-                else f"ASPETTA — Tieni i tuoi {amt:.2f} {curr} ({len(fx_slots)}/3 slot)"
+                else f"ASPETTA — Tieni i tuoi {amt:.2f} {curr} ({len(fx_slots)}/5 slot)"
             ),
             "subheadline": (
                 f"Valore netto adesso: €{net_eur_now:.2f} (obiettivo ≥ €{goal_eur:.2f}, Trailing TP attivo). "
@@ -364,7 +364,7 @@ def build_guided_plan(
             "recalculated": bool(recalc_note) or recalc_count > 0,
             "recalc_reason": recalc_note or recalc_reason,
             "slots": fx_slots,
-            "max_slots": 3,
+            "max_slots": 5,
             "trailing_tp_enabled": True,
             "steps": completed_steps + [wait_step] + extra_steps,
         }
