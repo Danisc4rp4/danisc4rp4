@@ -34,6 +34,7 @@ MONETISE_URL = os.getenv("MONETISE_URL", "https://monetise.danisc4rp4.com").rstr
 LOKI_PUSH_URL = os.getenv("LOKI_PUSH_URL", "http://127.0.0.1:8080/loki/api/v1/push")
 TEMPO_OTLP_URL = os.getenv("TEMPO_OTLP_URL", "http://127.0.0.1:8080/v1/traces")
 PROMPT_FILE = REPO_ROOT / "ai" / "prompts" / "autonomous-improver.md"
+BACKLOG_FILE = REPO_ROOT / "ai" / "backlog.md"
 
 ALLOWED_PREFIXES = (
     "services/monetise/",
@@ -43,6 +44,7 @@ ALLOWED_PREFIXES = (
     "apps/base/",
     "apps/monitoring/",
     "ai/README.md",
+    "ai/backlog.md",
     "ai/prompts/",
     "README.md",
 )
@@ -241,7 +243,7 @@ def collect_live_telemetry() -> Dict[str, Any]:
         telemetry["recent_commits"] = []
 
     try:
-        pr_hist = _run(["gh", "pr", "list", "--state", "all", "--limit", "8", "--json", "number,title,state,headRefName"])
+        pr_hist = _run(["gh", "pr", "list", "--state", "all", "--limit", "30", "--json", "number,title,state,headRefName"])
         telemetry["recent_prs"] = json.loads(pr_hist.stdout or "[]")
     except Exception:
         telemetry["recent_prs"] = []
@@ -260,8 +262,44 @@ def _extract_json_block(raw: str) -> Dict[str, Any]:
     return json.loads(candidate[start : end + 1])
 
 
-def _pick_cycle_focus(recent_prs: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Rotate focus across all 6 system areas so Gemma improves the entire codebase safely."""
+def _get_next_backlog_task() -> Optional[Dict[str, Any]]:
+    """Read the first unchecked `- [ ]` task from ai/backlog.md if available."""
+    if not BACKLOG_FILE.exists():
+        return None
+    for line in BACKLOG_FILE.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- [ ] "):
+            task_text = stripped[6:].strip()
+            cat_m = re.match(r"`?\[([a-z0-9-]+)\]`?\s*(.*)", task_text)
+            category = cat_m.group(1) if cat_m else "monetise-engine"
+            desc = cat_m.group(2) if cat_m else task_text
+            # Infer relevant files mentioned in the task text
+            mentioned = re.findall(r"`([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)`", task_text)
+            files = ["ai/backlog.md"] + [f for f in mentioned if (REPO_ROOT / f).exists()]
+            if len(files) == 1:
+                files.extend(["services/monetise/app/quant_core.py", "services/monetise/tests/test_quant_core.py"])
+            return {
+                "category": category,
+                "raw_line": stripped,
+                "files": list(dict.fromkeys(files)),
+                "instruction": (
+                    f"TASK PRIORITARIO DAL BACKLOG (`ai/backlog.md`) — CATEGORIA `{category}`:\n"
+                    f"Implementa esattamente questo task:\n> {desc}\n\n"
+                    f"IMPORTANTE: includi negli `edits` anche la spunta in `ai/backlog.md` sostituendo:\n"
+                    f"  search: `{stripped}`\n"
+                    f"  replace: `{stripped.replace('- [ ] ', '- [x] ', 1)}`"
+                ),
+            }
+    return None
+
+
+def _pick_cycle_focus(recent_prs: List[Dict[str, Any]], offset: int = 0) -> Dict[str, Any]:
+    """Use next open task from ai/backlog.md first; otherwise rotate across 6 system areas using real PR number."""
+    if offset == 0:
+        backlog_task = _get_next_backlog_task()
+        if backlog_task:
+            return backlog_task
+
     focuses = [
         {
             "category": "profits",
@@ -292,11 +330,11 @@ def _pick_cycle_focus(recent_prs: List[Dict[str, Any]]) -> Dict[str, Any]:
             "category": "monetise-engine",
             "files": [
                 "services/monetise/app/main.py",
-                "services/monetise/app/quant_core.py",
+                "services/monetise/app/bitcoin.py",
             ],
             "instruction": (
                 "FOCUS OBBLIGATORIO DI QUESTO CICLO: `monetise-engine`.\n"
-                "Migliora resilienza, osservabilità (/metrics, /health, logging strutturato) o pulizia del codice in `services/monetise/app/main.py`."
+                "Migliora resilienza, osservabilità (/metrics, /health, logging) o pulizia del codice in `services/monetise/app/main.py` o `services/monetise/app/bitcoin.py`."
             ),
         },
         {
@@ -308,20 +346,19 @@ def _pick_cycle_focus(recent_prs: List[Dict[str, Any]]) -> Dict[str, Any]:
             "instruction": (
                 "FOCUS OBBLIGATORIO DI QUESTO CICLO: `tests`.\n"
                 "Aggiungi un nuovo unit test in `services/monetise/tests/test_quant_core.py` usando `action: 'append'` "
-                "per una funzione o edge case non ancora testato."
+                "per una funzione NON ancora coperta (evita `empirical_hit_stats`, già testata più volte)."
             ),
         },
         {
             "category": "devops-ai",
             "files": [
                 "services/coder-ai/app/main.py",
-                "apps/base/coder-ai.yaml",
+                "services/coder-ai/app/static/index.html",
                 "ai/README.md",
             ],
             "instruction": (
                 "FOCUS OBBLIGATORIO DI QUESTO CICLO: `devops-ai`.\n"
-                "Migliora il microservizio `services/coder-ai/app/main.py` (es. metriche, validazione, diagnostica), "
-                "il manifest `apps/base/coder-ai.yaml` oppure la documentazione in `ai/README.md`."
+                "Migliora `services/coder-ai/app/main.py`, la UI `services/coder-ai/app/static/index.html` oppure `ai/README.md`."
             ),
         },
         {
@@ -337,12 +374,13 @@ def _pick_cycle_focus(recent_prs: List[Dict[str, Any]]) -> Dict[str, Any]:
             ),
         },
     ]
-    return focuses[len(recent_prs) % len(focuses)]
+    last_pr_num = max((int(p.get("number") or 0) for p in recent_prs), default=0)
+    return focuses[(last_pr_num + offset) % len(focuses)]
 
 
-def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "") -> Dict[str, Any]:
+def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "", attempt_offset: int = 0) -> Dict[str, Any]:
     system_prompt = PROMPT_FILE.read_text(encoding="utf-8")
-    focus = _pick_cycle_focus(telemetry.get("recent_prs") or [])
+    focus = _pick_cycle_focus(telemetry.get("recent_prs") or [], offset=attempt_offset)
     files_blob = []
     for rel in focus["files"]:
         fpath = REPO_ROOT / rel
@@ -350,7 +388,7 @@ def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "
             content = fpath.read_text(encoding="utf-8")
             files_blob.append(f"=== FILE: {rel} ===\n{content[:11000]}")
 
-    past_titles = [str(p.get("title", "")) for p in (telemetry.get("recent_prs") or [])]
+    past_titles = [str(p.get("title", "")) for p in (telemetry.get("recent_prs") or [])[:25]]
     user_msg = (
         f"{focus['instruction']}\n\n"
         f"PR GIÀ FATTE (VIETATO RIPETERE TITOLI O TEST SIMILI): {json.dumps(past_titles, ensure_ascii=False)}\n\n"
@@ -513,7 +551,7 @@ def run_single_cycle(dry_run: bool = False) -> int:
     for attempt in (1, 2):
         t_inf = time.time_ns()
         try:
-            proposal = ask_gemma_for_improvement(telemetry, retry_feedback=retry_feedback)
+            proposal = ask_gemma_for_improvement(telemetry, retry_feedback=retry_feedback, attempt_offset=attempt - 1)
         except urllib.error.URLError as exc:
             log_event(f"✗ Ollama/Gemma non raggiungibile su {OLLAMA_URL}: {exc}", event="ollama_error", level="error")
             push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="ollama_error")
