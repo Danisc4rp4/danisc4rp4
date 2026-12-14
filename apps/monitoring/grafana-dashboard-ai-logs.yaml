@@ -74,7 +74,7 @@ data:
         {
           "id": 5,
           "type": "logs",
-          "title": "🤖 Gemma AI — Attività Live (PR Gate, Telemetria, Proposte, Test, PR)",
+          "title": "🤖 Gemma AI — Attività Live (PR Gate, Telemetria, Proposte, Test, PR) - Log relativi alle attività dell'agente Gemma, inclusi PR, telemetria, proposte e test.",
           "gridPos": { "h": 11, "w": 24, "x": 0, "y": 4 },
           "datasource": { "type": "loki", "uid": "loki" },
           "targets": [
