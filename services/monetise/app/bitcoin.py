@@ -1440,3 +1440,27 @@ async def background_btc_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, b
             await sync_kraken_slots(pool)
             await run_btc_auto_sim_step(pool, lot_eur=1.00)
             await broadcast_fn()
+
+
+import time
+
+def retry_kraken_api_call(func, max_retries=3, initial_delay=1):
+    for attempt in range(max_retries):
+        try:
+            return func()
+        except Exception as e:
+            print(f"Kraken API call failed (attempt {attempt + 1}/{max_retries}): {e}")
+            if attempt < max_retries - 1:
+                delay = initial_delay * (2 ** attempt)
+                print(f"Retrying in {delay:.2f} seconds...")
+                time.sleep(delay)
+            else:
+                print("Max retries reached.  Giving up.")
+                raise
+
+
+# Example usage (replace existing calls to _kraken_private_post)
+# def place_order():
+#     return _kraken_private_post(...) 
+#
+# wrapped_place_order = lambda: retry_kraken_api_call(place_order)
