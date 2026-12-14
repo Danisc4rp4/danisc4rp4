@@ -8,8 +8,6 @@ on:
       - ".github/workflows/ci-images.yaml"
   pull_request:
     branches: [main]
-    paths:
-      - "services/**"
   workflow_dispatch:
 
 permissions:
@@ -28,7 +26,16 @@ jobs:
       - name: Install pytest
         run: pip install --no-cache-dir pytest
       - name: Python syntax check
-        run: python -m py_compile services/monetise/app/*.py services/portfolio-api/app/*.py
+        run: python -m py_compile services/monetise/app/*.py services/portfolio-api/app/*.py services/coder-ai/app/*.py ai/autonomous_loop.py
+      - name: Validate Grafana dashboard JSONs
+        run: |
+          python -c "import glob, json, re
+          for f in sorted(glob.glob('apps/monitoring/grafana-dashboard*.yaml')):
+              raw = open(f, encoding='utf-8').read()
+              m = re.search(r'\.json:\s*\|\s*\n(.*)', raw, flags=re.DOTALL)
+              assert m, f'No JSON block in {f}'
+              json.loads(m.group(1))
+              print('JSON OK:', f)"
       - name: Run quant_core unit tests
         env:
           PYTHONPATH: services/monetise
