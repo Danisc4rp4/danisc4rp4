@@ -14,3 +14,6 @@ Quando tutti i task sono completati (`[x]`), Gemma torna in esplorazione libera 
 - [ ] `[tests]` Aggiungere unit test in `services/monetise/tests/test_quant_core.py` per `compute_target_sell_price` e `compute_progress_pct` (incluso caso `inverse=True` per Wise FX).
 - [ ] `[profits]` In `services/monetise/app/quant_core.py`, assicurare che `compute_entry_score` gestisca in sicurezza `percentile_90d` fuori range (`< 0` o `> 100`) e `req_move_pct <= 0` senza eccezioni, aggiungendo il relativo test.
 - [ ] `[devops-ai]` Documentare in `ai/README.md` come usare `ai/backlog.md` e la nuova dashboard Grafana LGT (`https://grafana.danisc4rp4.com/d/danisc4rp4-ai-logs`).
+
+
+- [x] `[monitoring]` Aggiungere una metrica Prometheus `monetise_broker_cash_eur{broker="..."}` in `services/monetise/app/main.py` per tracciare in Grafana la liquidità EUR libera di Wise, Trading 212 e Kraken Pro.

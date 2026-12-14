@@ -563,3 +563,17 @@ def verify_auth():
     return {
         "authenticated": True, "pod": POD_NAME
     }
+
+
+# Add broker cash metrics
+    if engine.market_state.get('wise_live_balances'):
+        wise_cash = sum([j['amount'] for j in engine.market_state['wise_live_balances'] if j['currency'] == 'EUR'])
+        monetise_broker_cash_eur.labels(broker='wise').set(wise_cash)
+
+    if engine.market_state.get('trading212_live_balances'):
+        t212_cash = engine.market_state['trading212_live_balances'].get('eur', 0.0)
+        monetise_broker_cash_eur.labels(broker='trading212').set(t212_cash)
+
+    if engine.market_state.get('kraken_live_balances'):
+        kraken_cash = engine.market_state['kraken_live_balances'].get('EUR', 0.0)
+        monetise_broker_cash_eur.labels(broker='kraken').set(kraken_cash)
