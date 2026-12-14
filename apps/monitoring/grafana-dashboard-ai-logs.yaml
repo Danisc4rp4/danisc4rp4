@@ -130,7 +130,7 @@ data:
           "gridPos": { "h": 8, "w": 24, "x": 0, "y": 25 },
           "datasource": { "type": "tempo", "uid": "tempo" },
           "targets": [
-            { "refId": "A", "queryType": "traceqlSearch", "filters": [ { "id": "service-name", "scope": "resource", "tag": "service.name", "operator": "=", "value": ["gemma-agent"], "valueType": "string" } ], "limit": 20 }
+            { "refId": "A", "queryType": "traceql", "query": "{ resource.service.name = \"gemma-agent\" }", "limit": 20 }
           ]
         }
       ]
