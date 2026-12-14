@@ -112,7 +112,7 @@ data:
         {
           "id": 9,
           "type": "timeseries",
-          "title": "🌊 Live Positions P&L (from €0.00 entry → +€0.015 Trailing TP → Sale) - P&L delle posizioni aperte, calcolato dall'entry point fino al trailing take profit.",
+          "title": "🌊 Live Positions P&L (from €0.00 entry → +€0.015 Trailing TP → Sale) - P&L delle posizioni aperte, calcolato dall'entry point fino al trailing take profit.  This panel shows P&L of open positions, calculated from the entry point to the trailing take profit.",
           "gridPos": { "h": 11, "w": 24, "x": 0, "y": 4 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
