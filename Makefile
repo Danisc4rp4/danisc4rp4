@@ -99,8 +99,8 @@ ai-autopilot: ## Run 1 Gemma autonomous cycle (checks open PR -> analyzes live M
 ai-dry-run: ## Preview what Gemma would propose without creating a branch or PR
 	python3 ai/autonomous_loop.py --dry-run
 
-ai-watch: ## Keep Gemma watching: stays idle while a PR is open, starts a new cycle as soon as you merge it
-	python3 ai/autonomous_loop.py --watch --interval-min 30
+ai-watch: ## Keep Gemma watching with safe auto-merge (--squash) after all tests pass
+	python3 -u ai/autonomous_loop.py --watch --auto-merge --interval-min 10
 
 status: ## Check cluster nodes, tunnel pods, Flux sync, and Portfolio Pods/DB/Ingress
 	@echo "=== Nodes ==="

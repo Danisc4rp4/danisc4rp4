@@ -504,7 +504,7 @@ def run_verification_suite() -> str:
     return " · ".join(logs)
 
 
-def run_single_cycle(dry_run: bool = False) -> int:
+def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
     cycle_start_ns = time.time_ns()
     spans: List[Dict[str, Any]] = []
 
@@ -612,9 +612,19 @@ def run_single_cycle(dry_run: bool = False) -> int:
             ])
             pr_url = pr_res.stdout.strip()
             log_event(f"🚀 Pull Request creata con successo: {pr_url}", event="pr_created")
-            spans.append({"name": "apply_verify_and_pr", "start_ns": t_apply, "end_ns": time.time_ns(), "attrs": {"pr_url": pr_url, "category": category}})
-            push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome="pr_created")
+            outcome = "pr_created"
+            if auto_merge:
+                try:
+                    _run(["gh", "pr", "merge", pr_url, "--squash", "--delete-branch"])
+                    log_event(f"🔀 Auto-merge completato (--squash): {pr_url}", event="pr_merged")
+                    outcome = "pr_merged"
+                except Exception as merge_exc:
+                    log_event(f"⚠️ Auto-merge fallito (PR lasciata aperta per review manuale): {merge_exc}", event="merge_failed", level="warn")
+            spans.append({"name": "apply_verify_and_pr", "start_ns": t_apply, "end_ns": time.time_ns(), "attrs": {"pr_url": pr_url, "category": category, "outcome": outcome}})
+            push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome=outcome)
             _run(["git", "checkout", "main"])
+            if outcome == "pr_merged":
+                _run(["git", "pull", "--ff-only", "origin", "main"], check=False)
             return 0
         except Exception as exc:
             retry_feedback = f"Errore durante applicazione/test: {exc}. Usa `action: 'append'` o un `search` copiato letteralmente dal file."
@@ -631,22 +641,24 @@ def run_single_cycle(dry_run: bool = False) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Gemma Autonomous PR Loop for danisc4rp4")
     parser.add_argument("--dry-run", action="store_true", help="Analizza e stampa la proposta senza creare branch/PR")
-    parser.add_argument("--watch", action="store_true", help="Rimane in ascolto e parte appena la PR aperta viene mergiata")
+    parser.add_argument("--watch", action="store_true", help="Rimane in ascolto e riparte automaticamente a intervalli")
+    parser.add_argument("--auto-merge", action="store_true", help="Esegue squash-merge automatico della PR dopo che tutti i test passano")
     parser.add_argument("--interval-min", type=int, default=30, help="Intervallo controllo in minuti in modalità --watch")
     args = parser.parse_args()
 
     if not args.watch:
-        return run_single_cycle(dry_run=args.dry_run)
+        return run_single_cycle(dry_run=args.dry_run, auto_merge=args.auto_merge)
 
-    print(f"👀 Gemma Watcher attivo (controllo ogni {args.interval_min} minuti · Ctrl+C per fermare)...")
+    mode_lbl = "AUTO-MERGE ON" if args.auto_merge else "manual review"
+    log_event(f"👀 Gemma Watcher attivo ({mode_lbl} · controllo ogni {args.interval_min} minuti · Ctrl+C per fermare)...", event="watcher_start")
     while True:
         try:
-            run_single_cycle(dry_run=args.dry_run)
+            run_single_cycle(dry_run=args.dry_run, auto_merge=args.auto_merge)
         except KeyboardInterrupt:
             print("\n👋 Gemma Watcher fermato.")
             return 0
         except Exception as exc:
-            print(f"⚠️ Errore nel ciclo watcher: {exc}")
+            log_event(f"⚠️ Errore nel ciclo watcher: {exc}", event="watcher_error", level="error")
         time.sleep(max(1, args.interval_min) * 60)
 
 
