@@ -615,11 +615,16 @@ def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
             outcome = "pr_created"
             if auto_merge:
                 try:
-                    _run(["gh", "pr", "merge", pr_url, "--squash", "--delete-branch"])
-                    log_event(f"🔀 Auto-merge completato (--squash): {pr_url}", event="pr_merged")
+                    _run(["gh", "pr", "merge", pr_url, "--auto", "--squash", "--delete-branch"])
+                    log_event(f"🔀 Auto-merge armato (--auto --squash, attende CI verde): {pr_url}", event="pr_merged")
                     outcome = "pr_merged"
-                except Exception as merge_exc:
-                    log_event(f"⚠️ Auto-merge fallito (PR lasciata aperta per review manuale): {merge_exc}", event="merge_failed", level="warn")
+                except Exception:
+                    try:
+                        _run(["gh", "pr", "merge", pr_url, "--squash", "--delete-branch"])
+                        log_event(f"🔀 Auto-merge completato (--squash): {pr_url}", event="pr_merged")
+                        outcome = "pr_merged"
+                    except Exception as merge_exc:
+                        log_event(f"⚠️ Auto-merge fallito (PR lasciata aperta per review manuale): {merge_exc}", event="merge_failed", level="warn")
             spans.append({"name": "apply_verify_and_pr", "start_ns": t_apply, "end_ns": time.time_ns(), "attrs": {"pr_url": pr_url, "category": category, "outcome": outcome}})
             push_tempo_trace("gemma.cycle", cycle_start_ns, time.time_ns(), spans, outcome=outcome)
             _run(["git", "checkout", "main"])
