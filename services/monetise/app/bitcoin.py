@@ -649,7 +649,7 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             start_eur=start_eur,
             peak_net_eur=prev_peak,
             min_net_buffer_eur=0.015,
-            trail_drop_pct=0.50,
+            trail_drop_pct=0.25,
         )
         if tp["new_peak_net_eur"] > mem_peak:
             crypto_market_state["slot_peaks"][peak_key] = tp["new_peak_net_eur"]

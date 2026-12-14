@@ -35,6 +35,17 @@ LOKI_PUSH_URL = os.getenv("LOKI_PUSH_URL", "http://127.0.0.1:8080/loki/api/v1/pu
 TEMPO_OTLP_URL = os.getenv("TEMPO_OTLP_URL", "http://127.0.0.1:8080/v1/traces")
 PROMPT_FILE = REPO_ROOT / "ai" / "prompts" / "autonomous-improver.md"
 BACKLOG_FILE = REPO_ROOT / "ai" / "backlog.md"
+LAST_DEPLOY_FILE = pathlib.Path("/tmp/danisc4rp4-last-deployed-sha.txt")
+
+PROFIT_PRIORITY_FILES = [
+    "services/monetise/app/quant_core.py",
+    "services/monetise/app/stocks.py",
+    "services/monetise/app/bitcoin.py",
+    "services/monetise/app/planner.py",
+    "services/monetise/app/engine.py",
+    "services/monetise/tests/test_quant_core.py",
+    "apps/monitoring/grafana-dashboard-monetise.yaml",
+]
 
 ALLOWED_PREFIXES = (
     "services/monetise/",
@@ -248,6 +259,13 @@ def collect_live_telemetry() -> Dict[str, Any]:
     except Exception:
         telemetry["recent_prs"] = []
 
+    try:
+        bt_res = _run([sys.executable, str(REPO_ROOT / "ai" / "backtest_monetise.py")], check=False)
+        if bt_res.returncode == 0:
+            telemetry["backtest_baseline"] = json.loads(bt_res.stdout)
+    except Exception:
+        pass
+
     return telemetry
 
 
@@ -334,17 +352,44 @@ def _infer_category_for_file(rel: str) -> str:
 
 
 def _pick_cycle_focus(recent_prs: List[Dict[str, Any]], offset: int = 0) -> Dict[str, Any]:
-    """Use optional manual backlog task first; otherwise scan EVERY file in the repo one by one."""
+    """Use optional manual backlog task first; otherwise 2/3 Profit-First (Monetise core) & 1/3 full-repo file scanner."""
     if offset == 0:
         backlog_task = _get_next_backlog_task()
         if backlog_task:
             return backlog_task
 
+    last_pr_num = max((int(p.get("number") or 0) for p in recent_prs), default=0)
+    turn = last_pr_num + offset
+
+    # 2 out of every 3 cycles focus strictly on Monetise profits, strategy, tests & Grafana P&L
+    if turn % 3 in (0, 1):
+        p_files = [f for f in PROFIT_PRIORITY_FILES if (REPO_ROOT / f).exists()]
+        target_file = p_files[turn % len(p_files)]
+        category = _infer_category_for_file(target_file)
+        files = [target_file]
+        if target_file == "services/monetise/app/quant_core.py":
+            files.append("services/monetise/tests/test_quant_core.py")
+        return {
+            "category": category,
+            "target_file": target_file,
+            "file_index": f"PROFIT-FOCUS {(turn % len(p_files)) + 1}/{len(p_files)}",
+            "files": files,
+            "instruction": (
+                f"MODALITÀ PROFIT-FIRST — FILE TARGET: `{target_file}` (categoria `{category}`).\n"
+                f"Analizza il codice reale di `{target_file}` insieme alla telemetria live e ai numeri di `backtest_baseline`.\n"
+                "Proponi **1 miglioramento concreto, sicuro e verificabile** per aumentare la velocità di rotazione del capitale, "
+                "i cicli chiusi in profitto, la qualità dei segnali o l'affidabilità del trading.\n"
+                "ATTENZIONE: qualsiasi modifica a `quant_core.py` verrà testata automaticamente dal backtest a 90 giorni — "
+                "se il profitto simulato o i cicli peggiorano, la PR verrà scartata automaticamente!\n"
+                "RICORDA: mai toccare segreti, `MAX_STOCK_ORDER_EUR`, `MAX_KRAKEN_ORDER_EUR`, né introdurre vendite in perdita."
+            ),
+        }
+
+    # 1 out of every 3 cycles scans the rest of the repository file-by-file
     repo_files = _discover_repo_files()
     if not repo_files:
         repo_files = ["services/monetise/app/quant_core.py"]
-    last_pr_num = max((int(p.get("number") or 0) for p in recent_prs), default=0)
-    idx = (last_pr_num + offset) % len(repo_files)
+    idx = turn % len(repo_files)
     target_file = repo_files[idx]
     category = _infer_category_for_file(target_file)
     files = [target_file]
@@ -511,6 +556,61 @@ def run_verification_suite() -> str:
     return " · ".join(logs)
 
 
+def run_backtest_gate(baseline: Optional[Dict[str, Any]]) -> str:
+    """Run deterministic 90d profit backtest and reject any regression vs main baseline."""
+    bt_res = _run([sys.executable, str(REPO_ROOT / "ai" / "backtest_monetise.py")], check=False)
+    if bt_res.returncode != 0:
+        raise RuntimeError(f"Backtest fallito:\n{bt_res.stderr}")
+    current = json.loads(bt_res.stdout)
+    cur_p = float(current.get("total_profit_eur") or 0.0)
+    cur_c = int(current.get("total_cycles") or 0)
+    if baseline:
+        base_p = float(baseline.get("total_profit_eur") or 0.0)
+        base_c = int(baseline.get("total_cycles") or 0)
+        if cur_p < base_p - 0.0005 or cur_c < base_c:
+            raise RuntimeError(
+                f"Regressione Backtest bloccata: profitto €{cur_p:.4f} (vs €{base_p:.4f}), cicli {cur_c} (vs {base_c})"
+            )
+        return f"Backtest OK (€{base_p:.4f} → €{cur_p:.4f}, cicli {base_c} → {cur_c})"
+    return f"Backtest OK (€{cur_p:.4f}, {cur_c} cicli)"
+
+
+def auto_deploy_if_needed() -> None:
+    """If main has new commits in services/monetise or services/coder-ai, build, import to k3d, and Zero-Downtime rollout."""
+    try:
+        head_sha = _run(["git", "rev-parse", "HEAD"]).stdout.strip()
+        prev_sha = LAST_DEPLOY_FILE.read_text(encoding="utf-8").strip() if LAST_DEPLOY_FILE.exists() else ""
+        if not prev_sha:
+            LAST_DEPLOY_FILE.write_text(head_sha, encoding="utf-8")
+            return
+        if prev_sha == head_sha:
+            return
+        diff_files = _run(["git", "diff", "--name-only", f"{prev_sha}..{head_sha}"], check=False).stdout.splitlines()
+        services_to_deploy: List[tuple[str, str, List[str]]] = []
+        if any(f.startswith("services/monetise/app/") for f in diff_files):
+            services_to_deploy.append((
+                "monetise",
+                "ghcr.io/danisc4rp4/monetise:latest",
+                ["/opt/homebrew/bin/docker", "build", "-t", "ghcr.io/danisc4rp4/monetise:latest", str(REPO_ROOT / "services" / "monetise")],
+            ))
+        if any(f.startswith("services/coder-ai/") or f.startswith("ai/prompts/") for f in diff_files):
+            services_to_deploy.append((
+                "coder-ai",
+                "ghcr.io/danisc4rp4/coder-ai:latest",
+                ["/opt/homebrew/bin/docker", "build", "-f", str(REPO_ROOT / "services" / "coder-ai" / "Dockerfile"), "-t", "ghcr.io/danisc4rp4/coder-ai:latest", str(REPO_ROOT)],
+            ))
+        for svc, image, build_cmd in services_to_deploy:
+            log_event(f"🚀 Auto-Deploy Zero-Downtime avviato per `{svc}` (commit {head_sha[:7]})...", event="auto_deploy")
+            _run(build_cmd)
+            _run(["/opt/homebrew/bin/k3d", "image", "import", image, "-c", "danisc4rp4"])
+            _run(["/opt/homebrew/bin/kubectl", "-n", "danisc4rp4-apps", "rollout", "restart", f"deployment/{svc}"])
+            _run(["/opt/homebrew/bin/kubectl", "-n", "danisc4rp4-apps", "rollout", "status", f"deployment/{svc}", "--timeout=90s"])
+            log_event(f"✅ Auto-Deploy Zero-Downtime completato per `{svc}` ({head_sha[:7]})!", event="auto_deploy")
+        LAST_DEPLOY_FILE.write_text(head_sha, encoding="utf-8")
+    except Exception as exc:
+        log_event(f"⚠️ Auto-Deploy saltato/fallito: {exc}", event="auto_deploy_error", level="warn")
+
+
 def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
     cycle_start_ns = time.time_ns()
     spans: List[Dict[str, Any]] = []
@@ -534,6 +634,7 @@ def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
         # Sincronizza sempre main PRIMA di leggere i file locali, così Gemma vede le PR appena mergiate!
         _run(["git", "checkout", "main"])
         _run(["git", "pull", "--ff-only", "origin", "main"])
+        auto_deploy_if_needed()
 
     t_tel = time.time_ns()
     log_event("📡 Raccolta telemetria live (Monetise, Wise, Trading 212, Kraken Pro, Prometheus)...", event="collect_telemetry")
@@ -593,6 +694,9 @@ def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
             log_event(f"✏️  Modificati {len(touched)} file: {', '.join(touched)}", event="edits_applied")
 
             test_summary = run_verification_suite()
+            if any("quant_core.py" in t for t in touched):
+                bt_summary = run_backtest_gate(telemetry.get("backtest_baseline"))
+                test_summary = f"{test_summary} · {bt_summary}"
             log_event(f"✅ Verifica superata: {test_summary}", event="tests_passed")
 
             commit_msg = f"feat(gemma-{category}): {title}"
