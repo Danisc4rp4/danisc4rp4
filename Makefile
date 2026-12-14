@@ -6,8 +6,9 @@ API_IMAGE := ghcr.io/danisc4rp4/portfolio-api:latest
 WEB_IMAGE := ghcr.io/danisc4rp4/portfolio-web:latest
 MONETISE_IMAGE := ghcr.io/danisc4rp4/monetise:latest
 CODER_AI_IMAGE := ghcr.io/danisc4rp4/coder-ai:latest
+GH_FOLLOW_IMAGE := ghcr.io/danisc4rp4/github-follow-sync:latest
 
-.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token wise-secret-set secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status ai-setup ai-chat ai-deploy ai-autopilot ai-dry-run ai-watch
+.PHONY: help bootstrap cluster-up cluster-down build-images apply-local deploy-portfolio quick-tunnel admin-copy admin-token wise-secret-set secret-set sops-edit tf-init tf-plan tf-apply tf-destroy status ai-setup ai-chat ai-deploy ai-autopilot ai-dry-run ai-watch gh-follow-secret-set gh-follow-run-now
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -101,6 +102,14 @@ ai-dry-run: ## Preview what Gemma would propose without creating a branch or PR
 
 ai-watch: ## Keep Gemma watching with safe auto-merge (--squash) after all tests pass
 	python3 -u ai/autonomous_loop.py --watch --auto-merge --interval-min 10
+
+gh-follow-secret-set: cluster-up ## Store GitHub token (user:follow scope) in local K3s secret (never in Git)
+	@read -r -s -p "Paste GitHub PAT (scope user:follow): " ghtok && echo "" && \
+	kubectl -n danisc4rp4-apps create secret generic github-follow-secret --from-literal=GITHUB_TOKEN="$$ghtok" --dry-run=client -o yaml | kubectl apply -f - && \
+	echo "✓ Saved github-follow-secret in local K3s (zero trace in Git!)"
+
+gh-follow-run-now: cluster-up ## Trigger an immediate run of the github-follow-sync CronJob
+	kubectl -n danisc4rp4-apps create job --from=cronjob/github-follow-sync github-follow-manual-$$(date +%H%M%S)
 
 status: ## Check cluster nodes, tunnel pods, Flux sync, and Portfolio Pods/DB/Ingress
 	@echo "=== Nodes ==="
