@@ -89,7 +89,7 @@ def build_guided_plan(
             start_eur=start_eur,
             peak_net_eur=prev_peak,
             min_net_buffer_eur=0.015,
-            trail_drop_pct=0.50,
+            trail_drop_pct=0.25,
         )
 
         # Build live FX slot cards (primary mission currency + any other open non-EUR Wise jars >= €0.50)
