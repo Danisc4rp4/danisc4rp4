@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: github-follow-sync
+  namespace: danisc4rp4-apps
+  labels:
+    app: github-follow-sync
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: github-follow-sync
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: github-follow-sync
+              image: ghcr.io/danisc4rp4/github-follow-sync:latest
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: GITHUB_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: github-follow-secret
+                      key: GITHUB_TOKEN
+                      optional: true
+                - name: DRY_RUN
+                  value: "false"
+                - name: MAX_ACTIONS_PER_RUN
+                  value: "30"
+                - name: PROTECTED_USERS
+                  value: ""
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
