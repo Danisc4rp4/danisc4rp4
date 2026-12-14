@@ -224,9 +224,7 @@ data:
               "refId": "A"
             }
           ],
-          "title": "📡 Top Cloudflare PoP
-
-# Global Visitor Map (Real-Time Cloudflare Edge GeoIP)",
+          "title": "📡 Top Cloudflare PoP",
           "type": "stat"
         },
         {

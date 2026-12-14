@@ -475,15 +475,22 @@ def run_verification_suite() -> str:
         raise RuntimeError(f"py_compile fallito:\n{res_compile.stderr}")
     logs.append(f"py_compile OK ({len(py_files)} file)")
 
-    # Validate JSON embedded in Grafana dashboard manifests
+    # Validate JSON embedded in ALL Grafana dashboard manifests
     dash_count = 0
-    for dash in sorted((REPO_ROOT / "apps" / "monitoring").glob("grafana-dashboard*.yaml")):
+    for dash in sorted((REPO_ROOT / "apps" / "monitoring").glob("grafana-*dashboard*.yaml")):
         raw = dash.read_text(encoding="utf-8")
         m = re.search(r"\.json:\s*\|\s*\n(.*)", raw, flags=re.DOTALL)
         if m:
             json.loads(m.group(1))
             dash_count += 1
     logs.append(f"Grafana JSON OK ({dash_count})")
+
+    # Validate Kustomize builds (catches duplicate YAML keys / malformed manifests before Flux!)
+    for kdir in ("apps/base", "apps/monitoring"):
+        kres = _run(["/opt/homebrew/bin/kubectl", "kustomize", kdir], check=False)
+        if kres.returncode != 0:
+            raise RuntimeError(f"kubectl kustomize {kdir} fallito:\n{kres.stderr}")
+    logs.append("Kustomize OK (apps/base + apps/monitoring)")
 
     test_runner = (
         "import importlib, pathlib, sys; "
