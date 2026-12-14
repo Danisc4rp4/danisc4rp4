@@ -38,6 +38,7 @@ BACKLOG_FILE = REPO_ROOT / "ai" / "backlog.md"
 LAST_DEPLOY_FILE = pathlib.Path("/tmp/danisc4rp4-last-deployed-sha.txt")
 
 PROFIT_PRIORITY_FILES = [
+    "services/monetise/app/strategy_params.json",
     "services/monetise/app/quant_core.py",
     "services/monetise/app/stocks.py",
     "services/monetise/app/bitcoin.py",
@@ -235,6 +236,12 @@ def collect_live_telemetry() -> Dict[str, Any]:
                 "last_order_error": p.get("last_order_error", ""),
             }
         telemetry["accounts_live"] = sections_live
+        telemetry["broker_budgets"] = {
+            "t212_cash_eur": (state.get("stock_plan") or {}).get("t212_cash_eur"),
+            "t212_total_eur": (state.get("stock_plan") or {}).get("t212_total_eur"),
+            "kraken_eur_cash": (state.get("btc_plan") or {}).get("kraken_eur_cash"),
+            "wise_eur_cash": (state.get("guided_plan") or {}).get("wise_eur_cash"),
+        }
     except Exception as exc:
         telemetry["state_error"] = str(exc)[:160]
 
@@ -376,10 +383,12 @@ def _pick_cycle_focus(recent_prs: List[Dict[str, Any]], offset: int = 0) -> Dict
             "files": files,
             "instruction": (
                 f"MODALITÀ PROFIT-FIRST — FILE TARGET: `{target_file}` (categoria `{category}`).\n"
-                f"Analizza il codice reale di `{target_file}` insieme alla telemetria live e ai numeri di `backtest_baseline`.\n"
-                "Proponi **1 miglioramento concreto, sicuro e verificabile** per aumentare la velocità di rotazione del capitale, "
-                "i cicli chiusi in profitto, la qualità dei segnali o l'affidabilità del trading.\n"
-                "ATTENZIONE: qualsiasi modifica a `quant_core.py` verrà testata automaticamente dal backtest a 90 giorni — "
+                f"Analizza il codice/config reale di `{target_file}` insieme a `broker_budgets`, `accounts_live` e `backtest_baseline`.\n"
+                "Proponi **1 miglioramento concreto, sicuro e verificabile** per massimizzare il profitto in base al budget totale: "
+                "se il file è `services/monetise/app/strategy_params.json`, puoi ottimizzare le quantità per ordine (`target_lot_eur`) "
+                "e le soglie (`trail_drop_pct`, `min_green_pct`, `max_chase_pct`, `additional_lot_drop_pct`) dentro i limiti di sicurezza "
+                "(T212 lot €1.02..€2.00, Kraken lot €2.30..€3.50, trail 0.10..0.80%, min_green 0.05..0.50%, max_chase 2.0..6.0%).\n"
+                "ATTENZIONE: qualsiasi modifica a `quant_core.py` o `strategy_params.json` verrà testata automaticamente dal backtest a 90 giorni — "
                 "se il profitto simulato o i cicli peggiorano, la PR verrà scartata automaticamente!\n"
                 "RICORDA: mai toccare segreti, `MAX_STOCK_ORDER_EUR`, `MAX_KRAKEN_ORDER_EUR`, né introdurre vendite in perdita."
             ),
@@ -694,7 +703,7 @@ def run_single_cycle(dry_run: bool = False, auto_merge: bool = False) -> int:
             log_event(f"✏️  Modificati {len(touched)} file: {', '.join(touched)}", event="edits_applied")
 
             test_summary = run_verification_suite()
-            if any("quant_core.py" in t for t in touched):
+            if any("quant_core.py" in t or "strategy_params.json" in t for t in touched):
                 bt_summary = run_backtest_gate(telemetry.get("backtest_baseline"))
                 test_summary = f"{test_summary} · {bt_summary}"
             log_event(f"✅ Verifica superata: {test_summary}", event="tests_passed")

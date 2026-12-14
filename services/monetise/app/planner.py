@@ -10,13 +10,14 @@ from .quant_core import (
     evaluate_trailing_take_profit,
     is_rebound_ready,
     is_sell_ready,
+    load_strategy_params,
 )
 
 
 def _realistic_target_from_history(series: List[float], q: float, fallback: float) -> float:
     """Return a realistic historical quantile from real 90-day rates (not arbitrary math)."""
     if len(series) < 5:
-        return s[-1]
+        return fallback
     s = sorted(series)
     idx = (len(s) - 1) * q
     lo, hi = int(math.floor(idx)), int(math.ceil(idx))
@@ -89,7 +90,7 @@ def build_guided_plan(
             start_eur=start_eur,
             peak_net_eur=prev_peak,
             min_net_buffer_eur=0.015,
-            trail_drop_pct=0.25,
+            trail_drop_pct=load_strategy_params()["wise"]["trail_drop_pct"],
         )
 
         # Build live FX slot cards (primary mission currency + any other open non-EUR Wise jars >= €0.50)
