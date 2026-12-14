@@ -766,7 +766,7 @@ async def get_guided_plan_snapshot() -> Dict[str, Any]:
     if (
         market_state["wise_connected"]
         and wise_eur is not None
-        and len(plan.get("slots") or []) < int(plan.get("max_slots") or 3)
+        and len(plan.get("slots") or []) < int(plan.get("max_slots") or 5)
         and wise_eur < min_fx_lot
     ):
         plan["cash_warning"] = (
@@ -1037,7 +1037,7 @@ async def get_earnings_dashboard(
                 "is_real": True,
                 "cycles": fx_cycles,
                 "realized_gain_eur": fx_gain,
-                "open_asset": _fmt_slots(fx_slots, int(gp.get("max_slots") or 3), use_name=False, empty_txt="In EUR"),
+                "open_asset": _fmt_slots(fx_slots, int(gp.get("max_slots") or 5), use_name=False, empty_txt="In EUR"),
                 "open_value_eur": fx_open,
                 "unrealized_pnl_eur": fx_unreal,
                 "auto_pilot": False,
@@ -1049,7 +1049,7 @@ async def get_earnings_dashboard(
                 "is_real": st_is_real,
                 "cycles": st_cycles,
                 "realized_gain_eur": st_gain,
-                "open_asset": _fmt_slots(st_slots, int(sp.get("max_slots") or 3), use_name=True, empty_txt="Nessuna"),
+                "open_asset": _fmt_slots(st_slots, int(sp.get("max_slots") or 5), use_name=True, empty_txt="Nessuna"),
                 "open_value_eur": st_open,
                 "unrealized_pnl_eur": st_unreal,
                 "auto_pilot": bool(sp.get("auto_trade_enabled")),
@@ -1097,7 +1097,7 @@ async def get_earnings_dashboard(
                 "is_real": bool(bp.get("kraken_connected")),
                 "cycles": cr_cycles,
                 "realized_gain_eur": cr_gain,
-                "open_asset": _fmt_slots(cr_slots, int(bp.get("max_slots") or 3), use_name=False, empty_txt="Nessuna"),
+                "open_asset": _fmt_slots(cr_slots, int(bp.get("max_slots") or 5), use_name=False, empty_txt="Nessuna"),
                 "open_value_eur": cr_open,
                 "unrealized_pnl_eur": cr_unreal,
                 "auto_pilot": bool(bp.get("auto_sim_enabled")),
