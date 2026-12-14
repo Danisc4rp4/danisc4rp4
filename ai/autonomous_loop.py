@@ -293,100 +293,90 @@ def _get_next_backlog_task() -> Optional[Dict[str, Any]]:
     return None
 
 
+def _discover_repo_files() -> List[str]:
+    """Dynamically discover all safe, editable source/config files across the entire repository."""
+    exts = {".py", ".ts", ".tsx", ".yaml", ".yml", ".html", ".md", ".sh"}
+    found: List[str] = []
+    for p in sorted(REPO_ROOT.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(REPO_ROOT).as_posix()
+        if p.suffix.lower() not in exts:
+            continue
+        if not any(rel.startswith(pref) for pref in ALLOWED_PREFIXES):
+            continue
+        if any(sub in rel.lower() for sub in FORBIDDEN_PATH_SUBSTRINGS):
+            continue
+        if rel == "ai/backlog.md" or rel == "services/monetise/app/static/index.html" or p.name in ("__init__.py", "namespace.yaml", "kustomization.yaml"):
+            # Skip control/empty/index files and giant single-file HTML (>90KB)
+            continue
+        try:
+            if p.stat().st_size > 48000:
+                continue
+        except OSError:
+            continue
+        found.append(rel)
+    return found
+
+
+def _infer_category_for_file(rel: str) -> str:
+    if "quant_core.py" in rel:
+        return "profits"
+    if "/tests/" in rel:
+        return "tests"
+    if rel.startswith("apps/monitoring/"):
+        return "monitoring"
+    if rel.startswith("services/monetise/"):
+        return "monetise-engine"
+    if rel.startswith("services/portfolio"):
+        return "portfolio"
+    return "devops-ai"
+
+
 def _pick_cycle_focus(recent_prs: List[Dict[str, Any]], offset: int = 0) -> Dict[str, Any]:
-    """Use next open task from ai/backlog.md first; otherwise rotate across 6 system areas using real PR number."""
+    """Use optional manual backlog task first; otherwise scan EVERY file in the repo one by one."""
     if offset == 0:
         backlog_task = _get_next_backlog_task()
         if backlog_task:
             return backlog_task
 
-    focuses = [
-        {
-            "category": "profits",
-            "files": [
-                "services/monetise/app/quant_core.py",
-                "services/monetise/tests/test_quant_core.py",
-            ],
-            "instruction": (
-                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `profits`.\n"
-                "Migliora la logica quantitativa condivisa in `services/monetise/app/quant_core.py` "
-                "(es. edge case su `compute_entry_score`, `is_rebound_ready`, `can_open_additional_lot` o `evaluate_trailing_take_profit`) "
-                "e aggiungi il relativo test con `action: 'append'` in `services/monetise/tests/test_quant_core.py`."
-            ),
-        },
-        {
-            "category": "monitoring",
-            "files": [
-                "apps/monitoring/grafana-dashboard-monetise.yaml",
-                "apps/monitoring/grafana-dashboard-ai-logs.yaml",
-            ],
-            "instruction": (
-                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `monitoring`.\n"
-                "Migliora una dashboard Grafana in `apps/monitoring/grafana-dashboard-monetise.yaml` o `apps/monitoring/grafana-dashboard-ai-logs.yaml` "
-                "(es. soglie più chiare, descrizioni, o un nuovo pannello utile su metriche/log esistenti)."
-            ),
-        },
-        {
-            "category": "monetise-engine",
-            "files": [
-                "services/monetise/app/main.py",
-                "services/monetise/app/bitcoin.py",
-            ],
-            "instruction": (
-                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `monetise-engine`.\n"
-                "Migliora resilienza, osservabilità (/metrics, /health, logging) o pulizia del codice in `services/monetise/app/main.py` o `services/monetise/app/bitcoin.py`."
-            ),
-        },
-        {
-            "category": "tests",
-            "files": [
-                "services/monetise/app/quant_core.py",
-                "services/monetise/tests/test_quant_core.py",
-            ],
-            "instruction": (
-                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `tests`.\n"
-                "Aggiungi un nuovo unit test in `services/monetise/tests/test_quant_core.py` usando `action: 'append'` "
-                "per una funzione NON ancora coperta (evita `empirical_hit_stats`, già testata più volte)."
-            ),
-        },
-        {
-            "category": "devops-ai",
-            "files": [
-                "services/coder-ai/app/main.py",
-                "services/coder-ai/app/static/index.html",
-                "ai/README.md",
-            ],
-            "instruction": (
-                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `devops-ai`.\n"
-                "Migliora `services/coder-ai/app/main.py`, la UI `services/coder-ai/app/static/index.html` oppure `ai/README.md`."
-            ),
-        },
-        {
-            "category": "portfolio",
-            "files": [
-                "services/portfolio-api/app/main.py",
-                "README.md",
-            ],
-            "instruction": (
-                "FOCUS OBBLIGATORIO DI QUESTO CICLO: `portfolio`.\n"
-                "Migliora `services/portfolio-api/app/main.py` (es. header cache, gestione errori, health/metrics) oppure aggiorna `README.md` "
-                "(RICORDA: mai inserire nomi di aziende, città o date personali del CV!)."
-            ),
-        },
-    ]
+    repo_files = _discover_repo_files()
+    if not repo_files:
+        repo_files = ["services/monetise/app/quant_core.py"]
     last_pr_num = max((int(p.get("number") or 0) for p in recent_prs), default=0)
-    return focuses[(last_pr_num + offset) % len(focuses)]
+    idx = (last_pr_num + offset) % len(repo_files)
+    target_file = repo_files[idx]
+    category = _infer_category_for_file(target_file)
+    files = [target_file]
+    if target_file == "services/monetise/app/quant_core.py":
+        files.append("services/monetise/tests/test_quant_core.py")
+
+    return {
+        "category": category,
+        "target_file": target_file,
+        "file_index": f"{idx + 1}/{len(repo_files)}",
+        "files": files,
+        "instruction": (
+            f"SCANSIONE FILE-PER-FILE ({idx + 1}/{len(repo_files)}) — FILE TARGET: `{target_file}` (categoria `{category}`).\n"
+            f"Leggi attentamente il codice reale di `{target_file}` qui sotto e trova **1 miglioramento concreto, sicuro e verificabile** proprio in questo file "
+            "(es. bug/edge case, performance, chiarezza, logging/metriche, test, accessibilità, o pulizia del codice).\n"
+            f"Modifica principalmente `{target_file}` (e se modifichi `quant_core.py`, aggiungi anche un test con `action: 'append'` in `services/monetise/tests/test_quant_core.py`).\n"
+            "RICORDA: mai toccare segreti, tetti di spesa (`MAX_STOCK_ORDER_EUR`, `MAX_KRAKEN_ORDER_EUR`), né inserire nomi di aziende/città/date nel CV."
+        ),
+    }
 
 
 def ask_gemma_for_improvement(telemetry: Dict[str, Any], retry_feedback: str = "", attempt_offset: int = 0) -> Dict[str, Any]:
     system_prompt = PROMPT_FILE.read_text(encoding="utf-8")
     focus = _pick_cycle_focus(telemetry.get("recent_prs") or [], offset=attempt_offset)
+    if focus.get("target_file"):
+        log_event(f"📂 File target ({focus.get('file_index')}): {focus['target_file']} [{focus['category']}]", event="file_selected")
     files_blob = []
     for rel in focus["files"]:
         fpath = REPO_ROOT / rel
         if fpath.exists():
             content = fpath.read_text(encoding="utf-8")
-            files_blob.append(f"=== FILE: {rel} ===\n{content[:11000]}")
+            files_blob.append(f"=== FILE: {rel} ===\n{content[:14000]}")
 
     past_titles = [str(p.get("title", "")) for p in (telemetry.get("recent_prs") or [])[:25]]
     user_msg = (
