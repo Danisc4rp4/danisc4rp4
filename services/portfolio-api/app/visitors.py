@@ -80,7 +80,23 @@ def extract_visitor_context(request: Request, page_path: str = "/", referrer: st
     """
     ua = request.headers.get("user-agent", "")
     if "kube-probe" in ua.lower() or "prometheus" in ua.lower():
-        return None
+        return {
+        "visitor_id": "internal-probe",
+        "masked_ip": "internal",
+        "city": "internal",
+        "region": "internal",
+        "country": "XX",
+        "continent": "internal",
+        "latitude": None,
+        "longitude": None,
+        "timezone": "internal",
+        "edge_colo": "internal",
+        "browser": "internal",
+        "os_name": "internal",
+        "device_type": "internal",
+        "current_path": "internal",
+        "referrer": "internal",
+    }
 
     cf_ip = request.headers.get("cf-connecting-ip", "").strip()
     if not cf_ip:
