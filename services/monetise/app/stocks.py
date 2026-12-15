@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 import asyncpg
 import httpx
 
+from .news_sentiment import get_news_signal
 from .quant_core import (
     can_open_additional_lot,
     compute_entry_score,
@@ -601,23 +602,33 @@ def _score_buy_candidates(
             if sym_entries
             else (meta["symbol"] not in excluded)
         )
+        news_sig = get_news_signal(meta["symbol"], sector=meta.get("sector", ""), category=category)
+        n_score = float(news_sig["score"])
         is_dip = (
             est_cost <= MAX_STOCK_ORDER_EUR
             and pct_rank <= 55
             and stats["hits_90d"] >= 8
             and lot_allowed
+            and n_score > -7.0
             and is_rebound_ready(
                 float(q.get("change_pct") or 0.0),
                 min_green_pct=t2_params["min_green_pct"],
                 max_chase_pct=t2_params["max_chase_pct"],
             )
         )
-        score = compute_entry_score(stats["hits_90d"], pct_rank, day_change_pct=float(q.get("change_pct") or 0.0))
+        score = compute_entry_score(
+            stats["hits_90d"],
+            pct_rank,
+            day_change_pct=float(q.get("change_pct") or 0.0),
+            news_score=n_score,
+        )
         candidates.append({
             "symbol": meta["symbol"],
             "t212": meta["t212"],
             "name": meta["name"],
             "category": category,
+            "news_score": n_score,
+            "news_reason": news_sig["reason"],
             "currency": "USD" if is_usd else "EUR",
             "exchange": meta["exchange"],
             "sector": meta["sector"],
@@ -1215,7 +1226,7 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             lot = max(1.00, round(max(float(lot_eur), t2_lot), 2))
             qty = math.ceil(((lot + 0.02) / price_eur) * factor) / factor
             est_cost = round(qty * price_eur, 2)
-            if est_cost > MAX_STOCK_ORDER_EUR:
+            if est_cost > MAX_STOCK_ORDER_EUR or (cash is not None and est_cost > float(cash) - 0.05):
                 continue
             stock_market_state["last_auto_attempt_ts"] = now_ts
             res = await place_t212_market_order(best["t212"], qty, default_prec=qty_prec)
