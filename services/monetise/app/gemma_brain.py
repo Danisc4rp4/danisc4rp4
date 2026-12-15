@@ -224,7 +224,7 @@ async def _fetch_recent_memory(pool: asyncpg.Pool, category: str) -> Dict[str, L
     }
 
 
-async def _ollama_chat_json(prompt: str, timeout_sec: float = 20.0) -> str:
+async def _ollama_chat_json(prompt: str, timeout_sec: float = 45.0) -> str:
     async with httpx.AsyncClient(timeout=timeout_sec) as client:
         r = await client.post(
             f"{OLLAMA_BASE_URL}/api/chat",
@@ -294,12 +294,12 @@ async def evaluate_buy_candidates(
     )
 
     try:
-        raw = await _ollama_chat_json(prompt, timeout_sec=18.0)
+        raw = await _ollama_chat_json(prompt, timeout_sec=45.0)
         decision = parse_buy_decision(raw, allowed)
         brain_runtime["status"] = "active"
         brain_runtime["last_thought_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
     except Exception as exc:
-        logger.warning("Gemma Brain buy eval failed (fail-silent -> quant #1): %s", exc)
+        logger.warning("Gemma Brain buy eval failed (fail-silent -> quant #1): %s: %s", type(exc).__name__, exc)
         decision = {
             "action": "BUY",
             "symbol": allowed[0],
@@ -442,7 +442,7 @@ async def evaluate_section_deadlock(
     )
 
     try:
-        raw = await _ollama_chat_json(prompt, timeout_sec=20.0)
+        raw = await _ollama_chat_json(prompt, timeout_sec=45.0)
         parsed = _extract_json_obj(raw)
         action = str(parsed.get("action") or "HOLD").strip().upper()
         if action not in ("UNBLOCK", "HOLD"):
@@ -463,7 +463,7 @@ async def evaluate_section_deadlock(
         decision = {"action": action, "symbol": sym, "confidence": conf, "reasoning": reason}
         brain_runtime["last_thought_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
     except Exception as exc:
-        logger.warning("Gemma deadlock eval failed (fail-silent -> HOLD): %s", exc)
+        logger.warning("Gemma deadlock eval failed (fail-silent -> HOLD): %s: %s", type(exc).__name__, exc)
         decision = {"action": "HOLD", "symbol": None, "confidence": 50, "reasoning": "Gemma occupata: mantengo le posizioni."}
 
     _decision_cache[cache_key] = {"ts": now, "decision": decision}
