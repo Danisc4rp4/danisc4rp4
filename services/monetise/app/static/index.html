@@ -544,8 +544,7 @@
 
     <!-- MODE TABS -->
     <div class="mode-tabs" role="tablist">
-      <button id="tab-btn-earnings" type="button" class="mode-tab" onclick="switchTab('earnings')">💰 Incassi</button>
-      <button id="tab-btn-fx" type="button" class="mode-tab active" onclick="switchTab('fx')">💱 Valute</button>
+      <button id="tab-btn-earnings" type="button" class="mode-tab active" onclick="switchTab('earnings')">💰 Incassi</button>
       <button id="tab-btn-stocks" type="button" class="mode-tab" onclick="switchTab('stocks')">📈 Azioni EU</button>
       <button id="tab-btn-commodities" type="button" class="mode-tab" onclick="switchTab('commodities')">🥇 Materie Prime</button>
       <button id="tab-btn-etfs" type="button" class="mode-tab" onclick="switchTab('etfs')">📊 ETF EUR</button>
@@ -911,7 +910,7 @@
   <script>
     let adminToken = sessionStorage.getItem("monetise_admin_token") || "";
     let latestState = null;
-    let activeTab = localStorage.getItem("monetise_active_tab") || "fx";
+    let activeTab = localStorage.getItem("monetise_active_tab") || "earnings";
 
     const I18N = {
       it: {
@@ -1083,9 +1082,11 @@
     }
 
     function switchTab(tab) {
-      const valid = ["earnings", "fx", "stocks", "us_stocks", "commodities", "etfs", "btc", "gemma"];
-      activeTab = valid.includes(tab) ? tab : "fx";
+      const valid = ["earnings", "stocks", "us_stocks", "commodities", "etfs", "btc", "gemma"];
+      activeTab = valid.includes(tab) ? tab : "earnings";
       localStorage.setItem("monetise_active_tab", activeTab);
+      const fxPane = document.getElementById("tab-fx");
+      if (fxPane) fxPane.classList.remove("active");
       for (const k of valid) {
         const pane = document.getElementById("tab-" + k);
         const btn = document.getElementById("tab-btn-" + k);
