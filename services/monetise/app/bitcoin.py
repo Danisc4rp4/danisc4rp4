@@ -13,6 +13,7 @@ from typing import Any, Dict, List
 import asyncpg
 import httpx
 
+from . import gemma_brain
 from .news_sentiment import get_news_signal
 from .quant_core import (
     can_open_additional_lot,
@@ -837,6 +838,18 @@ async def sync_kraken_slots(pool: asyncpg.Pool) -> None:
                     """,
                     f"{name} ({sym})", start_eur, exit_eur, gain, msg,
                 )
+                asyncio.create_task(
+                    gemma_brain.record_trade_lesson(
+                        pool,
+                        venue="kraken",
+                        category="crypto",
+                        symbol=str(sym),
+                        name=str(name),
+                        gain_eur=float(gain),
+                        exit_reason="LIMIT Maker Fill",
+                        news_score=float((get_news_signal(sym, "crypto") or {}).get("score") or 0.0),
+                    )
+                )
 
 
 def build_btc_guided_plan(
@@ -1331,6 +1344,19 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
                     """,
                     f"{sell_slot['name']} ({sym})", start_eur, exit_eur, gain, msg,
                 )
+            asyncio.create_task(
+                gemma_brain.record_trade_lesson(
+                    pool,
+                    venue="kraken",
+                    category="crypto",
+                    symbol=str(sym),
+                    name=str(sell_slot["name"]),
+                    gain_eur=float(gain),
+                    exit_reason=str(sell_slot.get("sell_reason") or "Trailing TP / Stop"),
+                    hold_hours=sell_slot.get("age_hours"),
+                    news_score=float((get_news_signal(sym, "crypto") or {}).get("score") or 0.0),
+                )
+            )
             await poll_kraken_balances()
             return {"executed": True, "action": "SELL", "symbol": sym, "message": msg}
 
@@ -1365,22 +1391,34 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
     entries_by_sym: Dict[str, List[float]] = {}
     for s in live_slots:
         entries_by_sym.setdefault(s["symbol"], []).append(float(s["entry_price_eur"]))
-    pick = next(
-        (
-            c for c in candidates
-            if c["is_dip"]
-            and c["symbol"] not in open_buy_syms
-            and can_open_additional_lot(
-                float(c["price"]),
-                entries_by_sym.get(c["symbol"]) or [],
-                min_drop_pct=load_strategy_params()["kraken"]["additional_lot_drop_pct"],
-                max_lots_per_symbol=2,
-            )
-        ),
-        None,
-    )
-    if not pick:
+    eligible_cands = [
+        c for c in candidates
+        if c["is_dip"]
+        and c["symbol"] not in open_buy_syms
+        and can_open_additional_lot(
+            float(c["price"]),
+            entries_by_sym.get(c["symbol"]) or [],
+            min_drop_pct=load_strategy_params()["kraken"]["additional_lot_drop_pct"],
+            max_lots_per_symbol=2,
+        )
+    ]
+    if not eligible_cands:
         return {"executed": False, "reason": "Nessuna nuova cripto verificata a sconto"}
+
+    # Consult Gemma Trading Brain before opening a real Kraken lot
+    eur_cash_now = float(crypto_market_state.get("kraken_eur_cash") or 0.0)
+    brain_dec = await gemma_brain.evaluate_buy_candidates(
+        pool,
+        venue="kraken",
+        category="crypto",
+        candidates=eligible_cands[:3],
+        cash_eur=eur_cash_now,
+        open_symbols=[s["symbol"] for s in live_slots],
+    )
+    if brain_dec.get("action") == "WAIT":
+        return {"executed": False, "reason": f"🧠 Gemma WAIT: {brain_dec.get('reasoning', '')}"}
+    chosen_sym = brain_dec.get("symbol")
+    pick = next((c for c in eligible_cands[:3] if c["symbol"] == chosen_sym), eligible_cands[0])
 
     sym = pick["symbol"]
     coin = crypto_market_state["coins"].get(sym)

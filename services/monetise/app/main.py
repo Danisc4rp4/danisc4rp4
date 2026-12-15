@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
 from pydantic import BaseModel, Field
 
-from . import bitcoin, engine, news_sentiment, stocks
+from . import bitcoin, engine, gemma_brain, news_sentiment, stocks
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
@@ -98,6 +98,7 @@ class BtcBuyRequest(BaseModel):
 async def lifespan(_app: FastAPI):
     await engine.init_db()
     assert engine.pool is not None
+    await gemma_brain.init_brain_db(engine.pool)
     stop_event = asyncio.Event()
     leader_task = asyncio.create_task(engine.leader_election_loop(stop_event))
     worker = asyncio.create_task(engine.background_fx_worker(stop_event))
@@ -108,6 +109,9 @@ async def lifespan(_app: FastAPI):
         bitcoin.background_btc_worker(engine.pool, stop_event, engine.broadcast_snapshot)
     )
     news_worker = asyncio.create_task(news_sentiment.background_news_worker(stop_event))
+    brain_worker = asyncio.create_task(
+        gemma_brain.background_brain_worker(engine.pool, stop_event, engine.get_portfolio_snapshot)
+    )
     try:
         yield
     finally:
@@ -117,6 +121,7 @@ async def lifespan(_app: FastAPI):
         stock_worker.cancel()
         btc_worker.cancel()
         news_worker.cancel()
+        brain_worker.cancel()
         await engine.close_db()
 
 
@@ -242,6 +247,21 @@ async def metrics():
 @app.get("/api/monetise/news")
 async def get_news_sentiment():
     return news_sentiment.get_news_snapshot()
+
+
+@app.get("/api/monetise/gemma")
+async def get_gemma_brain():
+    return await gemma_brain.get_gemma_brain_state(engine.pool)
+
+
+@app.post("/api/monetise/gemma/think")
+async def trigger_gemma_reflection():
+    assert engine.pool is not None
+    snap = await engine.get_portfolio_snapshot()
+    summary = gemma_brain.summarize_snapshot_for_gemma(snap)
+    ref = await gemma_brain.generate_portfolio_reflection(engine.pool, summary)
+    state = await gemma_brain.get_gemma_brain_state(engine.pool)
+    return {"reflection": ref, "brain": state}
 
 
 @app.post("/api/monetise/auth/verify", dependencies=[Depends(verify_admin)])
