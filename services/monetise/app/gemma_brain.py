@@ -359,7 +359,7 @@ async def evaluate_section_deadlock(
     open_slots: List[Dict[str, Any]],
     waiting_candidates: List[Dict[str, Any]],
     max_loss_pct: float = 7.0,
-    min_age_hours: float = 2.0,
+    min_age_hours: float = 0.5,
 ) -> Dict[str, Any]:
     """Detect stagnant red slots in a full section while green opportunities wait, and let Gemma decide to UNBLOCK immediately (zero cooldown)."""
     if not open_slots or not waiting_candidates:

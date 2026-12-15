@@ -1084,11 +1084,12 @@
       setTxt("tab-btn-us_stocks", "tab_us_stocks");
       setTxt("tab-btn-btc", "tab_btc");
       const kpiLabels = document.querySelectorAll("#tab-earnings .kpi-label");
-      if (kpiLabels.length >= 4) {
-        kpiLabels[0].textContent = t("earn_real");
-        kpiLabels[1].textContent = t("earn_total");
-        kpiLabels[2].textContent = t("earn_cycles");
-        kpiLabels[3].textContent = t("earn_open");
+      if (kpiLabels.length >= 5) {
+        kpiLabels[0].textContent = "🟢 Guadagnati";
+        kpiLabels[1].textContent = "🔴 Persi";
+        kpiLabels[2].textContent = "💶 Bilancio Finale";
+        kpiLabels[3].textContent = t("earn_cycles");
+        kpiLabels[4].textContent = "💼 Soldi investiti adesso";
       }
       const earnH2 = document.querySelectorAll("#tab-earnings h2");
       if (earnH2.length >= 2) {
