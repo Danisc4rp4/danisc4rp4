@@ -167,7 +167,7 @@ def evaluate_trailing_take_profit(
         # 1. Emergency Stop-Loss (catastrophe protection)
         if stop_loss_pct > 0 and loss_pct >= stop_loss_pct:
             return {
-                "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
+                "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(start_eur * (1.0 - stop_loss_pct / 100.0), 4),
                 "reason": "emergency_stop_loss",
@@ -175,7 +175,7 @@ def evaluate_trailing_take_profit(
         # 2. News-Aware Stop-Loss (early exit on severe negative Gemma news <= -7)
         if news_stop_loss_pct > 0 and float(news_score) <= -7.0 and loss_pct >= news_stop_loss_pct:
             return {
-                "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
+                "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(start_eur * (1.0 - news_stop_loss_pct / 100.0), 4),
                 "reason": "news_stop_loss",
@@ -189,7 +189,7 @@ def evaluate_trailing_take_profit(
             and broker_ok
         ):
             return {
-                "armed": True, "should_sell": True, "breakeven_exit": True, "stop_loss": False,
+                "armed": False, "should_sell": True, "breakeven_exit": True, "stop_loss": False,
                 "new_peak_eur": round(max(prev_peak, exact_net_eur), 4),
                 "new_peak_net_eur": round(max(prev_peak, exact_net_eur), 4),
                 "trailing_floor_eur": round(start_eur, 4), "reason": "breakeven_time_stop",
