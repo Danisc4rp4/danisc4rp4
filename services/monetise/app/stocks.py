@@ -794,6 +794,9 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 "progress_pct": 100 if tp["armed"] else progress,
                 "trailing_armed": tp["armed"],
                 "should_sell": bool(tp["should_sell"] and can_sell_partial),
+                "sell_reason": tp.get("reason"),
+                "age_hours": round(hours_held, 2),
+                "news_score": float(sl_news["score"]),
                 "parked": parked,
                 "peak_net_eur": tp["new_peak_eur"],
                 "trailing_floor_eur": tp["trailing_floor_eur"],
@@ -1257,10 +1260,69 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
     for cat in ("us_stocks", "commodities", "etfs", "stocks"):
         cat_cfg = T212_CATEGORIES[cat]
         cat_slots = [s for s in live_slots if s.get("category", "stocks") == cat]
-        if len(cat_slots) >= int(cat_cfg["max_total_slots"]):
-            continue
         cands = _score_buy_candidates(lot_eur, existing_entries=entries_by_sym, category=cat)
         dip_cands = [c for c in cands if c["is_dip"]]
+        if len(cat_slots) >= int(cat_cfg["max_total_slots"]):
+            # Deadlock Detection: all slots red/stagnant while strong green candidates wait -> ask Gemma to UNBLOCK 1 slot
+            green_waiting = [c for c in dip_cands if float(c.get("change_pct") or 0.0) >= 0.5]
+            if green_waiting and all(float(s.get("pnl_pct") or 0.0) < 0.0 and not s.get("trailing_armed") for s in cat_slots):
+                unb = await gemma_brain.evaluate_section_deadlock(
+                    pool,
+                    venue="t212",
+                    category=cat,
+                    open_slots=cat_slots,
+                    waiting_candidates=green_waiting[:3],
+                )
+                if unb.get("action") == "UNBLOCK" and unb.get("symbol"):
+                    target_sl = next((s for s in cat_slots if s["symbol"] == unb["symbol"]), None)
+                    if target_sl:
+                        stock_market_state["last_auto_attempt_ts"] = now_ts
+                        res = await place_t212_market_order(target_sl["t212_ticker"], -target_sl["shares"])
+                        if res.get("ok"):
+                            pkey = target_sl.get("peak_key") or target_sl["symbol"]
+                            await _clear_slot_peak(pool, pkey)
+                            if target_sl.get("lot_id"):
+                                async with pool.acquire() as conn:
+                                    await conn.execute("UPDATE monetise_lots SET status = 'CLOSED', closed_at = NOW() WHERE id = $1", int(target_sl["lot_id"]))
+                            exit_eur = round(float(target_sl["current_value_eur"]), 2)
+                            gain = round(exit_eur - float(target_sl["start_eur"]), 2)
+                            msg = (
+                                f"🔓 Sblocco Deadlock Gemma su {env_label}: chiuso {target_sl['name']} ({target_sl['symbol']}) "
+                                f"({gain:+.2f}€) — {unb.get('reasoning', '')}"
+                            )
+                            async with pool.acquire() as conn:
+                                await conn.execute(
+                                    """
+                                    UPDATE monetise_stock_mission
+                                    SET completed_missions_count = completed_missions_count + 1,
+                                        total_realized_gain_eur = total_realized_gain_eur + $1,
+                                        last_event_message = $2, updated_at = NOW()
+                                    WHERE id = 1
+                                    """,
+                                    gain, msg,
+                                )
+                                await conn.execute(
+                                    """
+                                    INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
+                                    VALUES ($1, $2, $3, $4, $5, $6, $7)
+                                    """,
+                                    cat, env_label, f"{target_sl['name']} ({target_sl['symbol']})", target_sl["start_eur"], exit_eur, gain, msg,
+                                )
+                            asyncio.create_task(
+                                gemma_brain.record_trade_lesson(
+                                    pool,
+                                    venue="t212",
+                                    category=cat,
+                                    symbol=str(target_sl["symbol"]),
+                                    name=str(target_sl["name"]),
+                                    gain_eur=float(gain),
+                                    exit_reason="Gemma Deadlock Unblock",
+                                    hold_hours=target_sl.get("age_hours"),
+                                    news_score=float(target_sl.get("news_score") or 0.0),
+                                )
+                            )
+                            return {"executed": True, "action": "UNBLOCK_SELL", "category": cat, "symbol": target_sl["symbol"], "message": msg}
+            continue
         if not dip_cands:
             continue
         # Consult Gemma Trading Brain before buying (can pick best of top-3 or WAIT veto)
