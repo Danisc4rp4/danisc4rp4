@@ -1022,9 +1022,22 @@ async def get_earnings_dashboard(
             "section": item["section"],
         })
 
+    gross_gains_eur = round(sum(item["gain_eur"] for item in history if item["gain_eur"] > 0), 2)
+    gross_losses_eur = round(sum(item["gain_eur"] for item in history if item["gain_eur"] < 0), 2)
+    win_cycles = sum(1 for item in history if item["gain_eur"] > 0)
+    loss_cycles = sum(1 for item in history if item["gain_eur"] < 0)
+    breakeven_cycles = sum(1 for item in history if item["gain_eur"] == 0)
+    net_from_history = round(gross_gains_eur + gross_losses_eur, 2)
+
     return {
         "total_realized_gain_eur": total_realized,
         "real_money_gain_eur": real_money_gain,
+        "gross_gains_eur": gross_gains_eur,
+        "gross_losses_eur": gross_losses_eur,
+        "net_history_gain_eur": net_from_history,
+        "win_cycles": win_cycles,
+        "loss_cycles": loss_cycles,
+        "breakeven_cycles": breakeven_cycles,
         "demo_gain_eur": demo_gain,
         "total_cycles": total_cycles,
         "total_open_value_eur": total_open_eur,

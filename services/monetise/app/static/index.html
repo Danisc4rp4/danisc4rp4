@@ -556,15 +556,20 @@
     <!-- ==================== TAB 0: EARNINGS DASHBOARD ==================== -->
     <div id="tab-earnings" class="tab-pane">
       <div class="kpi-grid">
-        <div class="kpi-card highlight">
-          <div class="kpi-label">💶 Incassi Reali Netti</div>
-          <div id="earn-real-gain" class="kpi-val mono pos">+€0.00</div>
-          <div class="kpi-sub">Kraken Pro + Trading 212 + Wise (dopo tutte le fee)</div>
+        <div class="kpi-card">
+          <div class="kpi-label">🟢 Incassati</div>
+          <div id="earn-gross-gains" class="kpi-val mono pos">+€0.00</div>
+          <div id="earn-win-sub" class="kpi-sub">0 cicli in profitto</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">📊 Totale Complessivo</div>
-          <div id="earn-total-gain" class="kpi-val mono">€0.00</div>
-          <div id="earn-demo-sub" class="kpi-sub">Kraken Pro + Trading 212 Live + Wise</div>
+          <div class="kpi-label">🔴 Persi</div>
+          <div id="earn-gross-losses" class="kpi-val mono">€0.00</div>
+          <div id="earn-loss-sub" class="kpi-sub">0 stop-loss</div>
+        </div>
+        <div class="kpi-card highlight">
+          <div class="kpi-label">💶 Totale Netto</div>
+          <div id="earn-real-gain" class="kpi-val mono pos">+€0.00</div>
+          <div id="earn-demo-sub" class="kpi-sub">Incassati − Persi (dopo tutte le fee)</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">🔄 Cicli Completati</div>
@@ -1549,17 +1554,38 @@
     function renderEarnings(e) {
       if (!e) return;
       const fmtSigned = (n) => `${n >= 0 ? "+" : "-"}€${Math.abs(Number(n || 0)).toFixed(2)}`;
-      const realEl = document.getElementById("earn-real-gain");
-      realEl.textContent = fmtSigned(e.real_money_gain_eur);
-      realEl.className = "kpi-val mono " + (e.real_money_gain_eur >= 0 ? "pos" : "neg");
+      const gainsVal = Number(e.gross_gains_eur || 0);
+      const lossesVal = Number(e.gross_losses_eur || 0);
+      const netVal = Number(e.net_history_gain_eur !== undefined ? e.net_history_gain_eur : e.real_money_gain_eur || 0);
 
-      const totEl = document.getElementById("earn-total-gain");
-      totEl.textContent = fmtSigned(e.total_realized_gain_eur);
-      totEl.className = "kpi-val mono " + (e.total_realized_gain_eur >= 0 ? "pos" : "neg");
-      const hasDemo = (e.sections || []).some((s) => !s.is_real);
-      document.getElementById("earn-demo-sub").textContent = hasDemo
-        ? `Include Demo: ${fmtSigned(e.demo_gain_eur)}`
-        : "100% Live Reale (Kraken + Trading 212 + Wise)";
+      const gainsEl = document.getElementById("earn-gross-gains");
+      if (gainsEl) {
+        gainsEl.textContent = fmtSigned(gainsVal);
+        gainsEl.className = "kpi-val mono pos";
+      }
+      const winSub = document.getElementById("earn-win-sub");
+      if (winSub) {
+        winSub.textContent = `${e.win_cycles || 0} cicli in profitto`;
+      }
+
+      const lossesEl = document.getElementById("earn-gross-losses");
+      if (lossesEl) {
+        lossesEl.textContent = lossesVal < 0 ? fmtSigned(lossesVal) : "€0.00";
+        lossesEl.className = "kpi-val mono " + (lossesVal < 0 ? "neg" : "");
+      }
+      const lossSub = document.getElementById("earn-loss-sub");
+      if (lossSub) {
+        const beCnt = e.breakeven_cycles || 0;
+        lossSub.textContent = `${e.loss_cycles || 0} stop-loss` + (beCnt ? ` · ${beCnt} pareggio` : "");
+      }
+
+      const realEl = document.getElementById("earn-real-gain");
+      realEl.textContent = fmtSigned(netVal);
+      realEl.className = "kpi-val mono " + (netVal >= 0 ? "pos" : "neg");
+      const demoSub = document.getElementById("earn-demo-sub");
+      if (demoSub) {
+        demoSub.textContent = "Incassati − Persi · 100% Live Reale";
+      }
 
       document.getElementById("earn-total-cycles").textContent = String(e.total_cycles || 0);
       document.getElementById("earn-avg-cycle").textContent = `Media: ${fmtSigned(e.avg_gain_per_cycle_eur)} / ciclo`;
