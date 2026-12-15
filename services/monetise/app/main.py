@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
 from pydantic import BaseModel, Field
 
-from . import bitcoin, engine, stocks
+from . import bitcoin, engine, news_sentiment, stocks
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
@@ -59,6 +59,11 @@ POSITION_PEAK_GAUGE = Gauge(
     "Live Trailing Take-Profit peak P&L in EUR above entry",
     ["section", "asset"],
 )
+NEWS_SENTIMENT_GAUGE = Gauge(
+    "monetise_news_sentiment_score",
+    "Live Google News sentiment score (-10..+10) evaluated by local Gemma",
+    ["topic"],
+)
 
 
 class ConfigUpdate(BaseModel):
@@ -102,6 +107,7 @@ async def lifespan(_app: FastAPI):
     btc_worker = asyncio.create_task(
         bitcoin.background_btc_worker(engine.pool, stop_event, engine.broadcast_snapshot)
     )
+    news_worker = asyncio.create_task(news_sentiment.background_news_worker(stop_event))
     try:
         yield
     finally:
@@ -110,6 +116,7 @@ async def lifespan(_app: FastAPI):
         worker.cancel()
         stock_worker.cancel()
         btc_worker.cancel()
+        news_worker.cancel()
         await engine.close_db()
 
 
@@ -227,7 +234,14 @@ async def metrics():
                 peak_v = float(sl.get("peak_net_eur") or 0.0)
                 if peak_v > start_e:
                     POSITION_PEAK_GAUGE.labels(section=sec_key, asset=asset_lbl).set(round(peak_v - start_e, 4))
+        for t_item in (news_sentiment.get_news_snapshot().get("topics") or []):
+            NEWS_SENTIMENT_GAUGE.labels(topic=str(t_item.get("topic") or "unknown")).set(float(t_item.get("score") or 0.0))
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/api/monetise/news")
+async def get_news_sentiment():
+    return news_sentiment.get_news_snapshot()
 
 
 @app.post("/api/monetise/auth/verify", dependencies=[Depends(verify_admin)])

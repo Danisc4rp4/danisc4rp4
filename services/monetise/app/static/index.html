@@ -2119,7 +2119,7 @@
 
       const rowsHtml = (plan.stocks || []).map((s) => `
         <tr>
-          <td><strong>${s.name}</strong> <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span> ${s.is_dip ? '<span class="pill live" style="margin-left:0.3rem;padding:0.1rem 0.45rem;font-size:0.66rem">VERDE</span>' : ''}</td>
+          <td><strong>${s.name}</strong> <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span> ${s.is_dip ? '<span class="pill live" style="margin-left:0.3rem;padding:0.1rem 0.45rem;font-size:0.66rem">VERDE</span>' : ''}${s.news_score ? `<span class="pill ${s.news_score > 0 ? "live" : "wait"}" title="${(s.news_reason||"").replace(/"/g, "&quot;")}" style="margin-left:0.3rem;padding:0.1rem 0.45rem;font-size:0.66rem">📰 ${s.news_score > 0 ? "+" : ""}${Number(s.news_score).toFixed(0)}</span>` : ""}</td>
           <td class="mono">€${Number(s.price||0).toFixed(2)}</td>
           <td class="mono ${s.change_pct>=0?"pos":"neg"}">${s.change_pct>=0?"+":""}${Number(s.change_pct||0).toFixed(2)}%</td>
           <td class="mono" style="color:var(--cyan)">≥ €${Number(s.target_price||0).toFixed(2)} (+${Number(s.req_move_pct||0).toFixed(2)}%)</td>
@@ -2152,7 +2152,7 @@
         <section class="card">
           <div class="steps-header" style="margin-bottom:0.75rem">
             <h2>⚡ Lotti Aperti (${slots.length}/${maxSlots} · ${plan.category_label})</h2>
-            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Lotti indipendenti · Trailing Take-Profit 0.50%</span>
+            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Lotti indipendenti · Trailing Take-Profit 0.25%</span>
           </div>
           <div class="sec-grid" style="margin-bottom:0">${activeCards}${parkedHtml}</div>
         </section>` : ""}

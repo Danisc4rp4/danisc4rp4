@@ -70,6 +70,16 @@ def test_anti_falling_knife_rebound_guard():
     s_red = compute_entry_score(60, 15, day_change_pct=-0.8)
     assert s_green > s_red + 60
 
+
+def test_news_sentiment_score_boost_and_clamping():
+    base = compute_entry_score(40, 25, day_change_pct=0.6, news_score=0.0)
+    bullish = compute_entry_score(40, 25, day_change_pct=0.6, news_score=8.0)
+    bearish = compute_entry_score(40, 25, day_change_pct=0.6, news_score=-8.0)
+    clamped_hi = compute_entry_score(40, 25, day_change_pct=0.6, news_score=99.0)
+    assert bullish == round(base + 24.0, 2)
+    assert bearish == round(base - 24.0, 2)
+    assert clamped_hi == round(base + 30.0, 2)
+
 def test_target_sell_price_and_progress_and_drawdown():
     tp_no_fee = compute_target_sell_price(1.00, 1.0, exit_fee_pct=0.0)
     assert tp_no_fee == 1.015

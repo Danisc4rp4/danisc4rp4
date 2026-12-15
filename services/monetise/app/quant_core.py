@@ -245,12 +245,14 @@ def compute_entry_score(
     percentile_90d: int,
     day_change_pct: float = 0.0,
     spread_pct: float = 0.0,
+    news_score: float = 0.0,
 ) -> float:
-    """Shared Dip + Active Rebound Momentum entry score (validated on 90d real history).
+    """Shared Dip + Active Rebound Momentum + Gemma News-Sentiment entry score.
     Strongly rewards verified assets actively rebounding in green (+0.1%..+4.0%)
-    and heavily penalizes falling knives (<= 0%) or wide bid-ask spreads.
+    and boosts/penalizes using Gemma's Google News sentiment (-10..+10).
     """
-    score = (hits_90d * 1.8) + ((100 - percentile_90d) * 0.7) - (spread_pct * 20.0)
+    clamped_news = max(-10.0, min(10.0, float(news_score)))
+    score = (hits_90d * 1.8) + ((100 - percentile_90d) * 0.7) - (spread_pct * 20.0) + (clamped_news * 3.0)
     if 0.10 <= day_change_pct <= 4.0:
         score += 25.0 + (day_change_pct * 25.0)
     elif day_change_pct <= 0.0:

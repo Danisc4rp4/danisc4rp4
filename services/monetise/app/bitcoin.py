@@ -13,6 +13,7 @@ from typing import Any, Dict, List
 import asyncpg
 import httpx
 
+from .news_sentiment import get_news_signal
 from .quant_core import (
     can_open_additional_lot,
     compute_entry_score,
@@ -527,6 +528,8 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
         # discounted vs 90d/SMA20, target hit >= 10d, AND actively rebounding in green (no falling knives!)
         within_cap = (eff_lot <= MAX_KRAKEN_ORDER_EUR) if kraken_live else True
         kr_params = load_strategy_params()["kraken"]
+        news_sig = get_news_signal(c["symbol"], sector="crypto", category="crypto")
+        n_score = float(news_sig["score"])
         is_dip = (
             has_hist
             and within_cap
@@ -534,6 +537,7 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
             and c["spread_pct"] <= 0.30
             and (pct_rank <= 55 or below_sma_pct <= -1.0)
             and stats["hits_90d"] >= 10
+            and n_score > -7.0
             and is_rebound_ready(
                 float(c.get("change_24h_pct") or 0.0),
                 min_green_pct=kr_params["min_green_pct"],
@@ -546,6 +550,7 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
                 pct_rank,
                 day_change_pct=float(c.get("change_24h_pct") or 0.0),
                 spread_pct=float(c.get("spread_pct") or 0.0),
+                news_score=n_score,
             )
             if has_hist
             else 0.0
@@ -554,6 +559,8 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
             "symbol": c["symbol"],
             "name": c["name"],
             "pair": c["pair"],
+            "news_score": n_score,
+            "news_reason": news_sig["reason"],
             "ordermin": float(c.get("ordermin") or 0.0),
             "lot_decimals": int(c.get("lot_decimals") or 4),
             "min_eur": round(min_eur, 2),
