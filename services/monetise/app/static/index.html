@@ -551,6 +551,7 @@
       <button id="tab-btn-etfs" type="button" class="mode-tab" onclick="switchTab('etfs')">📊 ETF EUR</button>
       <button id="tab-btn-us_stocks" type="button" class="mode-tab" onclick="switchTab('us_stocks')">🇺🇸 Azioni USA</button>
       <button id="tab-btn-btc" type="button" class="mode-tab" onclick="switchTab('btc')">🪙 Cripto</button>
+      <button id="tab-btn-gemma" type="button" class="mode-tab" onclick="switchTab('gemma')">🧠 Mente di Gemma</button>
     </div>
 
     <!-- ==================== TAB 0: EARNINGS DASHBOARD ==================== -->
@@ -884,6 +885,7 @@
     <div id="tab-us_stocks" class="tab-pane"></div>
     <div id="tab-commodities" class="tab-pane"></div>
     <div id="tab-etfs" class="tab-pane"></div>
+    <div id="tab-gemma" class="tab-pane"></div>
   </main>
 
   <!-- Admin Token Modal (only triggered at /admin) -->
@@ -1081,7 +1083,7 @@
     }
 
     function switchTab(tab) {
-      const valid = ["earnings", "fx", "stocks", "us_stocks", "commodities", "etfs", "btc"];
+      const valid = ["earnings", "fx", "stocks", "us_stocks", "commodities", "etfs", "btc", "gemma"];
       activeTab = valid.includes(tab) ? tab : "fx";
       localStorage.setItem("monetise_active_tab", activeTab);
       for (const k of valid) {
@@ -1095,6 +1097,7 @@
           }
         }
       }
+      if (activeTab === "gemma") loadGemmaBrain();
     }
 
     function showToast(msg, ok = true) {
@@ -2200,6 +2203,136 @@
         </details>`;
     }
 
+    let gemmaThinking = false;
+
+    function _fmtShortTs(iso) {
+      if (!iso) return "—";
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      } catch { return iso; }
+    }
+
+    function renderGemmaBrain(b) {
+      const root = document.getElementById("tab-gemma");
+      if (!root) return;
+      const stats = (b && b.stats) || { buy_approvals: 0, wait_vetoes: 0, lessons_count: 0 };
+      const ref = b && b.latest_reflection;
+      const moodColor = !ref ? "var(--muted)" : (ref.mood === "OFFENSIVA" ? "var(--green)" : (ref.mood === "PRUDENTE" ? "var(--amber)" : "var(--accent)"));
+      const decisions = (b && b.decisions) || [];
+      const lessons = (b && b.lessons) || [];
+
+      const decHtml = decisions.length ? decisions.map(d => {
+        const isBuy = d.action === "BUY";
+        const badgeStyle = isBuy
+          ? "background:rgba(16,185,129,0.16);color:#34d399;border:1px solid rgba(16,185,129,0.35);"
+          : "background:rgba(245,158,11,0.14);color:#fbbf24;border:1px solid rgba(245,158,11,0.35);";
+        return `
+          <div style="padding:0.75rem 0.9rem;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:0.35rem">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:0.5rem">
+                <span class="mono" style="font-size:0.74rem;padding:0.15rem 0.5rem;border-radius:999px;font-weight:700;${badgeStyle}">${isBuy ? "✅ BUY" : "⏸️ WAIT"} ${d.symbol || ""}</span>
+                <span class="mono" style="font-size:0.75rem;color:var(--muted)">${d.category} · fiducia ${d.confidence}%</span>
+              </div>
+              <span class="mono" style="font-size:0.72rem;color:var(--muted)">${_fmtShortTs(d.ts)}</span>
+            </div>
+            <div style="font-size:0.86rem;line-height:1.45;color:var(--text)">${d.reasoning || ""}</div>
+          </div>`;
+      }).join("") : `<div style="color:var(--muted);font-size:0.86rem">Nessuna decisione ancora registrata: Gemma valuterà automaticamente i top-3 candidati appena c'è uno slot libero e cassa disponibile.</div>`;
+
+      const lesHtml = lessons.length ? lessons.map(l => {
+        const g = l.gain_eur;
+        const gTag = g === null || g === undefined ? "" : `<span class="mono ${g >= 0 ? "pos" : "neg"}" style="font-size:0.75rem;font-weight:700">${g >= 0 ? "+" : ""}€${Number(g).toFixed(2)}</span>`;
+        return `
+          <div style="padding:0.7rem 0.9rem;border-radius:10px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.06);display:flex;flex-direction:column;gap:0.3rem">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem">
+              <div style="display:flex;align-items:center;gap:0.5rem">
+                <span class="mono" style="font-size:0.74rem;color:var(--accent)">📚 ${l.symbol || l.category || "ALL"}</span>
+                ${gTag}
+              </div>
+              <span class="mono" style="font-size:0.72rem;color:var(--muted)">${_fmtShortTs(l.ts)}</span>
+            </div>
+            <div style="font-size:0.85rem;line-height:1.45;color:var(--text)">${l.reasoning || ""}</div>
+          </div>`;
+      }).join("") : `<div style="color:var(--muted);font-size:0.86rem">La memoria episodica si popola automaticamente ad ogni trade chiuso.</div>`;
+
+      root.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">🧠 Modello Attivo</div>
+            <div class="kpi-val mono" style="font-size:1.15rem">${(b && b.model) || "gemma3:12b"}</div>
+            <div class="kpi-sub">Locale su M3 Pro · €0 API</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">✅ Approvazioni BUY</div>
+            <div class="kpi-val mono pos">${stats.buy_approvals}</div>
+            <div class="kpi-sub">Ingressi approvati da Gemma</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">🛡️ Veti WAIT</div>
+            <div class="kpi-val mono" style="color:var(--amber)">${stats.wait_vetoes}</div>
+            <div class="kpi-sub">Trappole o rischi evitati</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">📚 Lezioni in Memoria</div>
+            <div class="kpi-val mono">${stats.lessons_count}</div>
+            <div class="kpi-sub">Imparate dai trade chiusi</div>
+          </div>
+        </div>
+
+        <section class="card" style="margin-bottom:1rem">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.75rem">
+            <div>
+              <h2 style="margin:0">🧠 Pensiero Strategico Live</h2>
+              <div style="font-size:0.78rem;color:var(--muted);margin-top:0.2rem">
+                ${ref ? `Aggiornato ${_fmtShortTs(ref.ts)} · Focus: <b>${ref.focus}</b> · Assetto: <b style="color:${moodColor}">${ref.mood}</b>` : "In attesa della prima riflessione..."}
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" onclick="askGemmaThink()" ${gemmaThinking ? "disabled" : ""}>
+              ${gemmaThinking ? "⏳ Gemma sta pensando..." : "✨ Chiedi riflessione live"}
+            </button>
+          </div>
+          <div style="padding:0.9rem 1rem;border-radius:10px;background:rgba(56,189,248,0.07);border:1px solid rgba(56,189,248,0.22);font-size:0.93rem;line-height:1.55">
+            ${ref ? ref.thought : "Gemma sta analizzando il portafoglio e la memoria dei trade..."}
+          </div>
+        </section>
+
+        <section class="card" style="margin-bottom:1rem">
+          <h2 style="margin:0 0 0.75rem">🎯 Ultime Decisioni sui Trade (BUY / WAIT)</h2>
+          <div style="display:flex;flex-direction:column;gap:0.6rem">${decHtml}</div>
+        </section>
+
+        <section class="card">
+          <h2 style="margin:0 0 0.75rem">📚 Memoria Episodica & Lezioni Apprese</h2>
+          <div style="display:flex;flex-direction:column;gap:0.55rem">${lesHtml}</div>
+        </section>`;
+    }
+
+    async function loadGemmaBrain() {
+      try {
+        const res = await fetch("/api/monetise/gemma");
+        if (res.ok) renderGemmaBrain(await res.json());
+      } catch {}
+    }
+
+    async function askGemmaThink() {
+      if (gemmaThinking) return;
+      gemmaThinking = true;
+      loadGemmaBrain();
+      try {
+        const res = await fetch("/api/monetise/gemma/think", { method: "POST" });
+        if (res.ok) {
+          const data = await res.json();
+          gemmaThinking = false;
+          if (data && data.brain) renderGemmaBrain(data.brain);
+          showToast("🧠 Nuova riflessione di Gemma pronta!", true);
+          return;
+        }
+      } catch {}
+      gemmaThinking = false;
+      loadGemmaBrain();
+    }
+
     async function boot() {
       applyI18n();
       switchTab(activeTab);
@@ -2209,6 +2342,8 @@
       }
       const res = await fetch("/api/monetise/state");
       if (res.ok) renderState(await res.json());
+      loadGemmaBrain();
+      setInterval(() => { if (activeTab === "gemma") loadGemmaBrain(); }, 30000);
 
       const es = new EventSource("/api/monetise/events");
       es.addEventListener("snapshot", (evt) => {

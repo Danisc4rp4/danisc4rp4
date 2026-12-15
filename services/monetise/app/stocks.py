@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 import asyncpg
 import httpx
 
+from . import gemma_brain
 from .news_sentiment import get_news_signal
 from .quant_core import (
     can_open_additional_lot,
@@ -1229,6 +1230,19 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                         """,
                         sl.get("category", "stocks"), env_label, f"{sl['name']} ({sl['symbol']})", sl["start_eur"], exit_eur, gain, msg,
                     )
+                asyncio.create_task(
+                    gemma_brain.record_trade_lesson(
+                        pool,
+                        venue="t212",
+                        category=str(sl.get("category", "stocks")),
+                        symbol=str(sl["symbol"]),
+                        name=str(sl["name"]),
+                        gain_eur=float(gain),
+                        exit_reason=str(sl.get("sell_reason") or "Trailing TP"),
+                        hold_hours=sl.get("age_hours"),
+                        news_score=float(sl.get("news_score") or 0.0),
+                    )
+                )
                 return {"executed": True, "action": "SELL", "symbol": sl["symbol"], "message": msg}
             return {"executed": False, "error": res.get("error", "Errore vendita")}
 
@@ -1247,6 +1261,22 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             continue
         cands = _score_buy_candidates(lot_eur, existing_entries=entries_by_sym, category=cat)
         dip_cands = [c for c in cands if c["is_dip"]]
+        if not dip_cands:
+            continue
+        # Consult Gemma Trading Brain before buying (can pick best of top-3 or WAIT veto)
+        brain_dec = await gemma_brain.evaluate_buy_candidates(
+            pool,
+            venue="t212",
+            category=cat,
+            candidates=dip_cands[:3],
+            cash_eur=float(cash) if cash is not None else 0.0,
+            open_symbols=[s["symbol"] for s in cat_slots],
+        )
+        if brain_dec.get("action") == "WAIT":
+            continue
+        chosen_sym = brain_dec.get("symbol")
+        if chosen_sym:
+            dip_cands = sorted(dip_cands[:4], key=lambda c: 0 if c["symbol"] == chosen_sym else 1)
         qty_prec = int(cat_cfg["qty_prec"])
         factor = 10 ** qty_prec
         for best in dip_cands[:4]:
