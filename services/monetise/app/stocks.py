@@ -735,8 +735,21 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
             peak = max(float(lt.get("peak_net_eur") or 0.0), float(peaks.get(peak_key) or 0.0))
             # For single-lot positions verify broker ppl; for independent 2nd lots use lot's own exact net value!
             broker_ppl_arg = total_broker_ppl if not multi else None
+            t2_p = load_strategy_params()["t212"]
+            created_at = lt.get("created_at")
+            hours_held = 0.0
+            if isinstance(created_at, dt.datetime):
+                now_utc = dt.datetime.now(dt.timezone.utc)
+                c_utc = created_at if created_at.tzinfo else created_at.replace(tzinfo=dt.timezone.utc)
+                hours_held = max(0.0, (now_utc - c_utc).total_seconds() / 3600.0)
             tp = evaluate_trailing_take_profit(
-                exact_val * (1.0 - exit_fee_pct / 100.0), cost_eur, peak, broker_ppl_eur=broker_ppl_arg
+                exact_val * (1.0 - exit_fee_pct / 100.0),
+                cost_eur,
+                peak,
+                trail_drop_pct=t2_p["trail_drop_pct"],
+                broker_ppl_eur=broker_ppl_arg,
+                hours_held=hours_held,
+                breakeven_exit_hours=t2_p["breakeven_exit_hours"],
             )
             stats = _empirical_hit_stats(hist, target_p, "gte")
             # For partial sells on Trading 212, ensure remaining position stays >= €1.01 (no dust rejection!)

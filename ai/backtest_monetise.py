@@ -37,19 +37,19 @@ def _generate_scenarios(params: Dict[str, Dict[str, float]]) -> List[Dict[str, A
 
     # 1. EU Blue-Chip Oscillating (like STLAM / INGA / ISP): +/- 1.8% waves
     eu_prices = [round(10.0 * (1.0 + 0.018 * math.sin(i * 0.42) + 0.006 * math.cos(i * 0.17)), 4) for i in range(180)]
-    scenarios.append({"name": "eu_bluechip_oscillating", "prices": eu_prices, "fee_pct": 0.0, "budget_eur": 10.0, "lot_eur": t2["target_lot_eur"], "min_drop_pct": t2["additional_lot_drop_pct"], "trail_drop_pct": t2["trail_drop_pct"], "min_green_pct": t2["min_green_pct"], "max_chase_pct": t2["max_chase_pct"]})
+    scenarios.append({"name": "eu_bluechip_oscillating", "prices": eu_prices, "fee_pct": 0.0, "budget_eur": 10.0, "lot_eur": t2["target_lot_eur"], "min_drop_pct": t2["additional_lot_drop_pct"], "trail_drop_pct": t2["trail_drop_pct"], "min_green_pct": t2["min_green_pct"], "max_chase_pct": t2["max_chase_pct"], "breakeven_exit_hours": t2["breakeven_exit_hours"]})
 
     # 2. US Tech Momentum + Pullbacks (like INTC / AMD / NVDA): 0.15% FX fee
     us_prices = [round(50.0 * (1.0 + 0.0005 * i + 0.022 * math.sin(i * 0.35) - 0.01 * math.sin(i * 0.9)), 4) for i in range(180)]
-    scenarios.append({"name": "us_tech_momentum", "prices": us_prices, "fee_pct": 0.15, "budget_eur": 10.0, "lot_eur": t2["target_lot_eur"], "min_drop_pct": t2["additional_lot_drop_pct"], "trail_drop_pct": t2["trail_drop_pct"], "min_green_pct": t2["min_green_pct"], "max_chase_pct": t2["max_chase_pct"]})
+    scenarios.append({"name": "us_tech_momentum", "prices": us_prices, "fee_pct": 0.15, "budget_eur": 10.0, "lot_eur": t2["target_lot_eur"], "min_drop_pct": t2["additional_lot_drop_pct"], "trail_drop_pct": t2["trail_drop_pct"], "min_green_pct": t2["min_green_pct"], "max_chase_pct": t2["max_chase_pct"], "breakeven_exit_hours": t2["breakeven_exit_hours"]})
 
     # 3. EUR ETF Smooth Waves (like SMH / XNAS): smaller +/- 1.4% swings
     etf_prices = [round(25.0 * (1.0 + 0.014 * math.sin(i * 0.31) + 0.0003 * i), 4) for i in range(180)]
-    scenarios.append({"name": "eur_etf_waves", "prices": etf_prices, "fee_pct": 0.0, "budget_eur": 10.0, "lot_eur": t2["target_lot_eur"], "min_drop_pct": t2["additional_lot_drop_pct"], "trail_drop_pct": t2["trail_drop_pct"], "min_green_pct": t2["min_green_pct"], "max_chase_pct": t2["max_chase_pct"]})
+    scenarios.append({"name": "eur_etf_waves", "prices": etf_prices, "fee_pct": 0.0, "budget_eur": 10.0, "lot_eur": t2["target_lot_eur"], "min_drop_pct": t2["additional_lot_drop_pct"], "trail_drop_pct": t2["trail_drop_pct"], "min_green_pct": t2["min_green_pct"], "max_chase_pct": t2["max_chase_pct"], "breakeven_exit_hours": t2["breakeven_exit_hours"]})
 
     # 4. Kraken Pro Crypto Volatile (like ADA / SUI / LINK): +/- 4.5% swings, 0.25% Maker fee
     crypto_prices = [round(2.0 * (1.0 + 0.045 * math.sin(i * 0.38) + 0.02 * math.cos(i * 0.85)), 4) for i in range(180)]
-    scenarios.append({"name": "kraken_crypto_volatile", "prices": crypto_prices, "fee_pct": 0.25, "budget_eur": 12.0, "lot_eur": kr["target_lot_eur"], "min_drop_pct": kr["additional_lot_drop_pct"], "trail_drop_pct": kr["trail_drop_pct"], "min_green_pct": kr["min_green_pct"], "max_chase_pct": kr["max_chase_pct"]})
+    scenarios.append({"name": "kraken_crypto_volatile", "prices": crypto_prices, "fee_pct": 0.25, "budget_eur": 12.0, "lot_eur": kr["target_lot_eur"], "min_drop_pct": kr["additional_lot_drop_pct"], "trail_drop_pct": kr["trail_drop_pct"], "min_green_pct": kr["min_green_pct"], "max_chase_pct": kr["max_chase_pct"], "breakeven_exit_hours": kr["breakeven_exit_hours"]})
 
     return scenarios
 
@@ -84,6 +84,8 @@ def simulate_scenario(sc: Dict[str, Any], trail_drop_pct: float | None = None) -
                 peak_net_eur=lot["peak_net_eur"],
                 min_net_buffer_eur=0.015,
                 trail_drop_pct=eff_trail,
+                hours_held=(i - lot.get("entry_idx", i)) * 12.0,
+                breakeven_exit_hours=float(sc.get("breakeven_exit_hours") or 0.0),
             )
             lot["peak_net_eur"] = tp["new_peak_net_eur"]
             if tp["should_sell"]:
@@ -115,7 +117,7 @@ def simulate_scenario(sc: Dict[str, Any], trail_drop_pct: float | None = None) -
                 )
                 if score > 0:
                     cash -= lot_eur
-                    lots.append({"qty": qty, "entry_price": p, "cost_eur": lot_eur, "peak_net_eur": 0.0})
+                    lots.append({"qty": qty, "entry_price": p, "cost_eur": lot_eur, "peak_net_eur": 0.0, "entry_idx": i})
 
     return {
         "scenario": sc["name"],

@@ -657,12 +657,21 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
         progress = compute_progress_pct(sell_price, entry_price, target_sell_price, inverse=False)
         dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=CRYPTO_PARK_THRESHOLD_PCT)
         parked = pnl_pct <= -CRYPTO_PARK_THRESHOLD_PCT
+        kr_p = load_strategy_params()["kraken"]
+        created_at = row.get("created_at") or row.get("started_at")
+        hours_held = 0.0
+        if isinstance(created_at, dt.datetime):
+            now_utc = dt.datetime.now(dt.timezone.utc)
+            c_utc = created_at if created_at.tzinfo else created_at.replace(tzinfo=dt.timezone.utc)
+            hours_held = max(0.0, (now_utc - c_utc).total_seconds() / 3600.0)
         tp = evaluate_trailing_take_profit(
             exact_net_eur=exact_net_now,
             start_eur=start_eur,
             peak_net_eur=prev_peak,
             min_net_buffer_eur=0.015,
-            trail_drop_pct=load_strategy_params()["kraken"]["trail_drop_pct"],
+            trail_drop_pct=kr_p["trail_drop_pct"],
+            hours_held=hours_held,
+            breakeven_exit_hours=kr_p["breakeven_exit_hours"],
         )
         if tp["new_peak_net_eur"] > mem_peak:
             crypto_market_state["slot_peaks"][peak_key] = tp["new_peak_net_eur"]

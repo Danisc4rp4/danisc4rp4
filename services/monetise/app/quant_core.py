@@ -24,6 +24,7 @@ STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.0),
         "additional_lot_drop_pct": (1.5, 6.0, 2.0),
+        "breakeven_exit_hours": (24.0, 720.0, 120.0),
     },
     "kraken": {
         "target_lot_eur": (2.30, 3.50, 2.75),
@@ -31,10 +32,12 @@ STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.5),
         "additional_lot_drop_pct": (2.0, 8.0, 4.0),
+        "breakeven_exit_hours": (24.0, 720.0, 120.0),
     },
     "wise": {
         "target_lot_eur": (1.00, 3.00, 1.00),
         "trail_drop_pct": (0.10, 0.80, 0.25),
+        "breakeven_exit_hours": (24.0, 720.0, 120.0),
     },
 }
 
@@ -136,10 +139,15 @@ def evaluate_trailing_take_profit(
     min_net_buffer_eur: float = DEFAULT_MIN_NET_BUFFER_EUR,
     trail_drop_pct: float = 0.25,
     broker_ppl_eur: float | None = None,
+    hours_held: float = 0.0,
+    breakeven_exit_hours: float = 0.0,
 ) -> Dict[str, Any]:
-    """Shared Trailing Take-Profit engine:
+    """Shared Trailing Take-Profit + Time-Stop Breakeven Exit engine:
     - Before reaching `start_eur + min_net_buffer_eur`: not armed, hold.
-    - Once reached: arms trailing floor and tracks `peak_net_eur` while price keeps climbing.
+    - Exception (Time-Stop Breakeven): if held >= `breakeven_exit_hours` (stagnant lot) and
+      price recovers to net breakeven (`exact_net_eur >= start_eur`, 0 loss after fees),
+      trigger SELL (`reason="breakeven_time_stop"`) to free capital for faster opportunities.
+    - Once in profit: arms trailing floor and tracks `peak_net_eur` while price keeps climbing.
     - Triggers SELL when price pulls back >= `trail_drop_pct` from peak (while still >= guaranteed floor)
       OR if price touches back down to the guaranteed floor `start_eur + min_net_buffer_eur` after peaking.
     """
@@ -149,15 +157,29 @@ def evaluate_trailing_take_profit(
     was_armed = prev_peak >= floor_eur
 
     if not in_profit:
+        # Time-Stop Breakeven Exit: stagnant lot recovered to €0.00 net loss -> free capital!
+        broker_ok = (broker_ppl_eur is None) or (broker_ppl_eur >= 0.0)
+        if (
+            breakeven_exit_hours > 0
+            and hours_held >= breakeven_exit_hours
+            and exact_net_eur >= start_eur
+            and broker_ok
+        ):
+            return {
+                "armed": True, "should_sell": True, "breakeven_exit": True,
+                "new_peak_eur": round(max(prev_peak, exact_net_eur), 4),
+                "new_peak_net_eur": round(max(prev_peak, exact_net_eur), 4),
+                "trailing_floor_eur": round(start_eur, 4), "reason": "breakeven_time_stop",
+            }
         # If it was previously armed and dipped near floor, sell only if broker still confirms >= +€0.01
         if was_armed and broker_ppl_eur is not None and broker_ppl_eur >= 0.01 and exact_net_eur >= start_eur + 0.01:
             return {
-                "armed": True, "should_sell": True,
+                "armed": True, "should_sell": True, "breakeven_exit": False,
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(floor_eur, 4), "reason": "floor_lock",
             }
         return {
-            "armed": False, "should_sell": False,
+            "armed": False, "should_sell": False, "breakeven_exit": False,
             "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
             "trailing_floor_eur": round(floor_eur, 4), "reason": "waiting",
         }
