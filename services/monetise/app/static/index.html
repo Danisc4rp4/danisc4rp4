@@ -2231,6 +2231,45 @@
       } catch { return iso; }
     }
 
+    function _humanCategory(cat) {
+      const map = {
+        etfs: "ETF EUR",
+        stocks: "Azioni EU",
+        us_stocks: "Azioni USA",
+        commodities: "Materie Prime",
+        crypto: "Cripto",
+        fx: "Valute",
+        all: "Tutto il portafoglio",
+      };
+      return map[String(cat || "").toLowerCase()] || cat || "Portafoglio";
+    }
+
+    function _humanAssetName(sym) {
+      if (!sym || sym === "ALL") return "Tutto il portafoglio";
+      const s = String(sym).toUpperCase();
+      if (latestState) {
+        const lists = [
+          latestState.stock_plan && latestState.stock_plan.stocks,
+          latestState.commodities_plan && latestState.commodities_plan.stocks,
+          latestState.etfs_plan && latestState.etfs_plan.stocks,
+          latestState.us_stocks_plan && latestState.us_stocks_plan.stocks,
+          latestState.btc_plan && latestState.btc_plan.coins,
+        ];
+        for (const arr of lists) {
+          if (!Array.isArray(arr)) continue;
+          const found = arr.find((x) => String(x.symbol || "").toUpperCase() === s);
+          if (found && found.name) return `${found.name} (${sym})`;
+        }
+      }
+      return sym;
+    }
+
+    function _humanMood(mood) {
+      if (mood === "OFFENSIVA") return "🟢 Pronta a comprare";
+      if (mood === "PRUDENTE") return "🟡 Prudente (protegge la cassa)";
+      return "🔵 Equilibrata";
+    }
+
     function renderGemmaBrain(b) {
       const root = document.getElementById("tab-gemma");
       if (!root) return;
@@ -2242,87 +2281,94 @@
 
       const decHtml = decisions.length ? decisions.map(d => {
         const isBuy = d.action === "BUY";
+        const assetLabel = _humanAssetName(d.symbol);
+        const catLabel = _humanCategory(d.category);
         const badgeStyle = isBuy
           ? "background:rgba(16,185,129,0.16);color:#34d399;border:1px solid rgba(16,185,129,0.35);"
           : "background:rgba(245,158,11,0.14);color:#fbbf24;border:1px solid rgba(245,158,11,0.35);";
+        const actionTitle = isBuy
+          ? `✅ Compra ${assetLabel}`
+          : `⏸️ Aspetta — non comprare ${assetLabel}`;
         return `
-          <div style="padding:0.75rem 0.9rem;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:0.35rem">
+          <div style="padding:0.8rem 0.95rem;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:0.4rem">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">
-              <div style="display:flex;align-items:center;gap:0.5rem">
-                <span class="mono" style="font-size:0.74rem;padding:0.15rem 0.5rem;border-radius:999px;font-weight:700;${badgeStyle}">${isBuy ? "✅ BUY" : "⏸️ WAIT"} ${d.symbol || ""}</span>
-                <span class="mono" style="font-size:0.75rem;color:var(--muted)">${d.category} · fiducia ${d.confidence}%</span>
+              <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
+                <span style="font-size:0.82rem;padding:0.2rem 0.6rem;border-radius:999px;font-weight:700;${badgeStyle}">${actionTitle}</span>
+                <span style="font-size:0.78rem;color:var(--muted)">${catLabel} · sicurezza ${d.confidence}%</span>
               </div>
               <span class="mono" style="font-size:0.72rem;color:var(--muted)">${_fmtShortTs(d.ts)}</span>
             </div>
-            <div style="font-size:0.86rem;line-height:1.45;color:var(--text)">${d.reasoning || ""}</div>
+            <div style="font-size:0.88rem;line-height:1.5;color:var(--text)">💬 ${d.reasoning || ""}</div>
           </div>`;
-      }).join("") : `<div style="color:var(--muted);font-size:0.86rem">Nessuna decisione ancora registrata: Gemma valuterà automaticamente i top-3 candidati appena c'è uno slot libero e cassa disponibile.</div>`;
+      }).join("") : `<div style="color:var(--muted);font-size:0.86rem">Nessuna decisione ancora registrata: appena c'è uno slot libero e liquidità disponibile, Gemma valuta i titoli migliori e scrive qui perché comprare o aspettare.</div>`;
 
       const lesHtml = lessons.length ? lessons.map(l => {
         const g = l.gain_eur;
-        const gTag = g === null || g === undefined ? "" : `<span class="mono ${g >= 0 ? "pos" : "neg"}" style="font-size:0.75rem;font-weight:700">${g >= 0 ? "+" : ""}€${Number(g).toFixed(2)}</span>`;
+        const gTag = g === null || g === undefined ? "" : `<span class="mono ${g >= 0 ? "pos" : "neg"}" style="font-size:0.78rem;font-weight:700">${g >= 0 ? "+" : ""}€${Number(g).toFixed(2)}</span>`;
+        const assetLabel = l.symbol ? _humanAssetName(l.symbol) : _humanCategory(l.category);
         return `
-          <div style="padding:0.7rem 0.9rem;border-radius:10px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.06);display:flex;flex-direction:column;gap:0.3rem">
+          <div style="padding:0.75rem 0.95rem;border-radius:10px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.06);display:flex;flex-direction:column;gap:0.3rem">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem">
               <div style="display:flex;align-items:center;gap:0.5rem">
-                <span class="mono" style="font-size:0.74rem;color:var(--accent)">📚 ${l.symbol || l.category || "ALL"}</span>
+                <span style="font-size:0.8rem;font-weight:600;color:var(--accent)">📚 ${assetLabel}</span>
                 ${gTag}
               </div>
               <span class="mono" style="font-size:0.72rem;color:var(--muted)">${_fmtShortTs(l.ts)}</span>
             </div>
-            <div style="font-size:0.85rem;line-height:1.45;color:var(--text)">${l.reasoning || ""}</div>
+            <div style="font-size:0.86rem;line-height:1.5;color:var(--text)">${l.reasoning || ""}</div>
           </div>`;
-      }).join("") : `<div style="color:var(--muted);font-size:0.86rem">La memoria episodica si popola automaticamente ad ogni trade chiuso.</div>`;
+      }).join("") : `<div style="color:var(--muted);font-size:0.86rem">Ogni volta che si chiude una vendita, Gemma annota qui cosa ha funzionato e cosa evitare.</div>`;
 
       root.innerHTML = `
-        <div class="kpi-grid">
+        <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
           <div class="kpi-card">
-            <div class="kpi-label">🧠 Modello Attivo</div>
-            <div class="kpi-val mono" style="font-size:1.15rem">${(b && b.model) || "gemma3:12b"}</div>
-            <div class="kpi-sub">Locale su M3 Pro · €0 API</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">✅ Approvazioni BUY</div>
+            <div class="kpi-label">✅ Acquisti approvati</div>
             <div class="kpi-val mono pos">${stats.buy_approvals}</div>
-            <div class="kpi-sub">Ingressi approvati da Gemma</div>
+            <div class="kpi-sub">Titoli scelti da Gemma</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">🛡️ Veti WAIT</div>
+            <div class="kpi-label">⏸️ Acquisti bloccati</div>
             <div class="kpi-val mono" style="color:var(--amber)">${stats.wait_vetoes}</div>
-            <div class="kpi-sub">Trappole o rischi evitati</div>
+            <div class="kpi-sub">Fermati perché rischiosi</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">📚 Lezioni in Memoria</div>
+            <div class="kpi-label">📚 Esperienze ricordate</div>
             <div class="kpi-val mono">${stats.lessons_count}</div>
-            <div class="kpi-sub">Imparate dai trade chiusi</div>
+            <div class="kpi-sub">Imparate dai trade passati</div>
           </div>
         </div>
 
         <section class="card" style="margin-bottom:1rem">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.75rem">
             <div>
-              <h2 style="margin:0">🧠 Pensiero Strategico Live</h2>
-              <div style="font-size:0.78rem;color:var(--muted);margin-top:0.2rem">
-                ${ref ? `Aggiornato ${_fmtShortTs(ref.ts)} · Focus: <b>${ref.focus}</b> · Assetto: <b style="color:${moodColor}">${ref.mood}</b>` : "In attesa della prima riflessione..."}
+              <h2 style="margin:0">🧠 Cosa pensa Gemma adesso</h2>
+              <div style="font-size:0.8rem;color:var(--muted);margin-top:0.25rem">
+                ${ref ? `Aggiornato ${_fmtShortTs(ref.ts)} · Atteggiamento: <b style="color:${moodColor}">${_humanMood(ref.mood)}</b>` : "In attesa della prima analisi..."}
               </div>
             </div>
             <button type="button" class="btn btn-primary" onclick="askGemmaThink()" ${gemmaThinking ? "disabled" : ""}>
-              ${gemmaThinking ? "⏳ Gemma sta pensando..." : "✨ Chiedi riflessione live"}
+              ${gemmaThinking ? "⏳ Gemma sta pensando..." : "✨ Chiedi un parere ora"}
             </button>
           </div>
-          <div style="padding:0.9rem 1rem;border-radius:10px;background:rgba(56,189,248,0.07);border:1px solid rgba(56,189,248,0.22);font-size:0.93rem;line-height:1.55">
-            ${ref ? ref.thought : "Gemma sta analizzando il portafoglio e la memoria dei trade..."}
+          <div style="padding:0.95rem 1.05rem;border-radius:10px;background:rgba(56,189,248,0.07);border:1px solid rgba(56,189,248,0.22);font-size:0.94rem;line-height:1.55">
+            ${ref ? ref.thought : "Gemma sta osservando il tuo portafoglio..."}
           </div>
         </section>
 
         <section class="card" style="margin-bottom:1rem">
-          <h2 style="margin:0 0 0.75rem">🎯 Ultime Decisioni sui Trade (BUY / WAIT)</h2>
-          <div style="display:flex;flex-direction:column;gap:0.6rem">${decHtml}</div>
+          <h2 style="margin:0 0 0.25rem">🎯 Ultime scelte di acquisto</h2>
+          <p style="margin:0 0 0.85rem;font-size:0.82rem;color:var(--muted)">
+            Prima di comprare un titolo, il sistema chiede a Gemma se conviene entrare (<strong>Compra</strong>) o fermarsi (<strong>Aspetta</strong>).
+          </p>
+          <div style="display:flex;flex-direction:column;gap:0.65rem">${decHtml}</div>
         </section>
 
         <section class="card">
-          <h2 style="margin:0 0 0.75rem">📚 Memoria Episodica & Lezioni Apprese</h2>
-          <div style="display:flex;flex-direction:column;gap:0.55rem">${lesHtml}</div>
+          <h2 style="margin:0 0 0.25rem">📚 Cosa ha imparato dai tuoi trade</h2>
+          <p style="margin:0 0 0.85rem;font-size:0.82rem;color:var(--muted)">
+            Gli appunti che Gemma rilegge prima di ogni nuovo acquisto per ripetere ciò che porta incasso ed evitare gli errori passati.
+          </p>
+          <div style="display:flex;flex-direction:column;gap:0.6rem">${lesHtml}</div>
         </section>`;
     }
 
