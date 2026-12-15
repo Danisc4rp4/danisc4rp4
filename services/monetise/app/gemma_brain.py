@@ -267,7 +267,7 @@ async def evaluate_buy_candidates(
             "symbol": c.get("symbol"),
             "name": c.get("name"),
             "price": c.get("price"),
-            "change_24h_pct": c.get("change_24h_pct"),
+            "change_today_pct": c.get("change_24h_pct") if c.get("change_24h_pct") is not None else c.get("change_pct"),
             "percentile_90d": c.get("percentile_90d"),
             "score": c.get("score"),
             "news_score": c.get("news_score", 0.0),
@@ -358,33 +358,32 @@ async def evaluate_section_deadlock(
     category: str,
     open_slots: List[Dict[str, Any]],
     waiting_candidates: List[Dict[str, Any]],
-    max_loss_pct: float = 3.5,
+    max_loss_pct: float = 7.0,
     min_age_hours: float = 2.0,
-    cooldown_hours: int = 6,
+    cooldown_minutes: int = 15,
 ) -> Dict[str, Any]:
-    """Detect section deadlock (all slots red/stagnant while green opportunities wait) and let Gemma decide to UNBLOCK 1 slot."""
+    """Detect stagnant red slots in a full section while green opportunities wait, and let Gemma decide to UNBLOCK 1 slot."""
     if not open_slots or not waiting_candidates:
-        return {"action": "HOLD", "symbol": None, "reasoning": "Nessun deadlock rilevato."}
-    if any(bool(s.get("trailing_armed")) or float(s.get("pnl_pct") or 0.0) >= 0.0 for s in open_slots):
-        return {"action": "HOLD", "symbol": None, "reasoning": "Almeno un lotto è in profitto o in pareggio."}
+        return {"action": "HOLD", "symbol": None, "reasoning": "Nessun blocco rilevato."}
 
-    # Eligible stagnant slots: slightly negative (between -max_loss_pct% and 0%), open >= min_age_hours
+    # Eligible stagnant slots: negative (between -max_loss_pct% and -0.5%), not trailing, open >= min_age_hours
     eligible = [
         s for s in open_slots
-        if -abs(max_loss_pct) <= float(s.get("pnl_pct") or -99.0) < 0.0
+        if not s.get("trailing_armed")
+        and -abs(max_loss_pct) <= float(s.get("pnl_pct") or -99.0) <= -0.5
         and float(s.get("age_hours") if s.get("age_hours") is not None else min_age_hours) >= min_age_hours
     ]
-    if not eligible:
-        return {"action": "HOLD", "symbol": None, "reasoning": "Nessun lotto idoneo allo sblocco a micro-perdita."}
+    if len(eligible) < 2:
+        return {"action": "HOLD", "symbol": None, "reasoning": "Meno di 2 lotti stagnanti in rosso."}
     eligible.sort(key=lambda s: float(s.get("pnl_pct") or -99.0), reverse=True)  # least negative first
-    eligible = eligible[:2]
+    eligible = eligible[:3]
     allowed = [str(s["symbol"]) for s in eligible]
 
-    # Cache & DB cooldown: max 1 UNBLOCK per section every cooldown_hours (and 15 min between HOLD checks)
+    # Cache & DB cooldown: max 1 UNBLOCK per section every cooldown_minutes (and 5 min between HOLD checks)
     cache_key = f"deadlock:{venue}:{category}"
     now = time.time()
     cached = _decision_cache.get(cache_key)
-    if cached and (now - cached["ts"]) < 900:
+    if cached and (now - cached["ts"]) < 300:
         return cached["decision"]
 
     try:
@@ -393,14 +392,14 @@ async def evaluate_section_deadlock(
                 """
                 SELECT id FROM monetise_gemma_memory
                 WHERE kind = 'decision' AND category = $1 AND action = 'UNBLOCK'
-                  AND created_at > NOW() - ($2 || ' hours')::interval
+                  AND created_at > NOW() - ($2 || ' minutes')::interval
                 LIMIT 1
                 """,
                 category,
-                str(cooldown_hours),
+                str(cooldown_minutes),
             )
             if recent_unblock:
-                res = {"action": "HOLD", "symbol": None, "reasoning": f"Cooldown sblocco attivo ({cooldown_hours}h)."}
+                res = {"action": "HOLD", "symbol": None, "reasoning": f"Cooldown sblocco attivo ({cooldown_minutes} min)."}
                 _decision_cache[cache_key] = {"ts": now, "decision": res}
                 return res
     except Exception as exc:
