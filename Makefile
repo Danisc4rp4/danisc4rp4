@@ -100,8 +100,8 @@ ai-autopilot: ## Run 1 Gemma autonomous cycle (checks open PR -> analyzes live M
 ai-dry-run: ## Preview what Gemma would propose without creating a branch or PR
 	python3 ai/autonomous_loop.py --dry-run
 
-ai-watch: ## Keep Gemma watching with safe auto-merge (--squash) after all tests pass
-	python3 -u ai/autonomous_loop.py --watch --auto-merge --interval-min 10
+ai-watch: ## Keep Gemma watching in Strict Quant-Only mode (profits/params only, every 60m)
+	python3 -u ai/autonomous_loop.py --watch --auto-merge --interval-min 60
 
 gh-follow-secret-set: cluster-up ## Store GitHub token (user:follow scope) in local K3s secret (never in Git)
 	@read -r -s -p "Paste GitHub PAT (scope user:follow): " ghtok && echo "" && \

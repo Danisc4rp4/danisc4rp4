@@ -37,29 +37,14 @@ PROMPT_FILE = REPO_ROOT / "ai" / "prompts" / "autonomous-improver.md"
 BACKLOG_FILE = REPO_ROOT / "ai" / "backlog.md"
 LAST_DEPLOY_FILE = pathlib.Path("/tmp/danisc4rp4-last-deployed-sha.txt")
 
+ALLOWED_PREFIXES = (
+    "services/monetise/app/strategy_params.json",
+    "services/monetise/app/quant_core.py",
+)
 PROFIT_PRIORITY_FILES = [
     "services/monetise/app/strategy_params.json",
     "services/monetise/app/quant_core.py",
-    "services/monetise/app/stocks.py",
-    "services/monetise/app/bitcoin.py",
-    "services/monetise/app/planner.py",
-    "services/monetise/app/engine.py",
-    "services/monetise/tests/test_quant_core.py",
-    "apps/monitoring/grafana-dashboard-monetise.yaml",
 ]
-
-ALLOWED_PREFIXES = (
-    "services/monetise/",
-    "services/portfolio-api/",
-    "services/portfolio-web/src/",
-    "services/coder-ai/",
-    "apps/base/",
-    "apps/monitoring/",
-    "ai/README.md",
-    "ai/backlog.md",
-    "ai/prompts/",
-    "README.md",
-)
 FORBIDDEN_PATH_SUBSTRINGS = (
     ".sops.",
     "secret",
@@ -356,63 +341,24 @@ def _infer_category_for_file(rel: str) -> str:
 
 
 def _pick_cycle_focus(recent_prs: List[Dict[str, Any]], offset: int = 0) -> Dict[str, Any]:
-    """Use optional manual backlog task first; otherwise 2/3 Profit-First (Monetise core) & 1/3 full-repo file scanner."""
-    if offset == 0:
-        backlog_task = _get_next_backlog_task()
-        if backlog_task:
-            return backlog_task
-
+    """Strict Quant-Only Mode: focus exclusively on strategy_params.json and quant_core.py."""
     last_pr_num = max((int(p.get("number") or 0) for p in recent_prs), default=0)
     turn = last_pr_num + offset
-
-    # 2 out of every 3 cycles focus strictly on Monetise profits, strategy, tests & Grafana P&L
-    if turn % 3 in (0, 1):
-        p_files = [f for f in PROFIT_PRIORITY_FILES if (REPO_ROOT / f).exists()]
-        target_file = p_files[turn % len(p_files)]
-        category = _infer_category_for_file(target_file)
-        files = [target_file]
-        if target_file == "services/monetise/app/quant_core.py":
-            files.append("services/monetise/tests/test_quant_core.py")
-        return {
-            "category": category,
-            "target_file": target_file,
-            "file_index": f"PROFIT-FOCUS {(turn % len(p_files)) + 1}/{len(p_files)}",
-            "files": files,
-            "instruction": (
-                f"MODALITÀ PROFIT-FIRST — FILE TARGET: `{target_file}` (categoria `{category}`).\n"
-                f"Analizza il codice/config reale di `{target_file}` insieme a `broker_budgets`, `accounts_live` e `backtest_baseline`.\n"
-                "Proponi **1 miglioramento concreto, sicuro e verificabile** per massimizzare il profitto in base al budget totale: "
-                "se il file è `services/monetise/app/strategy_params.json`, puoi ottimizzare le quantità per ordine (`target_lot_eur`) "
-                "e le soglie (`trail_drop_pct`, `min_green_pct`, `max_chase_pct`, `additional_lot_drop_pct`) dentro i limiti di sicurezza "
-                "(T212 lot €1.02..€2.00, Kraken lot €2.30..€3.50, trail 0.10..0.80%, min_green 0.05..0.50%, max_chase 2.0..6.0%).\n"
-                "ATTENZIONE: qualsiasi modifica a `quant_core.py` o `strategy_params.json` verrà testata automaticamente dal backtest a 90 giorni — "
-                "se il profitto simulato o i cicli peggiorano, la PR verrà scartata automaticamente!\n"
-                "RICORDA: mai toccare segreti, `MAX_STOCK_ORDER_EUR`, `MAX_KRAKEN_ORDER_EUR`, né introdurre vendite in perdita."
-            ),
-        }
-
-    # 1 out of every 3 cycles scans the rest of the repository file-by-file
-    repo_files = _discover_repo_files()
-    if not repo_files:
-        repo_files = ["services/monetise/app/quant_core.py"]
-    idx = turn % len(repo_files)
-    target_file = repo_files[idx]
-    category = _infer_category_for_file(target_file)
-    files = [target_file]
-    if target_file == "services/monetise/app/quant_core.py":
-        files.append("services/monetise/tests/test_quant_core.py")
-
+    target_file = PROFIT_PRIORITY_FILES[turn % len(PROFIT_PRIORITY_FILES)]
     return {
-        "category": category,
+        "category": "profits",
         "target_file": target_file,
-        "file_index": f"{idx + 1}/{len(repo_files)}",
-        "files": files,
+        "file_index": f"QUANT-ONLY {(turn % len(PROFIT_PRIORITY_FILES)) + 1}/{len(PROFIT_PRIORITY_FILES)}",
+        "files": [
+            "services/monetise/app/strategy_params.json",
+            "services/monetise/app/quant_core.py",
+        ],
         "instruction": (
-            f"SCANSIONE FILE-PER-FILE ({idx + 1}/{len(repo_files)}) — FILE TARGET: `{target_file}` (categoria `{category}`).\n"
-            f"Leggi attentamente il codice reale di `{target_file}` qui sotto e trova **1 miglioramento concreto, sicuro e verificabile** proprio in questo file "
-            "(es. bug/edge case, performance, chiarezza, logging/metriche, test, accessibilità, o pulizia del codice).\n"
-            f"Modifica principalmente `{target_file}` (e se modifichi `quant_core.py`, aggiungi anche un test con `action: 'append'` in `services/monetise/tests/test_quant_core.py`).\n"
-            "RICORDA: mai toccare segreti, tetti di spesa (`MAX_STOCK_ORDER_EUR`, `MAX_KRAKEN_ORDER_EUR`), né inserire nomi di aziende/città/date nel CV."
+            f"MODALITÀ STRICT QUANT-ONLY — TARGET PRINCIPALE: `{target_file}`.\n"
+            "Analizza `broker_budgets`, `accounts_live` e `backtest_baseline` e proponi una modifica mirata "
+            "alle quantità per ordine, alle soglie (`strategy_params.json`) o agli algoritmi di ingresso/vendita (`quant_core.py`) "
+            "che **AUMENTI REALMENTE** il profitto netto simulato nel backtest a 90 giorni (almeno +€0.005).\n"
+            "Se i valori attuali sono già ottimali, restituisci `\"edits\": []`."
         ),
     }
 
@@ -574,7 +520,7 @@ def run_verification_suite() -> str:
 
 
 def run_backtest_gate(baseline: Optional[Dict[str, Any]]) -> str:
-    """Run deterministic 90d profit backtest and reject any regression vs main baseline."""
+    """Run deterministic 90d profit backtest and REQUIRE a real net profit gain (+€0.005) to approve PR."""
     bt_res = _run([sys.executable, str(REPO_ROOT / "ai" / "backtest_monetise.py")], check=False)
     if bt_res.returncode != 0:
         raise RuntimeError(f"Backtest fallito:\n{bt_res.stderr}")
@@ -584,11 +530,11 @@ def run_backtest_gate(baseline: Optional[Dict[str, Any]]) -> str:
     if baseline:
         base_p = float(baseline.get("total_profit_eur") or 0.0)
         base_c = int(baseline.get("total_cycles") or 0)
-        if cur_p < base_p - 0.0005 or cur_c < base_c:
+        if cur_p < base_p + 0.005 or cur_c < base_c:
             raise RuntimeError(
-                f"Regressione Backtest bloccata: profitto €{cur_p:.4f} (vs €{base_p:.4f}), cicli {cur_c} (vs {base_c})"
+                f"Nessun guadagno reale nel Backtest: profitto €{cur_p:.4f} (vs €{base_p:.4f}, serve ≥ +€0.005), cicli {cur_c} (vs {base_c})"
             )
-        return f"Backtest OK (€{base_p:.4f} → €{cur_p:.4f}, cicli {base_c} → {cur_c})"
+        return f"Backtest MIGLIORATO (€{base_p:.4f} → €{cur_p:.4f}, +{cur_p - base_p:.4f}€, cicli {base_c} → {cur_c})"
     return f"Backtest OK (€{cur_p:.4f}, {cur_c} cicli)"
 
 
