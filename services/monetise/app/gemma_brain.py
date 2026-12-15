@@ -351,6 +351,145 @@ async def evaluate_buy_candidates(
     return decision
 
 
+async def evaluate_section_deadlock(
+    pool: asyncpg.Pool,
+    *,
+    venue: str,
+    category: str,
+    open_slots: List[Dict[str, Any]],
+    waiting_candidates: List[Dict[str, Any]],
+    max_loss_pct: float = 3.5,
+    min_age_hours: float = 2.0,
+    cooldown_hours: int = 6,
+) -> Dict[str, Any]:
+    """Detect section deadlock (all slots red/stagnant while green opportunities wait) and let Gemma decide to UNBLOCK 1 slot."""
+    if not open_slots or not waiting_candidates:
+        return {"action": "HOLD", "symbol": None, "reasoning": "Nessun deadlock rilevato."}
+    if any(bool(s.get("trailing_armed")) or float(s.get("pnl_pct") or 0.0) >= 0.0 for s in open_slots):
+        return {"action": "HOLD", "symbol": None, "reasoning": "Almeno un lotto è in profitto o in pareggio."}
+
+    # Eligible stagnant slots: slightly negative (between -max_loss_pct% and 0%), open >= min_age_hours
+    eligible = [
+        s for s in open_slots
+        if -abs(max_loss_pct) <= float(s.get("pnl_pct") or -99.0) < 0.0
+        and float(s.get("age_hours") if s.get("age_hours") is not None else min_age_hours) >= min_age_hours
+    ]
+    if not eligible:
+        return {"action": "HOLD", "symbol": None, "reasoning": "Nessun lotto idoneo allo sblocco a micro-perdita."}
+    eligible.sort(key=lambda s: float(s.get("pnl_pct") or -99.0), reverse=True)  # least negative first
+    eligible = eligible[:2]
+    allowed = [str(s["symbol"]) for s in eligible]
+
+    # Cache & DB cooldown: max 1 UNBLOCK per section every cooldown_hours (and 15 min between HOLD checks)
+    cache_key = f"deadlock:{venue}:{category}"
+    now = time.time()
+    cached = _decision_cache.get(cache_key)
+    if cached and (now - cached["ts"]) < 900:
+        return cached["decision"]
+
+    try:
+        async with pool.acquire() as conn:
+            recent_unblock = await conn.fetchval(
+                """
+                SELECT id FROM monetise_gemma_memory
+                WHERE kind = 'decision' AND category = $1 AND action = 'UNBLOCK'
+                  AND created_at > NOW() - ($2 || ' hours')::interval
+                LIMIT 1
+                """,
+                category,
+                str(cooldown_hours),
+            )
+            if recent_unblock:
+                res = {"action": "HOLD", "symbol": None, "reasoning": f"Cooldown sblocco attivo ({cooldown_hours}h)."}
+                _decision_cache[cache_key] = {"ts": now, "decision": res}
+                return res
+    except Exception as exc:
+        logger.warning("Deadlock cooldown check failed: %s", exc)
+
+    mem = await _fetch_recent_memory(pool, category)
+    compact_stuck = [
+        {
+            "symbol": s.get("symbol"),
+            "name": s.get("name"),
+            "pnl_pct": s.get("pnl_pct"),
+            "loss_eur": round(float(s.get("current_value_eur") or 0) - float(s.get("start_eur") or 0), 2),
+            "age_hours": s.get("age_hours"),
+        }
+        for s in eligible
+    ]
+    compact_wait = [
+        {
+            "symbol": c.get("symbol"),
+            "name": c.get("name"),
+            "change_pct": c.get("change_pct") if c.get("change_pct") is not None else c.get("change_24h_pct"),
+            "percentile_90d": c.get("percentile_90d"),
+            "news_score": c.get("news_score", 0.0),
+        }
+        for c in waiting_candidates[:3]
+    ]
+
+    prompt = (
+        "Sei Gemma, la mente trading di Monetise focalizzata sull'INCASSO NETTO.\n"
+        f"DEADLOCK RILEVATO nella sezione '{category}' ({venue}): TUTTI gli slot ({len(open_slots)}) sono bloccati in rosso "
+        "e impediscono di comprare forti titoli verdi pronti a partire.\n\n"
+        f"LOTTI MENO NEGATIVI SBLOCCABILI (perdita minima):\n{json.dumps(compact_stuck, ensure_ascii=False)}\n\n"
+        f"OPPORTUNITÀ VERDI IN ATTESA FUORI:\n{json.dumps(compact_wait, ensure_ascii=False)}\n\n"
+        f"LEZIONI PASSATE:\n" + ("\n".join(f"- {l}" for l in mem["lessons"][:5]) or "- Nessuna") + "\n\n"
+        "DECISIONE:\n"
+        "- Rispondi UNBLOCK (scegliendo 1 solo simbolo tra i lotti sbloccabili) se sacrificare 2-3 centesimi libera spazio per un'opportunità verde molto più forte.\n"
+        "- Rispondi HOLD se pensi che i lotti attuali stiano per recuperare da soli e le opportunità fuori siano deboli.\n"
+        'Restituisci SOLO JSON valido: {"action": "UNBLOCK" | "HOLD", "symbol": "<simbolo esatto tra gli sbloccabili o null>", "confidence": 0-100, "reasoning": "spiegazione semplice in italiano max 160 caratteri"}'
+    )
+
+    try:
+        raw = await _ollama_chat_json(prompt, timeout_sec=20.0)
+        parsed = _extract_json_obj(raw)
+        action = str(parsed.get("action") or "HOLD").strip().upper()
+        if action not in ("UNBLOCK", "HOLD"):
+            action = "HOLD"
+        sym = str(parsed.get("symbol") or "").strip()
+        if action == "UNBLOCK":
+            if sym not in allowed:
+                upper_map = {a.upper(): a for a in allowed}
+                sym = upper_map.get(sym.upper(), allowed[0])
+        else:
+            sym = allowed[0]
+        conf = max(0, min(100, int(round(float(parsed.get("confidence", 70))))))
+        reason = str(parsed.get("reasoning") or "").strip()[:220] or (
+            f"Sblocco {sym} per liberare spazio ai titoli verdi in attesa."
+            if action == "UNBLOCK"
+            else "Preferisco attendere il recupero dei lotti attuali."
+        )
+        decision = {"action": action, "symbol": sym, "confidence": conf, "reasoning": reason}
+        brain_runtime["last_thought_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    except Exception as exc:
+        logger.warning("Gemma deadlock eval failed (fail-silent -> HOLD): %s", exc)
+        decision = {"action": "HOLD", "symbol": None, "confidence": 50, "reasoning": "Gemma occupata: mantengo le posizioni."}
+
+    _decision_cache[cache_key] = {"ts": now, "decision": decision}
+
+    if decision["action"] == "UNBLOCK":
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO monetise_gemma_memory
+                        (kind, venue, category, symbol, action, confidence, reasoning, meta)
+                    VALUES ('decision', $1, $2, $3, 'UNBLOCK', $4, $5, $6::jsonb)
+                    """,
+                    venue,
+                    category,
+                    decision["symbol"],
+                    int(decision["confidence"]),
+                    decision["reasoning"],
+                    json.dumps({"waiting": [c.get("symbol") for c in waiting_candidates[:3]]}),
+                )
+        except Exception as exc:
+            logger.warning("Failed to persist Gemma UNBLOCK decision: %s", exc)
+
+    return decision
+
+
 async def record_trade_lesson(
     pool: asyncpg.Pool,
     *,

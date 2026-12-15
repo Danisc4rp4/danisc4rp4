@@ -1385,6 +1385,47 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
     }
     total_occupied = len(live_slots) + len(open_buy_syms)
     if total_occupied >= MAX_CRYPTO_SLOTS:
+        # Deadlock Detection on Kraken Pro: all slots red & stagnant while strong green coins wait
+        if not open_buy_syms and live_slots and all(float(s.get("pnl_pct") or 0.0) < 0.0 and not s.get("trailing_armed") for s in live_slots):
+            cands_all = _score_crypto_candidates(lot_eur)
+            green_waiting = [c for c in cands_all if c.get("is_dip") and float(c.get("change_24h_pct") or 0.0) >= 1.0]
+            if green_waiting:
+                unb = await gemma_brain.evaluate_section_deadlock(
+                    pool,
+                    venue="kraken",
+                    category="crypto",
+                    open_slots=live_slots,
+                    waiting_candidates=green_waiting[:3],
+                )
+                if unb.get("action") == "UNBLOCK" and unb.get("symbol"):
+                    target_sl = next((s for s in live_slots if s["symbol"] == unb["symbol"] and not open_by_sym.get(s["symbol"])), None)
+                    if target_sl:
+                        sym = target_sl["symbol"]
+                        coin = crypto_market_state["coins"].get(sym)
+                        if coin:
+                            crypto_market_state["last_auto_attempt_ts"] = now_ts
+                            await poll_kraken_balances()
+                            held_qty = float(crypto_market_state["kraken_balances"].get(sym) or 0.0)
+                            if held_qty > 0:
+                                same_sym_lots = [s for s in live_slots if s["symbol"] == sym]
+                                target_qty = held_qty if len(same_sym_lots) <= 1 else min(held_qty, float(target_sl.get("qty") or held_qty))
+                                lot_dec = int(coin.get("lot_decimals") or 4)
+                                pair_dec = int(coin.get("pair_decimals") or 3)
+                                factor = 10 ** min(8, lot_dec)
+                                sell_vol = math.floor(target_qty * factor) / factor
+                                ask_price = float(coin.get("ask") or coin["price"])
+                                res = await place_kraken_limit_order(
+                                    coin["pair"], "sell", sell_vol, ask_price, lot_dec, pair_dec, fallback_market=True
+                                )
+                                if res.get("ok"):
+                                    msg = f"🔓 Sblocco Deadlock Gemma su Kraken Pro: {target_sl['name']} ({sym}) — {unb.get('reasoning', '')}"
+                                    async with pool.acquire() as conn:
+                                        await conn.execute(
+                                            "UPDATE monetise_btc_mission SET last_event_message = $1, updated_at = NOW() WHERE id = 1",
+                                            msg,
+                                        )
+                                    await poll_kraken_balances()
+                                    return {"executed": True, "action": "UNBLOCK_SELL", "symbol": sym, "message": msg}
         return {"executed": False, "reason": f"Lotti Cripto pieni ({total_occupied}/{MAX_CRYPTO_SLOTS} attivi)"}
 
     candidates = _score_crypto_candidates(lot_eur)
