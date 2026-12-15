@@ -85,12 +85,21 @@ def build_guided_plan(
         fx_pnl_pct = round(((entry_rate - live_eur_curr) / entry_rate) * 100.0, 2) if entry_rate > 0 else 0.0
         dd = compute_rolling_drawdown_bar(fx_pnl_pct, threshold_pct=0.5)
         prev_peak = float((slot_peaks or {}).get(curr) or 0.0)
+        wise_p = load_strategy_params()["wise"]
+        fx_updated = active_mission.get("updated_at")
+        fx_hours_held = 0.0
+        if isinstance(fx_updated, dt.datetime):
+            now_utc = dt.datetime.now(dt.timezone.utc)
+            u_utc = fx_updated if fx_updated.tzinfo else fx_updated.replace(tzinfo=dt.timezone.utc)
+            fx_hours_held = max(0.0, (now_utc - u_utc).total_seconds() / 3600.0)
         tp = evaluate_trailing_take_profit(
             exact_net_eur=exact_net_eur_now,
             start_eur=start_eur,
             peak_net_eur=prev_peak,
             min_net_buffer_eur=0.015,
-            trail_drop_pct=load_strategy_params()["wise"]["trail_drop_pct"],
+            trail_drop_pct=wise_p["trail_drop_pct"],
+            hours_held=fx_hours_held,
+            breakeven_exit_hours=wise_p["breakeven_exit_hours"],
         )
 
         # Build live FX slot cards (primary mission currency + any other open non-EUR Wise jars >= €0.50)

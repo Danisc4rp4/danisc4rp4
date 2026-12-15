@@ -731,6 +731,7 @@ async def get_guided_plan_snapshot() -> Dict[str, Any]:
                 "current_currency": m["current_currency"],
                 "current_amount": float(m["current_amount"]),
                 "entry_rate": float(m["entry_rate"]),
+                "updated_at": m["updated_at"],
                 "completed_steps": json.loads(steps_raw) if isinstance(steps_raw, str) else list(steps_raw or []),
             }
 
