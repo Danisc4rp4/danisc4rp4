@@ -64,6 +64,12 @@ NEWS_TOPICS: Dict[str, Dict[str, Any]] = {
         "symbols": {"BTC", "ETH", "SOL", "ADA", "LINK", "SUI", "XRP", "DOGE", "AVAX", "DOT", "XLM", "LTC"},
         "sectors": {"crypto"},
     },
+    "china_asia": {
+        "label": "Cina & Asia (Tech, Stimoli, India, Giappone)",
+        "query": "China stock market OR Alibaba OR China stimulus OR US China tariffs OR India stock OR Nikkei",
+        "symbols": {"ICGA.DE", "KWBE.DE", "XCHA.DE", "QDV5.DE", "XDJP.DE", "IS3N.DE", "BABA", "PDD", "JD", "BIDU", "NIO"},
+        "sectors": {"cina", "china", "asia", "cina/tech", "cina/ai", "cina/auto", "emergenti"},
+    },
 }
 
 news_state: Dict[str, Any] = {
