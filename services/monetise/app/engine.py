@@ -1045,18 +1045,6 @@ async def get_earnings_dashboard(
         "avg_gain_per_cycle_eur": round(total_realized / total_cycles, 3) if total_cycles > 0 else 0.0,
         "sections": [
             {
-                "key": "fx",
-                "title": "Valute (Wise)",
-                "badge": "LIVE READ-ONLY" if gp.get("wise_connected") else "OFFLINE",
-                "is_real": True,
-                "cycles": fx_cycles,
-                "realized_gain_eur": fx_gain,
-                "open_asset": _fmt_slots(fx_slots, int(gp.get("max_slots") or 5), use_name=False, empty_txt="In EUR"),
-                "open_value_eur": fx_open,
-                "unrealized_pnl_eur": fx_unreal,
-                "auto_pilot": False,
-            },
-            {
                 "key": "stocks",
                 "title": "Azioni EU (Trading 212)",
                 "badge": "LIVE REALE" if st_is_real else ("DEMO AUTO" if sp.get("t212_connected") else "GUIDATA"),
