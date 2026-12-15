@@ -2024,19 +2024,29 @@
         return;
       }
       sec.style.display = "block";
-      if (title) title.textContent = `⚡ Lotti Aperti (${(slots || []).length}/${maxSlots} · ${venue})`;
+      const trailSlots = (slots || []).filter((s) => s.trailing_armed);
+      const trailSum = trailSlots.reduce((acc, s) => acc + Math.max(0, Number(s.exact_value_eur ?? s.exact_net_eur ?? s.current_value_eur ?? 0) - Number(s.start_eur || 0)), 0);
+      if (title) {
+        title.innerHTML = `⚡ Lotti Aperti (${(slots || []).length}/${maxSlots} · ${venue})`
+          + (trailSlots.length ? ` <span class="mono pos" style="font-size:0.82rem;margin-left:0.4rem">· 🚀 In Trailing: +€${trailSum.toFixed(2)}</span>` : "");
+      }
       const activeHtml = (slots || []).map((s) => {
-        const gain = Number((s.current_value_eur || 0) - (s.start_eur || 0));
+        const startE = Number(s.start_eur || 0);
+        const exactE = Number(s.exact_value_eur ?? s.exact_net_eur ?? s.current_value_eur ?? 0);
+        const gain = Number((s.current_value_eur || 0) - startE);
+        const exactGain = exactE - startE;
+        const peakGain = Math.max(exactGain, Number(s.peak_net_eur || exactE) - startE);
+        const floorGain = Math.max(0.01, Number(s.trailing_floor_eur || 0) - startE);
         const pnlPct = Number(s.pnl_pct || 0);
         const pillHtml = s.trailing_armed
-          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING ATTIVO</span>`
+          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING +€${Math.max(0, exactGain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</span>`
           : (s.has_open_order
               ? `<span class="pill wait">📋 LIMIT IN BOOK</span>`
               : (pnlPct < 0
                   ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">📉 ${pnlPct.toFixed(2)}% da 0%</span>`
                   : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`));
         const trailNote = s.trailing_armed
-          ? `<div class="sec-row"><span style="color:var(--muted)">Picco / Floor TP</span><strong class="mono pos">€${Number(s.peak_net_eur || 0).toFixed(2)} / €${Number(s.trailing_floor_eur || 0).toFixed(2)}</strong></div>`
+          ? `<div class="sec-row"><span style="color:var(--muted)">Guadagno blindato / Picco</span><strong class="mono pos">min +€${floorGain.toFixed(2)} · picco +€${Math.max(0, peakGain).toFixed(2)}</strong></div>`
           : `<div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ ${s.target_price_fmt || ("€" + Number(s.target_price_eur || 0).toFixed(2))}</strong></div>`;
         return `
           <div class="sec-card">
@@ -2119,22 +2129,30 @@
       }).join("");
 
       const activeCards = slots.map((s) => {
-        const gain = Number((s.current_value_eur || 0) - (s.start_eur || 0));
+        const startE = Number(s.start_eur || 0);
+        const exactE = Number(s.exact_value_eur ?? s.current_value_eur ?? 0);
+        const gain = Number((s.current_value_eur || 0) - startE);
+        const exactGain = exactE - startE;
+        const peakGain = Math.max(exactGain, Number(s.peak_net_eur || exactE) - startE);
+        const floorGain = Math.max(0.01, Number(s.trailing_floor_eur || 0) - startE);
         const pnlPct = Number(s.pnl_pct || 0);
         const pillHtml = s.trailing_armed
-          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING ATTIVO</span>`
+          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING +€${Math.max(0, exactGain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</span>`
           : (pnlPct < 0
               ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">📉 ${pnlPct.toFixed(2)}% da 0%</span>`
               : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`);
+        const trailRow = s.trailing_armed
+          ? `<div class="sec-row"><span style="color:var(--muted)">Guadagno blindato / Picco</span><strong class="mono pos">min +€${floorGain.toFixed(2)} · picco +€${Math.max(0, peakGain).toFixed(2)}</strong></div>`
+          : `<div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ €${Number(s.target_price_eur||0).toFixed(2)}</strong></div>`;
         return `
           <div class="sec-card">
             <div class="sec-card-top">
               <strong>${s.name} <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
               ${pillHtml}
             </div>
-            <div class="sec-row"><span style="color:var(--muted)">Investito → Live</span><strong class="mono">€${Number(s.start_eur||0).toFixed(2)} → €${Number(s.current_value_eur||0).toFixed(2)}</strong></div>
+            <div class="sec-row"><span style="color:var(--muted)">Investito → Live</span><strong class="mono">€${startE.toFixed(2)} → €${Number(s.current_value_eur||0).toFixed(2)}</strong></div>
             <div class="sec-row"><span style="color:var(--muted)">P&amp;L Netto</span><strong class="mono ${gain>=0?"pos":"neg"}">${gain>=0?"+":"-"}€${Math.abs(gain).toFixed(2)} (${pnlPct>=0?"+":""}${pnlPct.toFixed(2)}%)</strong></div>
-            <div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ €${Number(s.target_price_eur||0).toFixed(2)}</strong></div>
+            ${trailRow}
             <div class="progress-bar-wrap" style="margin-top:0.55rem"><div class="progress-bar-fill ${s.trailing_armed?"live":""}" style="width:${Math.min(100,Math.max(2,Number(s.progress_pct||0)))}%"></div></div>
           </div>`;
       }).join("");
