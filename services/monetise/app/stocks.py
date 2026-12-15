@@ -742,6 +742,7 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 now_utc = dt.datetime.now(dt.timezone.utc)
                 c_utc = created_at if created_at.tzinfo else created_at.replace(tzinfo=dt.timezone.utc)
                 hours_held = max(0.0, (now_utc - c_utc).total_seconds() / 3600.0)
+            sl_news = get_news_signal(sym, sector=meta.get("sector", ""), category=pos_cat)
             tp = evaluate_trailing_take_profit(
                 exact_val * (1.0 - exit_fee_pct / 100.0),
                 cost_eur,
@@ -750,6 +751,9 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 broker_ppl_eur=broker_ppl_arg,
                 hours_held=hours_held,
                 breakeven_exit_hours=t2_p["breakeven_exit_hours"],
+                stop_loss_pct=t2_p["stop_loss_pct"],
+                news_stop_loss_pct=t2_p["news_stop_loss_pct"],
+                news_score=float(sl_news["score"]),
             )
             stats = _empirical_hit_stats(hist, target_p, "gte")
             # For partial sells on Trading 212, ensure remaining position stays >= €1.01 (no dust rejection!)

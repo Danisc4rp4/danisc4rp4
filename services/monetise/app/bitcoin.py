@@ -664,6 +664,7 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             now_utc = dt.datetime.now(dt.timezone.utc)
             c_utc = created_at if created_at.tzinfo else created_at.replace(tzinfo=dt.timezone.utc)
             hours_held = max(0.0, (now_utc - c_utc).total_seconds() / 3600.0)
+        kr_news = get_news_signal(sym, sector="crypto", category="crypto")
         tp = evaluate_trailing_take_profit(
             exact_net_eur=exact_net_now,
             start_eur=start_eur,
@@ -672,6 +673,9 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             trail_drop_pct=kr_p["trail_drop_pct"],
             hours_held=hours_held,
             breakeven_exit_hours=kr_p["breakeven_exit_hours"],
+            stop_loss_pct=kr_p["stop_loss_pct"],
+            news_stop_loss_pct=kr_p["news_stop_loss_pct"],
+            news_score=float(kr_news["score"]),
         )
         if tp["new_peak_net_eur"] > mem_peak:
             crypto_market_state["slot_peaks"][peak_key] = tp["new_peak_net_eur"]

@@ -100,6 +100,9 @@ def build_guided_plan(
             trail_drop_pct=wise_p["trail_drop_pct"],
             hours_held=fx_hours_held,
             breakeven_exit_hours=wise_p["breakeven_exit_hours"],
+            stop_loss_pct=wise_p["stop_loss_pct"],
+            news_stop_loss_pct=wise_p["news_stop_loss_pct"],
+            news_score=0.0,
         )
 
         # Build live FX slot cards (primary mission currency + any other open non-EUR Wise jars >= €0.50)
