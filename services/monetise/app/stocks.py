@@ -742,7 +742,7 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 now_utc = dt.datetime.now(dt.timezone.utc)
                 c_utc = created_at if created_at.tzinfo else created_at.replace(tzinfo=dt.timezone.utc)
                 hours_held = max(0.0, (now_utc - c_utc).total_seconds() / 3600.0)
-            sl_news = get_news_signal(sym, sector=meta.get("sector", ""), category=cat_key)
+            sl_news = get_news_signal(sym, sector=meta.get("sector", ""), category=pos_cat)
             tp = evaluate_trailing_take_profit(
                 exact_val * (1.0 - exit_fee_pct / 100.0),
                 cost_eur,
