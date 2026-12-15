@@ -1265,9 +1265,10 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
         cands = _score_buy_candidates(lot_eur, existing_entries=entries_by_sym, category=cat)
         dip_cands = [c for c in cands if c["is_dip"]]
         if len(cat_slots) >= int(cat_cfg["max_total_slots"]):
-            # Deadlock Detection: all slots red/stagnant while strong green candidates wait -> ask Gemma to UNBLOCK 1 slot
+            # Proactive Unblocker: section full with >= 2 stagnant red slots while strong green candidates wait -> ask Gemma to UNBLOCK 1 slot
             green_waiting = [c for c in dip_cands if float(c.get("change_pct") or 0.0) >= 0.5]
-            if green_waiting and all(float(s.get("pnl_pct") or 0.0) < 0.0 and not s.get("trailing_armed") for s in cat_slots):
+            stagnant_reds = [s for s in cat_slots if float(s.get("pnl_pct") or 0.0) <= -0.5 and not s.get("trailing_armed")]
+            if green_waiting and len(stagnant_reds) >= 2:
                 unb = await gemma_brain.evaluate_section_deadlock(
                     pool,
                     venue="t212",

@@ -1385,8 +1385,9 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
     }
     total_occupied = len(live_slots) + len(open_buy_syms)
     if total_occupied >= MAX_CRYPTO_SLOTS:
-        # Deadlock Detection on Kraken Pro: all slots red & stagnant while strong green coins wait
-        if not open_buy_syms and live_slots and all(float(s.get("pnl_pct") or 0.0) < 0.0 and not s.get("trailing_armed") for s in live_slots):
+        # Proactive Unblocker on Kraken Pro: section full with >= 2 stagnant red slots while strong green coins wait
+        stagnant_reds = [s for s in live_slots if float(s.get("pnl_pct") or 0.0) <= -0.5 and not s.get("trailing_armed")]
+        if not open_buy_syms and len(stagnant_reds) >= 2:
             cands_all = _score_crypto_candidates(lot_eur)
             green_waiting = [c for c in cands_all if c.get("is_dip") and float(c.get("change_24h_pct") or 0.0) >= 1.0]
             if green_waiting:
