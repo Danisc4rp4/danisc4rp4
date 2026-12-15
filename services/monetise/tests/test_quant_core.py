@@ -94,6 +94,20 @@ def test_breakeven_time_stop_exit():
     r_be = evaluate_trailing_take_profit(1.002, 1.00, 0.0, hours_held=130.0, breakeven_exit_hours=120.0)
     assert r_be["should_sell"] and r_be["reason"] == "breakeven_time_stop"
 
+
+def test_dual_smart_stop_loss():
+    # Normal -4% dip with neutral news -> HOLD
+    r_hold = evaluate_trailing_take_profit(0.96, 1.00, 0.0, stop_loss_pct=10.0, news_stop_loss_pct=5.0, news_score=0.0)
+    assert not r_hold["should_sell"]
+
+    # -5.5% dip + severe negative Gemma news (-8) -> News Stop-Loss triggers!
+    r_news = evaluate_trailing_take_profit(0.945, 1.00, 0.0, stop_loss_pct=10.0, news_stop_loss_pct=5.0, news_score=-8.0)
+    assert r_news["should_sell"] and r_news["reason"] == "news_stop_loss"
+
+    # -11% crash even with neutral news -> Emergency Stop-Loss triggers!
+    r_em = evaluate_trailing_take_profit(0.89, 1.00, 0.0, stop_loss_pct=10.0, news_stop_loss_pct=5.0, news_score=0.0)
+    assert r_em["should_sell"] and r_em["reason"] == "emergency_stop_loss"
+
 def test_target_sell_price_and_progress_and_drawdown():
     tp_no_fee = compute_target_sell_price(1.00, 1.0, exit_fee_pct=0.0)
     assert tp_no_fee == 1.015

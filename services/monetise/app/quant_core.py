@@ -24,7 +24,9 @@ STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.0),
         "additional_lot_drop_pct": (1.5, 6.0, 2.0),
-        "breakeven_exit_hours": (24.0, 720.0, 120.0),
+        "breakeven_exit_hours": (24.0, 720.0, 24.0),
+        "stop_loss_pct": (5.0, 25.0, 10.0),
+        "news_stop_loss_pct": (3.0, 15.0, 5.0),
     },
     "kraken": {
         "target_lot_eur": (2.30, 3.50, 2.75),
@@ -32,12 +34,16 @@ STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.5),
         "additional_lot_drop_pct": (2.0, 8.0, 4.0),
-        "breakeven_exit_hours": (24.0, 720.0, 120.0),
+        "breakeven_exit_hours": (24.0, 720.0, 24.0),
+        "stop_loss_pct": (6.0, 30.0, 15.0),
+        "news_stop_loss_pct": (3.0, 15.0, 5.0),
     },
     "wise": {
         "target_lot_eur": (1.00, 3.00, 1.00),
         "trail_drop_pct": (0.10, 0.80, 0.25),
-        "breakeven_exit_hours": (24.0, 720.0, 120.0),
+        "breakeven_exit_hours": (24.0, 720.0, 24.0),
+        "stop_loss_pct": (2.0, 15.0, 5.0),
+        "news_stop_loss_pct": (1.5, 10.0, 3.0),
     },
 }
 
@@ -141,15 +147,15 @@ def evaluate_trailing_take_profit(
     broker_ppl_eur: float | None = None,
     hours_held: float = 0.0,
     breakeven_exit_hours: float = 0.0,
+    stop_loss_pct: float = 0.0,
+    news_stop_loss_pct: float = 0.0,
+    news_score: float = 0.0,
 ) -> Dict[str, Any]:
-    """Shared Trailing Take-Profit + Time-Stop Breakeven Exit engine:
-    - Before reaching `start_eur + min_net_buffer_eur`: not armed, hold.
-    - Exception (Time-Stop Breakeven): if held >= `breakeven_exit_hours` (stagnant lot) and
-      price recovers to net breakeven (`exact_net_eur >= start_eur`, 0 loss after fees),
-      trigger SELL (`reason="breakeven_time_stop"`) to free capital for faster opportunities.
-    - Once in profit: arms trailing floor and tracks `peak_net_eur` while price keeps climbing.
-    - Triggers SELL when price pulls back >= `trail_drop_pct` from peak (while still >= guaranteed floor)
-      OR if price touches back down to the guaranteed floor `start_eur + min_net_buffer_eur` after peaking.
+    """Shared Trailing Take-Profit + Time-Stop Breakeven + Dual Smart Stop-Loss engine:
+    - Emergency Stop-Loss: if net drawdown >= `stop_loss_pct` (e.g. -10% stocks, -15% crypto), cut loss.
+    - News-Aware Stop-Loss: if net drawdown >= `news_stop_loss_pct` (e.g. -5%) AND Gemma news_score <= -7.0, cut loss early.
+    - Time-Stop Breakeven: if held >= `breakeven_exit_hours` and recovered to net breakeven (>= start_eur), exit at €0.00.
+    - Trailing Take-Profit: once >= `start_eur + min_net_buffer_eur`, trail upward and sell on pullback >= `trail_drop_pct`.
     """
     floor_eur = start_eur + min_net_buffer_eur
     in_profit = is_sell_ready(exact_net_eur, start_eur, min_net_buffer_eur, broker_ppl_eur)
@@ -157,7 +163,24 @@ def evaluate_trailing_take_profit(
     was_armed = prev_peak >= floor_eur
 
     if not in_profit:
-        # Time-Stop Breakeven Exit: stagnant lot recovered to €0.00 net loss -> free capital!
+        loss_pct = ((start_eur - exact_net_eur) / start_eur * 100.0) if start_eur > 0 else 0.0
+        # 1. Emergency Stop-Loss (catastrophe protection)
+        if stop_loss_pct > 0 and loss_pct >= stop_loss_pct:
+            return {
+                "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
+                "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
+                "trailing_floor_eur": round(start_eur * (1.0 - stop_loss_pct / 100.0), 4),
+                "reason": "emergency_stop_loss",
+            }
+        # 2. News-Aware Stop-Loss (early exit on severe negative Gemma news <= -7)
+        if news_stop_loss_pct > 0 and float(news_score) <= -7.0 and loss_pct >= news_stop_loss_pct:
+            return {
+                "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
+                "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
+                "trailing_floor_eur": round(start_eur * (1.0 - news_stop_loss_pct / 100.0), 4),
+                "reason": "news_stop_loss",
+            }
+        # 3. Time-Stop Breakeven Exit: stagnant lot recovered to €0.00 net loss -> free capital!
         broker_ok = (broker_ppl_eur is None) or (broker_ppl_eur >= 0.0)
         if (
             breakeven_exit_hours > 0
@@ -166,7 +189,7 @@ def evaluate_trailing_take_profit(
             and broker_ok
         ):
             return {
-                "armed": True, "should_sell": True, "breakeven_exit": True,
+                "armed": True, "should_sell": True, "breakeven_exit": True, "stop_loss": False,
                 "new_peak_eur": round(max(prev_peak, exact_net_eur), 4),
                 "new_peak_net_eur": round(max(prev_peak, exact_net_eur), 4),
                 "trailing_floor_eur": round(start_eur, 4), "reason": "breakeven_time_stop",
@@ -174,12 +197,12 @@ def evaluate_trailing_take_profit(
         # If it was previously armed and dipped near floor, sell only if broker still confirms >= +€0.01
         if was_armed and broker_ppl_eur is not None and broker_ppl_eur >= 0.01 and exact_net_eur >= start_eur + 0.01:
             return {
-                "armed": True, "should_sell": True, "breakeven_exit": False,
+                "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": False,
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(floor_eur, 4), "reason": "floor_lock",
             }
         return {
-            "armed": False, "should_sell": False, "breakeven_exit": False,
+            "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
             "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
             "trailing_floor_eur": round(floor_eur, 4), "reason": "waiting",
         }
