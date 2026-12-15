@@ -92,6 +92,12 @@ ETFS_UNIVERSE: List[Dict[str, str]] = [
     {"symbol": "INRG.MI", "t212": "INRGm_EQ", "name": "Energia Pulita", "exchange": "Milano", "sector": "Energia"},
     {"symbol": "EXSA.DE", "t212": "EXSAd_EQ", "name": "STOXX Europe 600", "exchange": "Francoforte", "sector": "Europa"},
     {"symbol": "WTAI.MI", "t212": "WTAIm_EQ", "name": "Intelligenza Artificiale", "exchange": "Milano", "sector": "AI"},
+    # Cina & Asia (EUR · 0% cambio)
+    {"symbol": "ICGA.DE", "t212": "ICGAd_EQ", "name": "Cina (MSCI China)", "exchange": "Francoforte", "sector": "Cina"},
+    {"symbol": "KWBE.DE", "t212": "KWBEd_EQ", "name": "Tech Cina (CSI Internet)", "exchange": "Francoforte", "sector": "Cina"},
+    {"symbol": "XCHA.DE", "t212": "XCHAd_EQ", "name": "Cina CSI 300", "exchange": "Francoforte", "sector": "Cina"},
+    {"symbol": "QDV5.DE", "t212": "QDV5d_EQ", "name": "India (MSCI India)", "exchange": "Francoforte", "sector": "Asia"},
+    {"symbol": "XDJP.DE", "t212": "XDJPd_EQ", "name": "Giappone (Nikkei 225)", "exchange": "Francoforte", "sector": "Asia"},
 ]
 
 US_STOCKS_UNIVERSE: List[Dict[str, str]] = [
@@ -111,6 +117,12 @@ US_STOCKS_UNIVERSE: List[Dict[str, str]] = [
     {"symbol": "DIS", "t212": "DIS_US_EQ", "name": "Disney", "exchange": "NYSE", "sector": "Media"},
     {"symbol": "F", "t212": "F_US_EQ", "name": "Ford", "exchange": "NYSE", "sector": "Auto"},
     {"symbol": "BAC", "t212": "BAC_US_EQ", "name": "Bank of America", "exchange": "NYSE", "sector": "Banche"},
+    # ADR Cina (NYSE / NASDAQ)
+    {"symbol": "BABA", "t212": "BABA_US_EQ", "name": "Alibaba", "exchange": "NYSE", "sector": "Cina/Tech"},
+    {"symbol": "PDD", "t212": "PDD_US_EQ", "name": "PDD / Temu", "exchange": "NASDAQ", "sector": "Cina/Tech"},
+    {"symbol": "JD", "t212": "JD_US_EQ", "name": "JD.com", "exchange": "NASDAQ", "sector": "Cina/Tech"},
+    {"symbol": "BIDU", "t212": "BIDU_US_EQ", "name": "Baidu", "exchange": "NASDAQ", "sector": "Cina/AI"},
+    {"symbol": "NIO", "t212": "NIO_US_EQ", "name": "NIO", "exchange": "NYSE", "sector": "Cina/Auto"},
 ]
 
 for _item in STOCK_UNIVERSE:
