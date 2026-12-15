@@ -360,9 +360,8 @@ async def evaluate_section_deadlock(
     waiting_candidates: List[Dict[str, Any]],
     max_loss_pct: float = 7.0,
     min_age_hours: float = 2.0,
-    cooldown_minutes: int = 15,
 ) -> Dict[str, Any]:
-    """Detect stagnant red slots in a full section while green opportunities wait, and let Gemma decide to UNBLOCK 1 slot."""
+    """Detect stagnant red slots in a full section while green opportunities wait, and let Gemma decide to UNBLOCK immediately (zero cooldown)."""
     if not open_slots or not waiting_candidates:
         return {"action": "HOLD", "symbol": None, "reasoning": "Nessun blocco rilevato."}
 
@@ -373,37 +372,18 @@ async def evaluate_section_deadlock(
         and -abs(max_loss_pct) <= float(s.get("pnl_pct") or -99.0) <= -0.5
         and float(s.get("age_hours") if s.get("age_hours") is not None else min_age_hours) >= min_age_hours
     ]
-    if len(eligible) < 2:
-        return {"action": "HOLD", "symbol": None, "reasoning": "Meno di 2 lotti stagnanti in rosso."}
+    if not eligible:
+        return {"action": "HOLD", "symbol": None, "reasoning": "Nessun lotto fermo da sbloccare."}
     eligible.sort(key=lambda s: float(s.get("pnl_pct") or -99.0), reverse=True)  # least negative first
     eligible = eligible[:3]
     allowed = [str(s["symbol"]) for s in eligible]
 
-    # Cache & DB cooldown: max 1 UNBLOCK per section every cooldown_minutes (and 5 min between HOLD checks)
-    cache_key = f"deadlock:{venue}:{category}"
+    # Short 60s cache only for identical HOLD set (zero cooldown after UNBLOCK!)
+    cache_key = f"deadlock:{venue}:{category}:{'|'.join(allowed)}"
     now = time.time()
     cached = _decision_cache.get(cache_key)
-    if cached and (now - cached["ts"]) < 300:
+    if cached and (now - cached["ts"]) < 60:
         return cached["decision"]
-
-    try:
-        async with pool.acquire() as conn:
-            recent_unblock = await conn.fetchval(
-                """
-                SELECT id FROM monetise_gemma_memory
-                WHERE kind = 'decision' AND category = $1 AND action = 'UNBLOCK'
-                  AND created_at > NOW() - ($2 || ' minutes')::interval
-                LIMIT 1
-                """,
-                category,
-                str(cooldown_minutes),
-            )
-            if recent_unblock:
-                res = {"action": "HOLD", "symbol": None, "reasoning": f"Cooldown sblocco attivo ({cooldown_minutes} min)."}
-                _decision_cache[cache_key] = {"ts": now, "decision": res}
-                return res
-    except Exception as exc:
-        logger.warning("Deadlock cooldown check failed: %s", exc)
 
     mem = await _fetch_recent_memory(pool, category)
     compact_stuck = [
