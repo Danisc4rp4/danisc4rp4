@@ -488,17 +488,47 @@
       .step-card { grid-template-columns: 36px 1fr; }
       .step-badge-col { grid-column: 1 / -1; }
     }
+
+    /* Vista Semplice ("a prova di nonna") — attiva di default */
+    body.simple-mode .tech-only,
+    body.simple-mode .hero-move,
+    body.simple-mode details.advanced-box {
+      display: none !important;
+    }
+    body:not(.simple-mode) .simple-only {
+      display: none !important;
+    }
+    .simple-status-line {
+      margin-top: 0.45rem;
+      padding: 0.5rem 0.65rem;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      line-height: 1.4;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .simple-status-line.pos {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #a7f3d0;
+    }
+    .simple-status-line.wait {
+      background: rgba(148, 163, 184, 0.08);
+      border-color: rgba(148, 163, 184, 0.2);
+      color: var(--text);
+    }
   </style>
 </head>
-<body>
+<body class="simple-mode">
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-logo">💱 MONETISE <span style="color:var(--cyan)">· Valute, Azioni &amp; Cripto</span></div>
-        <span id="sse-badge" class="pill live"><span class="dot"></span> WISE LIVE</span>
+        <div class="brand-logo">🌱 MONETISE <span style="color:var(--cyan)">· Risparmio Automatico</span></div>
+        <span id="sse-badge" class="pill live tech-only"><span class="dot"></span> LIVE</span>
       </div>
       <div class="nav-actions">
-        <select id="lang-select" aria-label="Language" onchange="setLanguage(this.value)" style="padding:0.46rem 0.65rem;font-size:0.84rem;font-weight:600;border-radius:10px;background:var(--card-hi);border:1px solid var(--border);color:var(--text);cursor:pointer">
+        <button id="simple-mode-btn" type="button" class="btn btn-cyan" onclick="toggleSimpleMode()" title="Passa tra Vista Semplice e Dettagli Tecnici">🔬 Dettagli tecnici</button>
+        <select id="lang-select" class="tech-only" aria-label="Language" onchange="setLanguage(this.value)" style="padding:0.46rem 0.65rem;font-size:0.84rem;font-weight:600;border-radius:10px;background:var(--card-hi);border:1px solid var(--border);color:var(--text);cursor:pointer">
           <option value="it">🇮🇹 Italiano</option>
           <option value="en">🇬🇧 English</option>
           <option value="es">🇪🇸 Español</option>
@@ -557,29 +587,29 @@
     <div id="tab-earnings" class="tab-pane">
       <div class="kpi-grid">
         <div class="kpi-card">
-          <div class="kpi-label">🟢 Incassati</div>
+          <div class="kpi-label">🟢 Guadagnati</div>
           <div id="earn-gross-gains" class="kpi-val mono pos">+€0.00</div>
-          <div id="earn-win-sub" class="kpi-sub">0 cicli in profitto</div>
+          <div id="earn-win-sub" class="kpi-sub">0 vendite in guadagno</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">🔴 Persi</div>
           <div id="earn-gross-losses" class="kpi-val mono">€0.00</div>
-          <div id="earn-loss-sub" class="kpi-sub">0 stop-loss</div>
+          <div id="earn-loss-sub" class="kpi-sub">0 vendite di sicurezza</div>
         </div>
         <div class="kpi-card highlight">
-          <div class="kpi-label">💶 Totale Netto</div>
+          <div class="kpi-label">💶 Bilancio Finale</div>
           <div id="earn-real-gain" class="kpi-val mono pos">+€0.00</div>
-          <div id="earn-demo-sub" class="kpi-sub">Incassati − Persi (dopo tutte le fee)</div>
+          <div id="earn-demo-sub" class="kpi-sub">Guadagnati − Persi (netto reale)</div>
         </div>
-        <div class="kpi-card">
+        <div class="kpi-card tech-only">
           <div class="kpi-label">🔄 Cicli Completati</div>
           <div id="earn-total-cycles" class="kpi-val mono">0</div>
           <div id="earn-avg-cycle" class="kpi-sub">Media: €0.00 / ciclo</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">⚡ Posizioni Aperte Live</div>
+          <div class="kpi-label">💼 Soldi investiti adesso</div>
           <div id="earn-open-val" class="kpi-val mono">€0.00</div>
-          <div id="earn-open-pnl" class="kpi-sub">Non realizzato: €0.00</div>
+          <div id="earn-open-pnl" class="kpi-sub">Andamento attuale: €0.00</div>
         </div>
       </div>
 
@@ -760,7 +790,7 @@
       </section>
 
       <!-- 2. STOCK PROSPETTO COMPLETO -->
-      <section class="card">
+      <section class="card tech-only">
         <div class="steps-header">
           <h2>🗺️ Prospetto del Programma Azioni (dall'inizio alla fine)</h2>
           <span class="mono" style="font-size:0.76rem;color:var(--muted)">36 Azioni EUR · Fee €0.00 · Trailing TP · 3 Slot</span>
@@ -847,7 +877,7 @@
       </section>
 
       <!-- 2. CRYPTO PROSPETTO COMPLETO -->
-      <section class="card">
+      <section class="card tech-only">
         <div class="steps-header">
           <h2>🗺️ Prospetto del Programma Cripto (dall'inizio alla fine)</h2>
           <span class="mono" style="font-size:0.76rem;color:var(--muted)">Kraken EU Maker LIMIT · Fee 0.25%/leg · Trailing TP · 24/7</span>
@@ -2039,30 +2069,38 @@
         const peakGain = Math.max(exactGain, Number(s.peak_net_eur || exactE) - startE);
         const floorGain = Math.max(0.01, Number(s.trailing_floor_eur || 0) - startE);
         const pnlPct = Number(s.pnl_pct || 0);
-        const pillHtml = s.trailing_armed
-          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING +€${Math.max(0, exactGain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</span>`
+        const simpleMsg = s.trailing_armed
+          ? `<div class="simple-only simple-status-line pos">🟢 <strong>Sta guadagnando +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Aspetto che smetta di salire per incassare.</div>`
           : (s.has_open_order
-              ? `<span class="pill wait">📋 LIMIT IN BOOK</span>`
+              ? `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`
               : (pnlPct < 0
-                  ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">📉 ${pnlPct.toFixed(2)}% da 0%</span>`
-                  : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`));
+                  ? `<div class="simple-only simple-status-line wait">⏳ Sotto di <strong>€${Math.abs(exactGain).toFixed(2)}</strong> (${pnlPct.toFixed(1)}%): aspetto che risalga.</div>`
+                  : `<div class="simple-only simple-status-line pos">🟡 Sta salendo (+${pnlPct.toFixed(1)}%): manca poco per incassare.</div>`));
+        const pillHtml = s.trailing_armed
+          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 +€${Math.max(0, exactGain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}%)</span>`
+          : (s.has_open_order
+              ? `<span class="pill wait">📋 In corso</span>`
+              : (pnlPct < 0
+                  ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">⏳ ${pnlPct.toFixed(1)}%</span>`
+                  : `<span class="pill wait">🟡 ${Math.round(s.progress_pct || 0)}%</span>`));
         const trailNote = s.trailing_armed
-          ? `<div class="sec-row"><span style="color:var(--muted)">Guadagno blindato / Picco</span><strong class="mono pos">min +€${floorGain.toFixed(2)} · picco +€${Math.max(0, peakGain).toFixed(2)}</strong></div>`
-          : `<div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ ${s.target_price_fmt || ("€" + Number(s.target_price_eur || 0).toFixed(2))}</strong></div>`;
+          ? `<div class="sec-row tech-only"><span style="color:var(--muted)">Guadagno blindato / Picco</span><strong class="mono pos">min +€${floorGain.toFixed(2)} · picco +€${Math.max(0, peakGain).toFixed(2)}</strong></div>`
+          : `<div class="sec-row tech-only"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ ${s.target_price_fmt || ("€" + Number(s.target_price_eur || 0).toFixed(2))}</strong></div>`;
         return `
           <div class="sec-card">
             <div class="sec-card-top">
-              <strong>${s.name || s.symbol} <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
+              <strong>${s.name || s.symbol} <span class="mono tech-only" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
               ${pillHtml}
             </div>
             <div class="sec-row">
-              <span style="color:var(--muted)">Investito → Live</span>
-              <strong class="mono">€${Number(s.start_eur || 0).toFixed(2)} → €${Number(s.current_value_eur || 0).toFixed(2)}</strong>
+              <span style="color:var(--muted)">Hai messo → Vale ora</span>
+              <strong class="mono">€${startE.toFixed(2)} → €${Number(s.current_value_eur || 0).toFixed(2)}</strong>
             </div>
-            <div class="sec-row">
+            <div class="sec-row tech-only">
               <span style="color:var(--muted)">P&amp;L Netto</span>
               <strong class="mono ${gain >= 0 ? "pos" : "neg"}">${gain >= 0 ? "+" : "-"}€${Math.abs(gain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</strong>
             </div>
+            ${simpleMsg}
             ${trailNote}
             <div class="progress-bar-wrap" style="margin-top:0.55rem">
               <div class="progress-bar-fill ${s.trailing_armed ? "live" : ""}" style="width:${Math.min(100, Math.max(2, Number(s.progress_pct || 0)))}%"></div>
@@ -2137,22 +2175,28 @@
         const peakGain = Math.max(exactGain, Number(s.peak_net_eur || exactE) - startE);
         const floorGain = Math.max(0.01, Number(s.trailing_floor_eur || 0) - startE);
         const pnlPct = Number(s.pnl_pct || 0);
-        const pillHtml = s.trailing_armed
-          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 TRAILING +€${Math.max(0, exactGain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</span>`
+        const simpleMsg = s.trailing_armed
+          ? `<div class="simple-only simple-status-line pos">🟢 <strong>Sta guadagnando +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Aspetto che smetta di salire per incassare.</div>`
           : (pnlPct < 0
-              ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">📉 ${pnlPct.toFixed(2)}% da 0%</span>`
-              : `<span class="pill wait">${Math.round(s.progress_pct || 0)}% target</span>`);
+              ? `<div class="simple-only simple-status-line wait">⏳ Sotto di <strong>€${Math.abs(exactGain).toFixed(2)}</strong> (${pnlPct.toFixed(1)}%): aspetto che risalga.</div>`
+              : `<div class="simple-only simple-status-line pos">🟡 Sta salendo (+${pnlPct.toFixed(1)}%): manca poco per incassare.</div>`);
+        const pillHtml = s.trailing_armed
+          ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 +€${Math.max(0, exactGain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}%)</span>`
+          : (pnlPct < 0
+              ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">⏳ ${pnlPct.toFixed(1)}%</span>`
+              : `<span class="pill wait">🟡 ${Math.round(s.progress_pct || 0)}%</span>`);
         const trailRow = s.trailing_armed
-          ? `<div class="sec-row"><span style="color:var(--muted)">Guadagno blindato / Picco</span><strong class="mono pos">min +€${floorGain.toFixed(2)} · picco +€${Math.max(0, peakGain).toFixed(2)}</strong></div>`
-          : `<div class="sec-row"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ €${Number(s.target_price_eur||0).toFixed(2)}</strong></div>`;
+          ? `<div class="sec-row tech-only"><span style="color:var(--muted)">Guadagno blindato / Picco</span><strong class="mono pos">min +€${floorGain.toFixed(2)} · picco +€${Math.max(0, peakGain).toFixed(2)}</strong></div>`
+          : `<div class="sec-row tech-only"><span style="color:var(--muted)">Target vendita</span><strong class="mono" style="color:var(--cyan)">≥ €${Number(s.target_price_eur||0).toFixed(2)}</strong></div>`;
         return `
           <div class="sec-card">
             <div class="sec-card-top">
-              <strong>${s.name} <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
+              <strong>${s.name} <span class="mono tech-only" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
               ${pillHtml}
             </div>
-            <div class="sec-row"><span style="color:var(--muted)">Investito → Live</span><strong class="mono">€${startE.toFixed(2)} → €${Number(s.current_value_eur||0).toFixed(2)}</strong></div>
-            <div class="sec-row"><span style="color:var(--muted)">P&amp;L Netto</span><strong class="mono ${gain>=0?"pos":"neg"}">${gain>=0?"+":"-"}€${Math.abs(gain).toFixed(2)} (${pnlPct>=0?"+":""}${pnlPct.toFixed(2)}%)</strong></div>
+            <div class="sec-row"><span style="color:var(--muted)">Hai messo → Vale ora</span><strong class="mono">€${startE.toFixed(2)} → €${Number(s.current_value_eur||0).toFixed(2)}</strong></div>
+            <div class="sec-row tech-only"><span style="color:var(--muted)">P&amp;L Netto</span><strong class="mono ${gain>=0?"pos":"neg"}">${gain>=0?"+":"-"}€${Math.abs(gain).toFixed(2)} (${pnlPct>=0?"+":""}${pnlPct.toFixed(2)}%)</strong></div>
+            ${simpleMsg}
             ${trailRow}
             <div class="progress-bar-wrap" style="margin-top:0.55rem"><div class="progress-bar-fill ${s.trailing_armed?"live":""}" style="width:${Math.min(100,Math.max(2,Number(s.progress_pct||0)))}%"></div></div>
           </div>`;
@@ -2204,7 +2248,7 @@
           </div>
           <div class="sec-grid" style="margin-bottom:0">${activeCards}${parkedHtml}</div>
         </section>` : ""}
-        <section class="card">
+        <section class="card tech-only">
           <div class="steps-header">
             <h2>🗺️ Prospetto ${plan.category_label}</h2>
             <span class="mono" style="font-size:0.76rem;color:var(--muted)">Solo rimbalzo verde ≥ +0.10%</span>
@@ -2403,7 +2447,21 @@
       loadGemmaBrain();
     }
 
+    function applySimpleMode() {
+      const simple = localStorage.getItem("monetise_simple_mode") !== "0";
+      document.body.classList.toggle("simple-mode", simple);
+      const btn = document.getElementById("simple-mode-btn");
+      if (btn) btn.textContent = simple ? "🔬 Dettagli tecnici" : "🌼 Vista Semplice";
+    }
+
+    function toggleSimpleMode() {
+      const cur = document.body.classList.contains("simple-mode");
+      localStorage.setItem("monetise_simple_mode", cur ? "0" : "1");
+      applySimpleMode();
+    }
+
     async function boot() {
+      applySimpleMode();
       applyI18n();
       switchTab(activeTab);
       syncOperatorUI();
