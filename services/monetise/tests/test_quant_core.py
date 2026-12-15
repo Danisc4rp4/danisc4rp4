@@ -80,6 +80,20 @@ def test_news_sentiment_score_boost_and_clamping():
     assert bearish == round(base - 24.0, 2)
     assert clamped_hi == round(base + 30.0, 2)
 
+
+def test_breakeven_time_stop_exit():
+    # Held only 48h (< 120h) at breakeven -> HOLD (wait for real profit)
+    r_young = evaluate_trailing_take_profit(1.002, 1.00, 0.0, hours_held=48.0, breakeven_exit_hours=120.0)
+    assert not r_young["should_sell"]
+
+    # Held 130h (>= 120h) but still at a loss -> NEVER sell at a loss
+    r_loss = evaluate_trailing_take_profit(0.995, 1.00, 0.0, hours_held=130.0, breakeven_exit_hours=120.0)
+    assert not r_loss["should_sell"]
+
+    # Held 130h (>= 120h) and recovered to breakeven (>= 1.00) -> SELL to free capital!
+    r_be = evaluate_trailing_take_profit(1.002, 1.00, 0.0, hours_held=130.0, breakeven_exit_hours=120.0)
+    assert r_be["should_sell"] and r_be["reason"] == "breakeven_time_stop"
+
 def test_target_sell_price_and_progress_and_drawdown():
     tp_no_fee = compute_target_sell_price(1.00, 1.0, exit_fee_pct=0.0)
     assert tp_no_fee == 1.015

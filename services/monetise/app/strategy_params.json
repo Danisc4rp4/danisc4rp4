@@ -4,17 +4,20 @@
     "trail_drop_pct": 0.25,
     "min_green_pct": 0.07,
     "max_chase_pct": 4.0,
-    "additional_lot_drop_pct": 2.0
+    "additional_lot_drop_pct": 2.0,
+    "breakeven_exit_hours": 120.0
   },
   "kraken": {
     "target_lot_eur": 2.85,
     "trail_drop_pct": 0.25,
     "min_green_pct": 0.10,
     "max_chase_pct": 4.5,
-    "additional_lot_drop_pct": 4.0
+    "additional_lot_drop_pct": 4.0,
+    "breakeven_exit_hours": 120.0
   },
   "wise": {
     "target_lot_eur": 1.00,
-    "trail_drop_pct": 0.25
+    "trail_drop_pct": 0.25,
+    "breakeven_exit_hours": 120.0
   }
 }
