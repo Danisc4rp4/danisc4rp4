@@ -769,9 +769,9 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 news_score=float(sl_news["score"]),
             )
             stats = _empirical_hit_stats(hist, target_p, "gte")
-            # For partial sells on Trading 212, ensure remaining position stays >= €1.01 (no dust rejection!)
+            # For partial sells on Trading 212, BOTH sold value and remaining position must be >= €1.01 (avoids HTTP 400 min-value-exceeded!)
             rem_val = (total_broker_qty - qty) * cur_p
-            can_sell_partial = (not multi) or (rem_val >= 1.01)
+            can_sell_partial = (not multi) or (exact_val >= 1.01 and rem_val >= 1.01)
 
             slots.append({
                 "lot_id": lt.get("id"),
@@ -1247,6 +1247,8 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                     )
                 )
                 return {"executed": True, "action": "SELL", "symbol": sl["symbol"], "message": msg}
+            if res.get("status_code") == 400:
+                continue
             return {"executed": False, "error": res.get("error", "Errore vendita")}
 
     # 2. Multi-category Auto-Pilot across US Stocks (15:30-22:00), Commodities, ETFs, and EU Stocks!
