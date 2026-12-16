@@ -668,7 +668,7 @@ def _score_buy_candidates(
             and pct_rank <= 55
             and stats["hits_90d"] >= 8
             and lot_allowed
-            and n_score > -7.0
+            and n_score > -9.5
             and is_rebound_ready(
                 float(q.get("change_pct") or 0.0),
                 min_green_pct=t2_params["min_green_pct"],
@@ -1398,6 +1398,8 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             price_eur = float(best["price"])
             t2_lot = load_strategy_params()["t212"]["target_lot_eur"]
             lot = max(1.00, round(max(float(lot_eur), t2_lot), 2))
+            if cash is not None and lot > float(cash) - 0.08:
+                lot = max(1.05, round(float(cash) - 0.08, 2))
             qty = math.ceil(((lot + 0.02) / price_eur) * factor) / factor
             est_cost = round(qty * price_eur, 2)
             if est_cost > MAX_STOCK_ORDER_EUR or (cash is not None and est_cost > float(cash) - 0.05):

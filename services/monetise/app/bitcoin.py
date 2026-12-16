@@ -538,7 +538,7 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
             and c["spread_pct"] <= 0.30
             and (pct_rank <= 55 or below_sma_pct <= -1.0)
             and stats["hits_90d"] >= 10
-            and n_score > -7.0
+            and n_score > -9.5
             and is_rebound_ready(
                 float(c.get("change_24h_pct") or 0.0),
                 min_green_pct=kr_params["min_green_pct"],
