@@ -240,6 +240,14 @@ async def _ollama_chat_json(prompt: str, timeout_sec: float = 45.0) -> str:
         return str(((r.json().get("message") or {}).get("content") or "")).strip()
 
 
+def _market_clock_line() -> str:
+    try:
+        from .stocks import get_market_hours_summary
+        return str(get_market_hours_summary().get("summary") or "")
+    except Exception:
+        return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
 async def evaluate_buy_candidates(
     pool: asyncpg.Pool,
     *,
@@ -278,6 +286,7 @@ async def evaluate_buy_candidates(
 
     prompt = (
         "Sei Gemma, la mente quantitativa di Monetise focalizzata sull'INCASSO NETTO reale.\n"
+        f"ORARIO & BORSE ADESSO: {_market_clock_line()}\n"
         "Devi decidere se APPROVARE l'acquisto di UNO dei 3 migliori candidati già filtrati dall'algoritmo "
         "(o dire WAIT se il momento è troppo rischioso / pessimo).\n\n"
         f"SEZIONE: {category} ({venue}) · CASSA LIBERA: €{cash_eur:.2f}\n"
@@ -409,6 +418,7 @@ async def evaluate_section_deadlock(
 
     prompt = (
         "Sei Gemma, la mente trading di Monetise focalizzata sull'INCASSO NETTO.\n"
+        f"ORARIO & BORSE ADESSO: {_market_clock_line()}\n"
         f"DEADLOCK RILEVATO nella sezione '{category}' ({venue}): TUTTI gli slot ({len(open_slots)}) sono bloccati in rosso "
         "e impediscono di comprare forti titoli verdi pronti a partire.\n\n"
         f"LOTTI MENO NEGATIVI SBLOCCABILI (perdita minima):\n{json.dumps(compact_stuck, ensure_ascii=False)}\n\n"
@@ -537,6 +547,7 @@ async def generate_portfolio_reflection(
     mem = await _fetch_recent_memory(pool, "all")
     prompt = (
         "Sei Gemma, la mente strategica di Monetise focalizzata sull'INCASSO NETTO.\n"
+        f"ORARIO & BORSE ADESSO: {_market_clock_line()}\n"
         "Analizza lo stato attuale del portafoglio reale di Daniela e le tue lezioni passate:\n"
         f"PORTAFOGLIO LIVE:\n{json.dumps(snapshot_summary, ensure_ascii=False)}\n\n"
         f"LEZIONI PASSATE:\n"
