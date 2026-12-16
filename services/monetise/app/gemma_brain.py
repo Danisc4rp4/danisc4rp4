@@ -295,9 +295,10 @@ async def evaluate_buy_candidates(
         f"TUE LEZIONI APPRESE DAI TRADE PASSATI:\n"
         + ("\n".join(f"- {l}" for l in mem["lessons"]) or "- Nessuna ancora")
         + "\n\n"
-        "REGOLE:\n"
-        "- Privilegia titoli in rimbalzo verde da percentili bassi (<= 45) con news >= -3.\n"
-        "- Dì WAIT solo se ci sono segnali chiari di rischio (news molto negative, trappola ribassista o lezione passata negativa sul titolo). Non bloccare buone opportunità!\n"
+        "REGOLE (MODALITÀ INCASSO ATTIVO):\n"
+        "- Il tuo obiettivo è FARE INCASSI CONCRETI, non restare ferma ad aspettare la perfezione.\n"
+        "- APPROVA (BUY) il miglior candidato in rimbalzo verde da percentili bassi/medi (<= 55) anche se le news di settore sono leggermente negative (-1..-5): i rimbalzi tecnici producono profitti rapidi con il Trailing TP!\n"
+        "- Dì WAIT SOLO in caso di pericolo grave e immediato (es. crollo in corso, scandalo diretto sulla singola azienda o news <= -9.5). Non sprecare buone opportunità con troppi WAIT!\n"
         "- Restituisci SOLO JSON valido:\n"
         '{"action": "BUY" | "WAIT", "symbol": "<simbolo esatto tra i candidati>", "confidence": 0-100, "reasoning": "spiegazione chiara in italiano max 160 caratteri"}'
     )
@@ -367,7 +368,7 @@ async def evaluate_section_deadlock(
     category: str,
     open_slots: List[Dict[str, Any]],
     waiting_candidates: List[Dict[str, Any]],
-    max_loss_pct: float = 7.0,
+    max_loss_pct: float = 2.0,
     min_age_hours: float = 0.5,
 ) -> Dict[str, Any]:
     """Detect stagnant red slots in a full section while green opportunities wait, and let Gemma decide to UNBLOCK immediately (zero cooldown)."""
