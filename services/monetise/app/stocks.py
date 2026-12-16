@@ -5,6 +5,10 @@ import json
 import math
 import os
 from typing import Any, Dict, List
+try:
+    from zoneinfo import ZoneInfo
+except Exception:
+    ZoneInfo = None  # type: ignore
 
 import asyncpg
 import httpx
@@ -212,6 +216,48 @@ stock_market_state: Dict[str, Any] = {
     "last_order_error": "",
     "bad_tickers": set(),       # tickers that returned 400 invalid ticker on T212
 }
+
+
+def _rome_now() -> dt.datetime:
+    if ZoneInfo is not None:
+        try:
+            return dt.datetime.now(ZoneInfo("Europe/Rome"))
+        except Exception:
+            pass
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=1)))
+
+
+def is_market_open(category: str, now_rome: dt.datetime | None = None) -> bool:
+    """Return True if the exchange for `category` is currently open (Europe/Rome local time)."""
+    if category == "crypto":
+        return True
+    now = now_rome or _rome_now()
+    if now.weekday() >= 5:  # Saturday / Sunday
+        return False
+    hm = now.hour * 60 + now.minute
+    if category == "us_stocks":
+        return (15 * 60 + 30) <= hm < (22 * 60)
+    # EU exchanges (Milano, Xetra, Parigi, Amsterdam): 09:00 - 17:30 CET/CEST
+    return (9 * 60) <= hm < (17 * 60 + 30)
+
+
+def get_market_hours_summary(now_rome: dt.datetime | None = None) -> Dict[str, Any]:
+    now = now_rome or _rome_now()
+    days_it = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+    eu_open = is_market_open("stocks", now)
+    us_open = is_market_open("us_stocks", now)
+    return {
+        "rome_time": f"{days_it[now.weekday()]} {now.strftime('%H:%M')} (ora italiana)",
+        "eu_open": eu_open,
+        "us_open": us_open,
+        "crypto_open": True,
+        "summary": (
+            f"{days_it[now.weekday()]} {now.strftime('%H:%M')} (IT) · "
+            f"Borse EU (09:00-17:30): {'APERTE' if eu_open else 'CHIUSE'} · "
+            f"Wall Street USA (15:30-22:00): {'APERTA' if us_open else 'CHIUSA'} · "
+            f"Crypto: APERTE 24/7"
+        ),
+    }
 
 
 def _t212_auth_header() -> str | None:
@@ -1200,6 +1246,8 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                 async with pool.acquire() as conn:
                     await conn.execute("UPDATE monetise_lots SET peak_net_eur = $1 WHERE id = $2", float(sl["peak_net_eur"]), int(sl["lot_id"]))
         if sl["should_sell"]:
+            if not is_market_open(str(sl.get("category", "stocks"))):
+                continue
             stock_market_state["last_auto_attempt_ts"] = now_ts
             res = await place_t212_market_order(sl["t212_ticker"], -sl["shares"])
             if res.get("ok"):
@@ -1260,6 +1308,8 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
     for s in live_slots:
         entries_by_sym.setdefault(s["symbol"], []).append(float(s["entry_price"]))
     for cat in ("us_stocks", "commodities", "etfs", "stocks"):
+        if not is_market_open(cat):
+            continue
         cat_cfg = T212_CATEGORIES[cat]
         cat_slots = [s for s in live_slots if s.get("category", "stocks") == cat]
         cands = _score_buy_candidates(lot_eur, existing_entries=entries_by_sym, category=cat)
