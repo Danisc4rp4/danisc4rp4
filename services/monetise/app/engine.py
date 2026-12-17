@@ -1026,6 +1026,8 @@ async def get_earnings_dashboard(
             losses_fees_acc += fee_v
         else:
             breakeven_cycles += 1
+            losses_price_acc += price_g
+            losses_fees_acc += fee_v
 
     other_t212_gain = round(sum(cat_hist_gain.values()), 2)
     other_t212_cycles = sum(cat_hist_cycles.values())
