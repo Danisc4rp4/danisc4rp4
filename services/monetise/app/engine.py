@@ -928,12 +928,30 @@ async def get_earnings_dashboard(
     """Unified earnings dashboard across Wise FX, Trading 212 Stocks, and Kraken Pro Crypto."""
     assert pool is not None
     async with pool.acquire() as conn:
+        totals_row = await conn.fetchrow(
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN gain_eur > 0 THEN gain_eur ELSE 0 END), 0) AS gross_gains_eur,
+                COALESCE(SUM(CASE WHEN gain_eur < 0 THEN gain_eur ELSE 0 END), 0) AS gross_losses_eur,
+                COUNT(*) FILTER (WHERE gain_eur > 0) AS win_cycles,
+                COUNT(*) FILTER (WHERE gain_eur < 0) AS loss_cycles,
+                COUNT(*) FILTER (WHERE gain_eur = 0) AS breakeven_cycles
+            FROM monetise_cycle_history
+            """
+        )
+        sec_rows = await conn.fetch(
+            """
+            SELECT section, COALESCE(SUM(gain_eur), 0) AS gain_eur, COUNT(*) AS cycles
+            FROM monetise_cycle_history
+            GROUP BY section
+            """
+        )
         hist_rows = await conn.fetch(
             """
             SELECT id, closed_at, section, venue, asset, start_eur, exit_eur, gain_eur, note
             FROM monetise_cycle_history
             ORDER BY closed_at DESC, id DESC
-            LIMIT 60
+            LIMIT 100
             """
         )
 
@@ -972,11 +990,11 @@ async def get_earnings_dashboard(
     # so the sum of all 6 section cards ALWAYS equals Total Realized Gain and Total Cycles!
     cat_hist_gain: Dict[str, float] = {"commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0}
     cat_hist_cycles: Dict[str, int] = {"commodities": 0, "etfs": 0, "us_stocks": 0}
-    for r in hist_rows:
+    for r in sec_rows:
         sec_k = str(r["section"] or "")
         if sec_k in cat_hist_gain:
-            cat_hist_gain[sec_k] = round(cat_hist_gain[sec_k] + float(r["gain_eur"]), 2)
-            cat_hist_cycles[sec_k] += 1
+            cat_hist_gain[sec_k] = round(float(r["gain_eur"] or 0.0), 2)
+            cat_hist_cycles[sec_k] = int(r["cycles"] or 0)
 
     other_t212_gain = round(sum(cat_hist_gain.values()), 2)
     other_t212_cycles = sum(cat_hist_cycles.values())
@@ -1023,11 +1041,11 @@ async def get_earnings_dashboard(
             "section": item["section"],
         })
 
-    gross_gains_eur = round(sum(item["gain_eur"] for item in history if item["gain_eur"] > 0), 2)
-    gross_losses_eur = round(sum(item["gain_eur"] for item in history if item["gain_eur"] < 0), 2)
-    win_cycles = sum(1 for item in history if item["gain_eur"] > 0)
-    loss_cycles = sum(1 for item in history if item["gain_eur"] < 0)
-    breakeven_cycles = sum(1 for item in history if item["gain_eur"] == 0)
+    gross_gains_eur = round(float(totals_row["gross_gains_eur"] or 0.0), 2) if totals_row else 0.0
+    gross_losses_eur = round(float(totals_row["gross_losses_eur"] or 0.0), 2) if totals_row else 0.0
+    win_cycles = int(totals_row["win_cycles"] or 0) if totals_row else 0
+    loss_cycles = int(totals_row["loss_cycles"] or 0) if totals_row else 0
+    breakeven_cycles = int(totals_row["breakeven_cycles"] or 0) if totals_row else 0
     net_from_history = round(gross_gains_eur + gross_losses_eur, 2)
 
     return {
