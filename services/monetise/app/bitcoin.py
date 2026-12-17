@@ -1306,10 +1306,8 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
         sell_vol = math.floor(target_qty * factor) / factor
         ask_price = float(coin.get("ask") or coin["price"])
 
-        # Place post-only LIMIT SELL at best ask (0.25% Maker fee), with market fallback if book moves fast
-        res = await place_kraken_limit_order(
-            coin["pair"], "sell", sell_vol, ask_price, lot_dec, pair_dec, fallback_market=True
-        )
+        # Execute instant MARKET SELL on Kraken Pro (no waiting on order book, immediate stop/TP fill)
+        res = await place_kraken_market_order(coin["pair"], "sell", sell_vol, lot_dec)
         if not res.get("ok"):
             return {"executed": False, "error": res.get("error", "Errore vendita Kraken")}
 
@@ -1541,7 +1539,7 @@ async def background_btc_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, b
     tick = 0
     while not stop_event.is_set():
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=20.0)
+            await asyncio.wait_for(stop_event.wait(), timeout=10.0)
         except asyncio.TimeoutError:
             tick += 1
             await refresh_btc_market(include_history=(tick % 45 == 0))
