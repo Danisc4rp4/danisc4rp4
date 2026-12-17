@@ -20,34 +20,34 @@ STRATEGY_PARAMS_PATH = pathlib.Path(__file__).resolve().parent / "strategy_param
 STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
     # venue -> param -> (min_safe, max_safe, default)
     "t212": {
-        "target_lot_eur": (1.02, 3.00, 2.00),
+        "target_lot_eur": (1.02, 4.00, 2.00),
         "trail_drop_pct": (0.05, 0.80, 0.05),
-        "universal_cent_drop_eur": (0.0, 0.10, 0.008),
+        "universal_cent_drop_eur": (0.0, 0.10, 0.0),
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.0),
         "additional_lot_drop_pct": (1.5, 6.0, 2.0),
         "breakeven_exit_hours": (24.0, 720.0, 24.0),
-        "stop_loss_pct": (5.0, 25.0, 10.0),
-        "news_stop_loss_pct": (3.0, 15.0, 8.0),
+        "stop_loss_pct": (1.5, 25.0, 2.5),
+        "news_stop_loss_pct": (1.5, 15.0, 2.0),
     },
     "kraken": {
-        "target_lot_eur": (2.30, 3.50, 2.90),
+        "target_lot_eur": (2.30, 4.00, 2.90),
         "trail_drop_pct": (0.05, 0.80, 0.05),
-        "universal_cent_drop_eur": (0.0, 0.10, 0.008),
+        "universal_cent_drop_eur": (0.0, 0.10, 0.0),
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.5),
         "additional_lot_drop_pct": (2.0, 8.0, 4.0),
         "breakeven_exit_hours": (24.0, 720.0, 24.0),
-        "stop_loss_pct": (6.0, 30.0, 10.0),
-        "news_stop_loss_pct": (3.0, 15.0, 8.0),
+        "stop_loss_pct": (2.0, 30.0, 3.5),
+        "news_stop_loss_pct": (2.0, 15.0, 2.5),
     },
     "wise": {
         "target_lot_eur": (1.00, 3.00, 1.00),
         "trail_drop_pct": (0.05, 0.80, 0.05),
-        "universal_cent_drop_eur": (0.0, 0.10, 0.008),
+        "universal_cent_drop_eur": (0.0, 0.10, 0.0),
         "breakeven_exit_hours": (24.0, 720.0, 24.0),
-        "stop_loss_pct": (2.0, 15.0, 10.0),
-        "news_stop_loss_pct": (1.5, 10.0, 8.0),
+        "stop_loss_pct": (1.5, 15.0, 2.5),
+        "news_stop_loss_pct": (1.5, 10.0, 2.0),
     },
 }
 
@@ -228,10 +228,11 @@ def evaluate_trailing_take_profit(
                 "new_peak_eur": round(high_water, 4), "new_peak_net_eur": round(high_water, 4),
                 "trailing_floor_eur": round(cent_floor, 4), "reason": "waiting",
             }
+        stop_floor = round(start_eur * (1.0 - stop_loss_pct / 100.0), 4) if stop_loss_pct > 0 else round(floor_eur, 4)
         return {
             "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
             "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
-            "trailing_floor_eur": round(floor_eur, 4), "reason": "waiting",
+            "trailing_floor_eur": stop_floor, "reason": "waiting",
         }
 
     new_peak = max(prev_peak, exact_net_eur)
