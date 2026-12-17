@@ -168,20 +168,20 @@ def test_universal_half_next_cent_stop():
 
 
 def test_proportional_10pct_profit_lock():
-    # Bought at €2.00, peaked at €2.30 (+€0.30 gain) -> 10% pullback allowed = €0.03 -> floor €2.27
+    # Bought at €2.00, peaked at €5.00 (+€3.00 gain) -> 1% pullback = €0.03 -> floor €4.97
     res_hold = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.28, peak_net_eur=2.30, trail_drop_pct=0.05,
+        start_eur=2.00, exact_net_eur=4.98, peak_net_eur=5.00, trail_drop_pct=0.05,
     )
     assert res_hold["armed"] and not res_hold["should_sell"]
-    assert res_hold["trailing_floor_eur"] == 2.27
+    assert res_hold["trailing_floor_eur"] == 4.97
 
-    # Drops to €2.27 -> sells and locks 90% (+€0.27)!
+    # Drops to €4.97 -> sells and locks 99% (+€2.97)!
     res_trigger = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.27, peak_net_eur=2.30, trail_drop_pct=0.05,
+        start_eur=2.00, exact_net_eur=4.97, peak_net_eur=5.00, trail_drop_pct=0.05,
     )
     assert res_trigger["should_sell"]
     assert res_trigger["reason"] == "trailing_trigger"
-    assert res_trigger["trailing_floor_eur"] == 2.27
+    assert res_trigger["trailing_floor_eur"] == 4.97
 
 
 def test_empirical_hit_stats_empty_series():

@@ -2288,13 +2288,13 @@
             <span style="color:var(--muted)">Netto ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
-          <div class="sec-row" title="Soglia minima di vendita in perdita: vende automaticamente se il lotto scende a +€${lossFloorE.toFixed(3)} (perdita -€${Math.abs(lossFloorDelta).toFixed(3)}, formula: armata da -€0.01 con respiro picco/200 = ${lossDropFmt})">
-            <span style="color:var(--muted)">Stop min.</span>
-            <strong class="mono" style="color:var(--amber)">-€${Math.abs(lossFloorDelta).toFixed(3)}</strong>
+          <div class="sec-row" title="Stop minimo in perdita: -(picco_max / 200) = -€${(peakE / 200).toFixed(3)} (armato da -€0.01 → vende se il lotto scende a +€${lossFloorE.toFixed(3)})">
+            <span style="color:var(--muted)">Stop perdita</span>
+            <strong class="mono" style="color:var(--amber)">-€${(peakE / 200).toFixed(3)}</strong>
           </div>
-          <div class="sec-row" title="Soglia di incasso in guadagno: una volta superato +€${profitArmDelta.toFixed(2)} (lotto >= +€${profitArmE.toFixed(2)}), blinda il 90% del picco massimo e vende se ritraccia del 10% (${isTrailingProfit ? 'incasso blindato +€' + profitFloorDelta.toFixed(2) + ' a +€' + floorE.toFixed(2) : 'non ancora attivo'})">
-            <span style="color:var(--muted)">Incasso</span>
-            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--muted)"}">${isTrailingProfit ? `+€${profitFloorDelta.toFixed(2)}` : `da +€${profitArmDelta.toFixed(2)}`}</strong>
+          <div class="sec-row" title="Stop minimo in rialzo: picco − 1% di (picco − acquisto). ${isTrailingProfit ? 'Attivo: vende e incassa se scende a +€' + floorE.toFixed(3) + ' (guadagno blindato +€' + profitFloorDelta.toFixed(2) + ')' : 'Si attiva da +€' + profitArmE.toFixed(2) + ' (+€' + profitArmDelta.toFixed(2) + ' di guadagno)'}">
+            <span style="color:var(--muted)">Stop rialzo</span>
+            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--muted)"}">${isTrailingProfit ? `+€${floorE.toFixed(3)}` : `da +€${profitArmE.toFixed(2)}`}</strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row" title="Prezzo di 1 singola unità (azione/ETF/crypto) al momento dell'acquisto">
