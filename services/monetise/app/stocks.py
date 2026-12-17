@@ -29,30 +29,22 @@ from .quant_core import (
     percentile_rank as _percentile_rank,
 )
 
-# 36 liquid EUR-denominated European blue-chip stocks (€0 commission & €0 FX fee on Trading 212 EUR Invest)
+# Liquid EUR-denominated European blue-chip stocks (€0 commission & €0 FX fee on Trading 212 EUR Invest)
+# Every t212 ticker verified against Trading 212 /equity/metadata/instruments
 STOCK_UNIVERSE: List[Dict[str, str]] = [
-    # Borsa Italiana (Milano)
-    {"symbol": "ENEL.MI", "t212": "ENELm_EQ", "name": "Enel", "exchange": "Milano", "sector": "Energia"},
-    {"symbol": "ISP.MI", "t212": "ISPm_EQ", "name": "Intesa Sanpaolo", "exchange": "Milano", "sector": "Banche"},
-    {"symbol": "UCG.MI", "t212": "UCGm_EQ", "name": "UniCredit", "exchange": "Milano", "sector": "Banche"},
+    # Italia (EUR su Trading 212)
+    {"symbol": "ENEL.MI", "t212": "ENL1d_EQ", "name": "Enel", "exchange": "Milano/Xetra", "sector": "Energia"},
+    {"symbol": "ISP.MI", "t212": "IESd_EQ", "name": "Intesa Sanpaolo", "exchange": "Milano/Xetra", "sector": "Banche"},
     {"symbol": "STLAM.MI", "t212": "STLAPp_EQ", "name": "Stellantis", "exchange": "Milano/Parigi", "sector": "Auto"},
-    {"symbol": "RACE.MI", "t212": "RACEm_EQ", "name": "Ferrari", "exchange": "Milano", "sector": "Lusso/Auto"},
-    {"symbol": "G.MI", "t212": "Gm_EQ", "name": "Generali", "exchange": "Milano", "sector": "Assicurazioni"},
-    {"symbol": "LDO.MI", "t212": "LDOm_EQ", "name": "Leonardo", "exchange": "Milano", "sector": "Difesa/Aero"},
-    {"symbol": "PRY.MI", "t212": "PRYm_EQ", "name": "Prysmian", "exchange": "Milano", "sector": "Industria"},
-    {"symbol": "MONC.MI", "t212": "MONCm_EQ", "name": "Moncler", "exchange": "Milano", "sector": "Lusso"},
-    {"symbol": "PST.MI", "t212": "PSTm_EQ", "name": "Poste Italiane", "exchange": "Milano", "sector": "Finanza"},
-    {"symbol": "TRN.MI", "t212": "TRNm_EQ", "name": "Terna", "exchange": "Milano", "sector": "Utilities"},
-    {"symbol": "SRG.MI", "t212": "SRGm_EQ", "name": "Snam", "exchange": "Milano", "sector": "Energia"},
-    {"symbol": "BAMI.MI", "t212": "BAMIm_EQ", "name": "Banco BPM", "exchange": "Milano", "sector": "Banche"},
-    {"symbol": "FBK.MI", "t212": "FBKm_EQ", "name": "FinecoBank", "exchange": "Milano", "sector": "Banche"},
+    {"symbol": "ENI.MI", "t212": "ENI_BE_EQ", "name": "Eni", "exchange": "Milano", "sector": "Energia"},
+    {"symbol": "LDO.MI", "t212": "FMNBd_EQ", "name": "Leonardo", "exchange": "Milano/Xetra", "sector": "Difesa/Aero"},
     # Xetra (Francoforte)
     {"symbol": "SAP.DE", "t212": "SAPd_EQ", "name": "SAP", "exchange": "Francoforte", "sector": "Tech"},
     {"symbol": "SIE.DE", "t212": "SIEd_EQ", "name": "Siemens", "exchange": "Francoforte", "sector": "Industria"},
     {"symbol": "ALV.DE", "t212": "ALVd_EQ", "name": "Allianz", "exchange": "Francoforte", "sector": "Assicurazioni"},
     {"symbol": "DTE.DE", "t212": "DTEd_EQ", "name": "Deutsche Telekom", "exchange": "Francoforte", "sector": "Telecom"},
     {"symbol": "IFX.DE", "t212": "IFXd_EQ", "name": "Infineon", "exchange": "Francoforte", "sector": "Semiconduttori"},
-    {"symbol": "MBG.DE", "t212": "MBGd_EQ", "name": "Mercedes-Benz", "exchange": "Francoforte", "sector": "Auto"},
+    {"symbol": "MBG.DE", "t212": "DAId_EQ", "name": "Mercedes-Benz", "exchange": "Francoforte", "sector": "Auto"},
     {"symbol": "BMW.DE", "t212": "BMWd_EQ", "name": "BMW", "exchange": "Francoforte", "sector": "Auto"},
     {"symbol": "ADS.DE", "t212": "ADSd_EQ", "name": "Adidas", "exchange": "Francoforte", "sector": "Consumi"},
     {"symbol": "BAS.DE", "t212": "BASd_EQ", "name": "BASF", "exchange": "Francoforte", "sector": "Chimica"},
@@ -60,7 +52,7 @@ STOCK_UNIVERSE: List[Dict[str, str]] = [
     # Euronext Parigi
     {"symbol": "MC.PA", "t212": "MCp_EQ", "name": "LVMH", "exchange": "Parigi", "sector": "Lusso"},
     {"symbol": "AIR.PA", "t212": "AIRp_EQ", "name": "Airbus", "exchange": "Parigi", "sector": "Aerospazio"},
-    {"symbol": "TTE.PA", "t212": "TTEp_EQ", "name": "TotalEnergies", "exchange": "Parigi", "sector": "Energia"},
+    {"symbol": "TTE.PA", "t212": "FPp_EQ", "name": "TotalEnergies", "exchange": "Parigi", "sector": "Energia"},
     {"symbol": "BNP.PA", "t212": "BNPp_EQ", "name": "BNP Paribas", "exchange": "Parigi", "sector": "Banche"},
     {"symbol": "SU.PA", "t212": "SUp_EQ", "name": "Schneider Electric", "exchange": "Parigi", "sector": "Industria"},
     {"symbol": "OR.PA", "t212": "ORp_EQ", "name": "L'Oréal", "exchange": "Parigi", "sector": "Consumi"},
@@ -73,31 +65,30 @@ STOCK_UNIVERSE: List[Dict[str, str]] = [
 ]
 
 COMMODITIES_UNIVERSE: List[Dict[str, str]] = [
-    {"symbol": "PPFB.DE", "t212": "PPFBd_EQ", "name": "Oro Fisico (iShares)", "exchange": "Francoforte", "sector": "Oro"},
+    {"symbol": "PPFB.DE", "t212": "IGLDd_EQ", "name": "Oro Fisico (iShares)", "exchange": "Francoforte", "sector": "Oro"},
     {"symbol": "4GLD.DE", "t212": "4GLDd_EQ", "name": "Oro Fisico (Xetra)", "exchange": "Francoforte", "sector": "Oro"},
     {"symbol": "SGLD.MI", "t212": "SGLDm_EQ", "name": "Oro Fisico (Invesco)", "exchange": "Milano", "sector": "Oro"},
-    {"symbol": "PHAG.MI", "t212": "PHAGm_EQ", "name": "Argento Fisico", "exchange": "Milano", "sector": "Argento"},
-    {"symbol": "COPA.MI", "t212": "COPAm_EQ", "name": "Rame (WisdomTree)", "exchange": "Milano", "sector": "Metalli"},
-    {"symbol": "CRUD.MI", "t212": "CRUDm_EQ", "name": "Petrolio WTI", "exchange": "Milano", "sector": "Energia"},
-    {"symbol": "AIGI.MI", "t212": "AIGIm_EQ", "name": "Metalli Industriali", "exchange": "Milano", "sector": "Metalli"},
-    {"symbol": "NGAS.MI", "t212": "NGASm_EQ", "name": "Gas Naturale", "exchange": "Milano", "sector": "Energia"},
+    {"symbol": "PHAG.MI", "t212": "PHAGa_EQ", "name": "Argento Fisico", "exchange": "Amsterdam", "sector": "Argento"},
+    {"symbol": "COPA.MI", "t212": "COPAPp_EQ", "name": "Rame (WisdomTree)", "exchange": "Parigi", "sector": "Metalli"},
+    {"symbol": "CRUD.MI", "t212": "ECRDm_EQ", "name": "Petrolio WTI", "exchange": "Milano", "sector": "Energia"},
+    {"symbol": "AIGI.MI", "t212": "EIMTm_EQ", "name": "Metalli Industriali", "exchange": "Milano", "sector": "Metalli"},
+    {"symbol": "NGAS.MI", "t212": "NGASPp_EQ", "name": "Gas Naturale", "exchange": "Parigi", "sector": "Energia"},
 ]
 
 ETFS_UNIVERSE: List[Dict[str, str]] = [
-    {"symbol": "SPYL.DE", "t212": "SPYLd_EQ", "name": "S&P 500 (SPDR)", "exchange": "Francoforte", "sector": "USA"},
+    {"symbol": "SPYL.DE", "t212": "SPYLa_EQ", "name": "S&P 500 (SPDR)", "exchange": "Amsterdam", "sector": "USA"},
     {"symbol": "QDVE.DE", "t212": "QDVEd_EQ", "name": "S&P 500 Tech USA", "exchange": "Francoforte", "sector": "Tech"},
     {"symbol": "XNAS.DE", "t212": "XNASd_EQ", "name": "Nasdaq 100", "exchange": "Francoforte", "sector": "Tech"},
-    {"symbol": "SWDA.MI", "t212": "SWDAm_EQ", "name": "MSCI World", "exchange": "Milano", "sector": "Globale"},
+    {"symbol": "SWDA.MI", "t212": "EUNLd_EQ", "name": "MSCI World", "exchange": "Francoforte", "sector": "Globale"},
     {"symbol": "IS3N.DE", "t212": "IS3Nd_EQ", "name": "Mercati Emergenti", "exchange": "Francoforte", "sector": "Emergenti"},
     {"symbol": "SMH.MI", "t212": "SMHm_EQ", "name": "Semiconduttori", "exchange": "Milano", "sector": "Tech"},
     {"symbol": "DFEN.DE", "t212": "DFENd_EQ", "name": "Difesa & Aerospazio", "exchange": "Francoforte", "sector": "Difesa"},
     {"symbol": "EXV1.DE", "t212": "EXV1d_EQ", "name": "Banche Europa", "exchange": "Francoforte", "sector": "Banche"},
-    {"symbol": "INRG.MI", "t212": "INRGm_EQ", "name": "Energia Pulita", "exchange": "Milano", "sector": "Energia"},
+    {"symbol": "INRG.MI", "t212": "IQQHd_EQ", "name": "Energia Pulita", "exchange": "Francoforte", "sector": "Energia"},
     {"symbol": "EXSA.DE", "t212": "EXSAd_EQ", "name": "STOXX Europe 600", "exchange": "Francoforte", "sector": "Europa"},
     {"symbol": "WTAI.MI", "t212": "WTAIm_EQ", "name": "Intelligenza Artificiale", "exchange": "Milano", "sector": "AI"},
     # Cina & Asia (EUR · 0% cambio)
     {"symbol": "ICGA.DE", "t212": "ICGAd_EQ", "name": "Cina (MSCI China)", "exchange": "Francoforte", "sector": "Cina"},
-    {"symbol": "KWBE.DE", "t212": "KWBEd_EQ", "name": "Tech Cina (CSI Internet)", "exchange": "Francoforte", "sector": "Cina"},
     {"symbol": "XCHA.DE", "t212": "XCHAd_EQ", "name": "Cina CSI 300", "exchange": "Francoforte", "sector": "Cina"},
     {"symbol": "QDV5.DE", "t212": "QDV5d_EQ", "name": "India (MSCI India)", "exchange": "Francoforte", "sector": "Asia"},
     {"symbol": "XDJP.DE", "t212": "XDJPd_EQ", "name": "Giappone (Nikkei 225)", "exchange": "Francoforte", "sector": "Asia"},
@@ -109,7 +100,7 @@ US_STOCKS_UNIVERSE: List[Dict[str, str]] = [
     {"symbol": "MSFT", "t212": "MSFT_US_EQ", "name": "Microsoft", "exchange": "NASDAQ", "sector": "Tech"},
     {"symbol": "AMZN", "t212": "AMZN_US_EQ", "name": "Amazon", "exchange": "NASDAQ", "sector": "Tech"},
     {"symbol": "GOOGL", "t212": "GOOGL_US_EQ", "name": "Alphabet", "exchange": "NASDAQ", "sector": "Tech"},
-    {"symbol": "META", "t212": "META_US_EQ", "name": "Meta", "exchange": "NASDAQ", "sector": "Tech"},
+    {"symbol": "META", "t212": "FB_US_EQ", "name": "Meta", "exchange": "NASDAQ", "sector": "Tech"},
     {"symbol": "TSLA", "t212": "TSLA_US_EQ", "name": "Tesla", "exchange": "NASDAQ", "sector": "Auto/AI"},
     {"symbol": "AMD", "t212": "AMD_US_EQ", "name": "AMD", "exchange": "NASDAQ", "sector": "Chip"},
     {"symbol": "PLTR", "t212": "PLTR_US_EQ", "name": "Palantir", "exchange": "NASDAQ", "sector": "AI"},
@@ -186,7 +177,7 @@ TRADING212_CREDS = (
     or os.getenv("TRADING212_API_KEY", "").strip()
 )
 TRADING212_ENV = os.getenv("TRADING212_ENV", "live").strip().lower()
-MAX_STOCK_ORDER_EUR = 3.00  # Strict hard safety cap per real Trading 212 order
+MAX_STOCK_ORDER_EUR = 4.00  # Strict hard safety cap per real Trading 212 order
 MAX_STOCK_SLOTS = 5         # Up to 5 active parallel positions per Trading 212 section
 MAX_STOCK_TOTAL_SLOTS = 5   # Hard total cap including parked recovery positions (never sell at a loss!)
 STOCK_PARK_THRESHOLD_PCT = 1.0  # Below -1.0%: park slot in recovery & unlock a slot for another dip stock
@@ -1402,11 +1393,14 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
         max_cap = min(MAX_STOCK_ORDER_EUR, float(cash) - 0.05) if cash is not None else MAX_STOCK_ORDER_EUR
         lot = min(max_cap, max(1.05, round(max(float(lot_eur), t2_lot), 2)))
 
-        # Pre-filter to strictly affordable candidates (use floor when ceil exceeds cap, skip invalid T212 tickers)
+        # Pre-filter to strictly affordable & officially verified T212 candidates
         invalid_syms = stock_market_state.setdefault("invalid_t212_symbols", set())
+        valid_tickers = stock_market_state.get("valid_t212_tickers")
         affordable_cands: List[Dict[str, Any]] = []
         for cand in dip_cands[:8]:
             if cand["symbol"] in invalid_syms:
+                continue
+            if valid_tickers and cand.get("t212") not in valid_tickers:
                 continue
             price_eur = float(cand["price"])
             if price_eur <= 0:
@@ -1493,7 +1487,29 @@ async def reset_stock_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict
     return await get_stock_plan_snapshot(pool, lot_eur)
 
 
+async def sync_t212_valid_tickers() -> None:
+    """Fetch official instrument list from Trading 212 Metadata API to auto-verify tradeable tickers."""
+    auth = _t212_auth_header()
+    if not auth:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            r = await client.get(
+                f"{T212_BASE_URL}/equity/metadata/instruments",
+                headers={"Authorization": auth},
+            )
+            if r.status_code == 200:
+                items = r.json()
+                valid = {str(x.get("ticker") or "") for x in items if x.get("ticker")}
+                stock_market_state["valid_t212_tickers"] = valid
+                missing = [u["symbol"] for u in ALL_T212_UNIVERSE if u["t212"] not in valid]
+                logger.info("✅ Trading 212 Metadata sync: %d strumenti ufficiali verificati (%d esclusi)", len(valid), len(missing))
+    except Exception as exc:
+        logger.warning("Trading 212 Metadata sync skipped: %s", exc)
+
+
 async def background_stock_worker(pool: asyncpg.Pool, stop_event: asyncio.Event, broadcast_fn) -> None:
+    await sync_t212_valid_tickers()
     await refresh_stock_quotes()
     await poll_trading212_positions(include_summary=True, pool=pool)
     await detect_t212_changes(pool)

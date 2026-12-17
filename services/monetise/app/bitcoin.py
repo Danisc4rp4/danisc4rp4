@@ -31,7 +31,7 @@ from .quant_core import (
 
 # Kraken Pro Maker (post-only LIMIT) fee: 0.25% per leg (vs 0.80% market taker!)
 CRYPTO_FEE_PCT = 0.25
-MAX_KRAKEN_ORDER_EUR = 3.50  # Strict hard safety cap per real Kraken order
+MAX_KRAKEN_ORDER_EUR = 4.00  # Strict hard safety cap per real Kraken order
 MAX_CRYPTO_SLOTS = 5         # Up to 5 independent crypto lots on Kraken Pro
 MAX_CRYPTO_TOTAL_SLOTS = 5   # Hard total cap on Kraken Pro
 CRYPTO_PARK_THRESHOLD_PCT = 2.0  # Below -2.0%: park slot in recovery & unlock a slot for another dip crypto
