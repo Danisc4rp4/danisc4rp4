@@ -192,31 +192,63 @@
     }
     .sec-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 1rem;
       margin-bottom: 1.35rem;
+      align-items: stretch;
+    }
+    @media (max-width: 960px) {
+      .sec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+      .sec-grid { grid-template-columns: minmax(0, 1fr); }
     }
     .sec-card {
       background: rgba(5, 8, 17, 0.65);
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 1.15rem 1.25rem;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-width: 0;
+    }
+    .sec-card.slot-card {
+      min-height: 290px;
     }
     .sec-card-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 0.5rem;
-      margin-bottom: 0.7rem;
+      min-height: 2rem;
+      margin-bottom: 0.65rem;
+    }
+    .sec-card-top > strong {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .sec-card-top .pill {
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     .sec-row {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
       font-size: 0.84rem;
       padding: 0.28rem 0;
       border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      white-space: nowrap;
     }
     .sec-row:last-child { border-bottom: 0; }
+    .sec-card .simple-status-line {
+      margin-top: auto;
+      min-height: 3.4rem;
+    }
     .chart-wrap {
       width: 100%;
       height: 170px;
@@ -2163,9 +2195,9 @@
         : `<div class="sec-row tech-only"><span style="color:var(--muted)">Target incasso</span><strong class="mono" style="color:var(--cyan)">≥ ${s.target_price_fmt || _fmtUnitEur(s.target_price ?? s.target_price_eur)}</strong></div>`;
 
       return `
-        <div class="sec-card">
+        <div class="sec-card slot-card">
           <div class="sec-card-top">
-            <strong>${s.name || s.symbol} <span class="mono tech-only" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
+            <strong title="${s.name || s.symbol}">${s.name || s.symbol} <span class="mono tech-only" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
             ${pillHtml}
           </div>
           <div class="sec-row">
