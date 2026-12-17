@@ -494,9 +494,9 @@ async def evaluate_sell_candidate(
     news_score: float = 0.0,
 ) -> Dict[str, Any]:
     """Let Gemma approve (SELL) or temporarily block (HOLD_SELL) a non-emergency sell signal."""
-    # Emergency stop-loss (-10%) is NEVER vetoable for capital safety
-    if exit_reason == "emergency_stop_loss":
-        return {"action": "SELL", "confidence": 100, "reasoning": "Stop-Loss di emergenza: protezione capitale obbligatoria."}
+    # Emergency stop-loss (-10%) and tight Trailing Take-Profit peak locks are NEVER delayed/vetoed
+    if exit_reason in ("emergency_stop_loss", "trailing_trigger", "floor_lock"):
+        return {"action": "SELL", "confidence": 100, "reasoning": f"Esecuzione immediata ({exit_reason}): proteggo ogni centesimo."}
 
     cache_key = f"sell_eval:{venue}:{category}:{symbol}:{exit_reason}"
     now = time.time()

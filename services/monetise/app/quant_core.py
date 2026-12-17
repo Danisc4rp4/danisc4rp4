@@ -19,31 +19,31 @@ STRATEGY_PARAMS_PATH = pathlib.Path(__file__).resolve().parent / "strategy_param
 STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
     # venue -> param -> (min_safe, max_safe, default)
     "t212": {
-        "target_lot_eur": (1.02, 2.00, 1.15),
-        "trail_drop_pct": (0.10, 0.80, 0.25),
+        "target_lot_eur": (1.02, 2.00, 1.80),
+        "trail_drop_pct": (0.05, 0.80, 0.05),
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.0),
         "additional_lot_drop_pct": (1.5, 6.0, 2.0),
         "breakeven_exit_hours": (24.0, 720.0, 24.0),
         "stop_loss_pct": (5.0, 25.0, 10.0),
-        "news_stop_loss_pct": (3.0, 15.0, 5.0),
+        "news_stop_loss_pct": (3.0, 15.0, 8.0),
     },
     "kraken": {
-        "target_lot_eur": (2.30, 3.50, 2.75),
-        "trail_drop_pct": (0.10, 0.80, 0.25),
+        "target_lot_eur": (2.30, 3.50, 2.90),
+        "trail_drop_pct": (0.05, 0.80, 0.05),
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.5),
         "additional_lot_drop_pct": (2.0, 8.0, 4.0),
         "breakeven_exit_hours": (24.0, 720.0, 24.0),
-        "stop_loss_pct": (6.0, 30.0, 15.0),
-        "news_stop_loss_pct": (3.0, 15.0, 5.0),
+        "stop_loss_pct": (6.0, 30.0, 10.0),
+        "news_stop_loss_pct": (3.0, 15.0, 8.0),
     },
     "wise": {
         "target_lot_eur": (1.00, 3.00, 1.00),
-        "trail_drop_pct": (0.10, 0.80, 0.25),
+        "trail_drop_pct": (0.05, 0.80, 0.05),
         "breakeven_exit_hours": (24.0, 720.0, 24.0),
-        "stop_loss_pct": (2.0, 15.0, 5.0),
-        "news_stop_loss_pct": (1.5, 10.0, 3.0),
+        "stop_loss_pct": (2.0, 15.0, 10.0),
+        "news_stop_loss_pct": (1.5, 10.0, 8.0),
     },
 }
 
@@ -209,6 +209,9 @@ def evaluate_trailing_take_profit(
 
     new_peak = max(prev_peak, exact_net_eur)
     trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))
+    if trail_drop_pct <= 0.06:
+        # Tight ratchet mode: never give back more than €0.005 (half a cent) from peak (e.g. +€0.10 never drops to +€0.09)
+        trail_floor = max(trail_floor, new_peak - 0.005)
     # If this is a brand-new high (or just armed), let the rally run!
     if exact_net_eur >= new_peak - 1e-6:
         return {
@@ -219,7 +222,7 @@ def evaluate_trailing_take_profit(
 
     # Check pullback from peak
     pullback_pct = ((new_peak - exact_net_eur) / new_peak) * 100.0 if new_peak > 0 else 0.0
-    if pullback_pct >= trail_drop_pct or (exact_net_eur <= floor_eur + 0.002 and exact_net_eur >= floor_eur):
+    if pullback_pct >= trail_drop_pct or exact_net_eur <= trail_floor or (exact_net_eur <= floor_eur + 0.002 and exact_net_eur >= floor_eur):
         return {
             "armed": True, "should_sell": True,
             "new_peak_eur": round(new_peak, 4), "new_peak_net_eur": round(new_peak, 4),
