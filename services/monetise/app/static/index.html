@@ -2187,7 +2187,6 @@
         : (isUs ? Number((currE * 0.0015).toFixed(2)) : 0);
       const buyPriceLot = Math.max(0, Number((startE - buyFee).toFixed(2)));
       const sellPriceLot = Number((currE + sellFee).toFixed(2));
-      const feeSuffix = isCrypto ? " incl. fee" : "";
       const mh = latestState && latestState.market_hours;
       const isMarketOpen = isCrypto
         ? true
@@ -2203,7 +2202,7 @@
         if (isTrailingProfit) {
           simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>Guadagno +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Mercati chiusi (${reopenHint}).</div>`;
         } else if (priceIsDown) {
-          simpleMsg = `<div class="simple-only simple-status-line wait">🌙 In calo (-€${Math.abs(exactGain).toFixed(2)}${feeSuffix}) · Mercati chiusi (${reopenHint}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">🌙 In calo (-€${Math.abs(exactGain).toFixed(2)}) · Mercati chiusi (${reopenHint}).</div>`;
         } else if (priceIsUp) {
           simpleMsg = `<div class="simple-only simple-status-line pos">🌙 In salita · Mercati chiusi (${reopenHint}).</div>`;
         } else {
@@ -2215,15 +2214,11 @@
         } else if (s.has_open_order) {
           simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
         } else if (priceIsUp) {
-          simpleMsg = isCrypto && exactGain < 0
-            ? `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo</strong>: manca poco per coprire le fee e incassare.</div>`
-            : `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo</strong>: da +€0.01 blocca l'incasso.</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo</strong>: da +€0.01 blocca l'incasso.</div>`;
         } else if (!priceIsDown) {
-          simpleMsg = (isCrypto && exactGain < 0)
-            ? `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo</strong>: -€${Math.abs(exactGain).toFixed(2)} solo di fee Kraken.</div>`
-            : `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo</strong>: monitoro il prossimo movimento.</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo</strong>: monitoro il prossimo movimento.</div>`;
         } else {
-          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>In calo</strong> (-€${Math.abs(exactGain).toFixed(2)}${feeSuffix}): se tocca ${_fmtUnitEur(minSellUnit)} vende.</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>In calo</strong> (-€${Math.abs(exactGain).toFixed(2)}): se tocca ${_fmtUnitEur(minSellUnit)} vende.</div>`;
         }
       }
 
