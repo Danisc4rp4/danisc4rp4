@@ -1050,6 +1050,12 @@ async def get_earnings_dashboard(
         e_v = float(r["exit_eur"] or 0.0)
         g_v = float(r["gain_eur"] or 0.0)
         bf_v, sf_v = _cycle_fees_split(str(r["section"] or ""), s_v, e_v, str(r["note"] or ""))
+        start_r = round(s_v, 2)
+        exit_r = round(e_v, 2)
+        buy_fee_r = round(bf_v, 2)
+        sell_fee_r = round(sf_v, 2)
+        buy_price_r = round(start_r - buy_fee_r, 2)
+        sell_price_r = round(exit_r + sell_fee_r, 2)
         f_v = bf_v + sf_v
         history.append(
             {
@@ -1058,12 +1064,13 @@ async def get_earnings_dashboard(
                 "section": r["section"],
                 "venue": r["venue"],
                 "asset": r["asset"],
-                "start_eur": round(s_v, 2),
-                "gross_exit_eur": round(e_v + sf_v, 2),
-                "exit_eur": round(e_v, 2),
+                "buy_price_eur": buy_price_r,
+                "buy_fee_eur": buy_fee_r,
+                "start_eur": start_r,
+                "gross_exit_eur": sell_price_r,
+                "sell_fee_eur": sell_fee_r,
+                "exit_eur": exit_r,
                 "gain_eur": round(g_v, 2),
-                "buy_fee_eur": round(bf_v, 2),
-                "sell_fee_eur": round(sf_v, 2),
                 "fee_eur": round(f_v, 2),
                 "price_gain_eur": round(g_v + f_v, 2),
                 "note": r["note"],
