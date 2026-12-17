@@ -1518,14 +1518,12 @@ async def background_stock_worker(pool: asyncpg.Pool, stop_event: asyncio.Event,
     tick = 0
     while not stop_event.is_set():
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=30.0)
+            await asyncio.wait_for(stop_event.wait(), timeout=10.0)
         except asyncio.TimeoutError:
             tick += 1
-            if tick % 2 == 0:
+            if tick % 6 == 0:
                 await refresh_stock_quotes()
-            await poll_trading212_positions(include_summary=(tick % 2 == 0), pool=pool)
+            await poll_trading212_positions(include_summary=(tick % 3 == 0), pool=pool)
             await detect_t212_changes(pool)
-            await run_t212_demo_autopilot(pool, lot_eur=1.00, force=False)
-            await broadcast_fn()
             await run_t212_demo_autopilot(pool, lot_eur=1.00, force=False)
             await broadcast_fn()
