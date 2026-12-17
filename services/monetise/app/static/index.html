@@ -2067,16 +2067,15 @@
       const entryUnit = Number(s.entry_price ?? s.entry_price_eur ?? 0);
       const liveUnit = Number(s.live_price ?? s.price ?? 0);
       const qty = Number(s.shares ?? s.qty ?? 0);
-      const slPct = Number(s.news_score || 0) <= -7.0 ? 8 : 10;
-      const minSellUnit = isTrailingProfit
-        ? ((qty > 0 && Number(s.trailing_floor_eur || 0) > 0) ? (Number(s.trailing_floor_eur) / qty) : (liveUnit * 0.9975))
-        : (entryUnit > 0 ? entryUnit * (1 - slPct / 100) : 0);
+      const minSellUnit = (qty > 0 && Number(s.trailing_floor_eur || 0) > 0)
+        ? (Number(s.trailing_floor_eur) / qty)
+        : (liveUnit > 0 ? liveUnit * 0.995 : 0);
       const minSellLabel = isTrailingProfit
-        ? "Prezzo min. vendita (trailing)"
-        : `Prezzo min. vendita (-${slPct}%)`;
+        ? "Prezzo min. vendita (incasso)"
+        : "Prezzo min. vendita (-1¢)";
       const minSellTitle = isTrailingProfit
         ? "Se il prezzo scende a questo livello, vende automaticamente e incassa il guadagno."
-        : "Se il prezzo scende sotto questo livello, viene presa in considerazione la vendita di sicurezza.";
+        : "Se il prezzo scende sotto questo livello (1 centesimo dal massimo), vende automaticamente per fermare la discesa.";
 
       const simpleMsg = isTrailingProfit
         ? `<div class="simple-only simple-status-line pos">🟢 <strong>Sta guadagnando +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Se scende a ${_fmtUnitEur(minSellUnit)} vende e incassa.</div>`
