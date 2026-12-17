@@ -906,6 +906,7 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         "us_stocks_plan": (up := t212_plans["us_stocks"]),
         "btc_plan": (bp := await bitcoin.get_btc_plan_snapshot(pool, lot_eur)),
         "earnings": await get_earnings_dashboard(gp, sp, bp, cp=cp, ep=ep, up=up),
+        "market_hours": stocks.get_market_hours_summary(),
     }
 
 
