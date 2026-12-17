@@ -231,9 +231,9 @@ def evaluate_trailing_take_profit(
     new_peak = max(prev_peak, exact_net_eur)
     proportional_mode = trail_drop_pct <= 0.06
     if proportional_mode:
-        # Proportional profit lock: allow 10% pullback of peak gain (locks 90% of profit, min €0.003 breathing room)
+        # Proportional profit lock: price - 1% of (peak - start), locking 99% of peak gain
         peak_gain = max(0.0, new_peak - start_eur)
-        allowed_drop = max(0.003, peak_gain * 0.10)
+        allowed_drop = peak_gain * 0.01
         trail_floor = max(floor_eur, new_peak - allowed_drop)
     else:
         trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))
