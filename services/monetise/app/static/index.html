@@ -2089,6 +2089,15 @@
 
       const entryUnit = Number(s.entry_price ?? s.entry_price_eur ?? 0);
       const liveUnit = Number(s.live_price ?? s.price ?? 0);
+      const priceDiffPct = (entryUnit > 0 && liveUnit > 0)
+        ? ((liveUnit - entryUnit) / entryUnit) * 100
+        : pnlPct;
+      const priceIsUp = priceDiffPct > 0.02;
+      const priceIsDown = priceDiffPct < -0.02;
+      const priceTrendArrow = priceIsUp ? "▲" : (priceIsDown ? "▼" : "▬");
+      const priceTrendColor = priceIsUp ? "var(--green)" : (priceIsDown ? "var(--rose)" : "var(--muted)");
+      const priceTrendText = `${priceTrendArrow} ${priceDiffPct >= 0 ? "+" : ""}${priceDiffPct.toFixed(2)}%`;
+
       const qty = Number(s.shares ?? s.qty ?? 0);
       const minSellUnit = (qty > 0 && Number(s.trailing_floor_eur || 0) > 0)
         ? (Number(s.trailing_floor_eur) / qty)
@@ -2101,8 +2110,11 @@
         : "Se il prezzo scende sotto questo livello (1 centesimo dal massimo), vende automaticamente per fermare la discesa.";
 
       const cat = String(s.category || "crypto");
+      const isCrypto = cat === "crypto";
+      const valLabel = isCrypto ? "Valore attuale (dopo fee)" : "Valore attuale";
+      const feeSuffix = isCrypto ? " incl. fee" : "";
       const mh = latestState && latestState.market_hours;
-      const isMarketOpen = cat === "crypto"
+      const isMarketOpen = isCrypto
         ? true
         : (cat === "us_stocks" ? (!mh || mh.us_open !== false) : (!mh || mh.eu_open !== false));
       const reopenHint = cat === "us_stocks" ? "riaprono alle 15:30" : "riaprono alle 09:00";
@@ -2111,28 +2123,40 @@
       if (!isMarketOpen) {
         if (isTrailingProfit) {
           simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>Sta guadagnando +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Mercati chiusi al momento (${reopenHint}).</div>`;
-        } else if (pnlPct < 0) {
-          simpleMsg = `<div class="simple-only simple-status-line wait">🌙 Sotto di <strong>€${Math.abs(exactGain).toFixed(2)}</strong> (${pnlPct.toFixed(1)}%) · Mercati chiusi al momento (${reopenHint}).</div>`;
+        } else if (priceIsDown) {
+          simpleMsg = `<div class="simple-only simple-status-line wait">🌙 Prezzo sceso (${priceDiffPct.toFixed(1)}%, -€${Math.abs(exactGain).toFixed(2)}${feeSuffix}) · Mercati chiusi (${reopenHint}).</div>`;
+        } else if (priceIsUp) {
+          simpleMsg = `<div class="simple-only simple-status-line pos">🌙 Prezzo salito (+${priceDiffPct.toFixed(1)}%) · Mercati chiusi (${reopenHint}).</div>`;
         } else {
-          simpleMsg = `<div class="simple-only simple-status-line pos">🌙 In positivo (+${pnlPct.toFixed(1)}%) · Mercati chiusi al momento (${reopenHint}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">🌙 Prezzo fermo (0.0%) · Mercati chiusi (${reopenHint}).</div>`;
         }
       } else {
-        simpleMsg = isTrailingProfit
-          ? `<div class="simple-only simple-status-line pos">🟢 <strong>Sta guadagnando +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Se scende a ${_fmtUnitEur(minSellUnit)} vende e incassa.</div>`
-          : (s.has_open_order
-              ? `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`
-              : (pnlPct < 0
-                  ? `<div class="simple-only simple-status-line wait">⏳ Sotto di <strong>€${Math.abs(exactGain).toFixed(2)}</strong> (${pnlPct.toFixed(1)}%): aspetto che risalga.</div>`
-                  : `<div class="simple-only simple-status-line pos">🟡 Sta salendo (+${pnlPct.toFixed(1)}%): manca poco per incassare.</div>`));
+        if (isTrailingProfit) {
+          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>Sta guadagnando +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Se scende a ${_fmtUnitEur(minSellUnit)} vende e incassa.</div>`;
+        } else if (s.has_open_order) {
+          simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
+        } else if (priceIsUp) {
+          simpleMsg = isCrypto && exactGain < 0
+            ? `<div class="simple-only simple-status-line pos">📈 <strong>Prezzo in salita (+${priceDiffPct.toFixed(2)}%)</strong>: manca poco per coprire le fee e incassare.</div>`
+            : `<div class="simple-only simple-status-line pos">📈 <strong>Prezzo in salita (+${priceDiffPct.toFixed(2)}%)</strong>: manca poco per incassare.</div>`;
+        } else if (!priceIsDown) {
+          simpleMsg = (isCrypto && exactGain < 0)
+            ? `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo (0.0%)</strong>: -€${Math.abs(exactGain).toFixed(2)} solo di commissioni, se scende a ${_fmtUnitEur(minSellUnit)} vende.</div>`
+            : `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo (0.0%)</strong>: se scende a ${_fmtUnitEur(minSellUnit)} vende.</div>`;
+        } else {
+          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>Prezzo sceso (${priceDiffPct.toFixed(2)}%)</strong> · -€${Math.abs(exactGain).toFixed(2)}${feeSuffix}: se tocca ${_fmtUnitEur(minSellUnit)} vende.</div>`;
+        }
       }
 
       const pillHtml = isTrailingProfit
-        ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 +€${Math.max(0, exactGain).toFixed(2)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}%)</span>`
+        ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 +€${Math.max(0, exactGain).toFixed(2)} (${priceTrendArrow} +${Math.abs(priceDiffPct).toFixed(1)}%)</span>`
         : (s.has_open_order
             ? `<span class="pill wait">📋 In corso</span>`
-            : (pnlPct < 0
-                ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">⏳ ${pnlPct.toFixed(1)}%</span>`
-                : `<span class="pill wait">🟡 ${Math.round(s.progress_pct || 0)}%</span>`));
+            : (priceIsUp
+                ? `<span class="pill live" style="color:#6ee7b7;border-color:rgba(16,185,129,0.45)">▲ +${priceDiffPct.toFixed(2)}%</span>`
+                : (priceIsDown
+                    ? `<span class="pill wait" style="color:var(--rose);border-color:rgba(244,63,94,0.35)">▼ ${priceDiffPct.toFixed(2)}%</span>`
+                    : `<span class="pill wait" style="color:var(--muted)">▬ 0.00%</span>`)));
 
       const trailNote = isTrailingProfit
         ? `<div class="sec-row tech-only"><span style="color:var(--muted)">Guadagno blindato / Picco</span><strong class="mono pos">min +€${floorGain.toFixed(2)} · picco +€${Math.max(0, peakGain).toFixed(2)}</strong></div>`
@@ -2149,7 +2173,7 @@
             <strong class="mono">€${startE.toFixed(2)}</strong>
           </div>
           <div class="sec-row">
-            <span style="color:var(--muted)">Valore attuale</span>
+            <span style="color:var(--muted)">${valLabel}</span>
             <strong class="mono ${gain >= 0 ? "pos" : "neg"}">€${currE.toFixed(2)}</strong>
           </div>
           <div class="sec-row">
@@ -2158,7 +2182,7 @@
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Prezzo attuale</span>
-            <strong class="mono ${pnlPct >= 0 ? "pos" : "neg"}">${_fmtUnitEur(liveUnit)}</strong>
+            <strong class="mono" style="color:${priceTrendColor}">${_fmtUnitEur(liveUnit)} <span style="font-size:0.78rem;opacity:0.9">(${priceTrendText})</span></strong>
           </div>
           <div class="sec-row" title="${minSellTitle}">
             <span style="color:var(--muted)">${minSellLabel}</span>
