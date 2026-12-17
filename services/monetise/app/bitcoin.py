@@ -1404,7 +1404,8 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
         stagnant_reds = [s for s in live_slots if float(s.get("pnl_pct") or 0.0) <= -0.5 and not s.get("trailing_armed")]
         if not open_buy_syms and len(stagnant_reds) >= 1:
             cands_all = _score_crypto_candidates(lot_eur)
-            green_waiting = [c for c in cands_all if c.get("is_dip") and float(c.get("change_24h_pct") or 0.0) >= 1.0]
+            open_syms = {s["symbol"] for s in live_slots}
+            green_waiting = [c for c in cands_all if c["symbol"] not in open_syms and c.get("is_dip") and float(c.get("change_24h_pct") or 0.0) >= 1.0]
             if green_waiting:
                 unb = await gemma_brain.evaluate_section_deadlock(
                     pool,
