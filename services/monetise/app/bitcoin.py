@@ -224,7 +224,7 @@ def _normalize_symbol(wsname: str, base: str) -> str:
         return "LTC"
     if sym == "XXLM":
         return "XLM"
-    if sym == "XDG":
+    if sym in ("XDG", "XXDG"):
         return "DOGE"
     if sym == "XZEC":
         return "ZEC"
