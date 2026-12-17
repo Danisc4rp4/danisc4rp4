@@ -492,35 +492,56 @@ async def record_trade_lesson(
     hold_hours: Optional[float] = None,
     news_score: float = 0.0,
 ) -> None:
-    """After a real trade closes, ask Gemma to distill 1 concrete lesson into PostgreSQL."""
+    """After a real trade closes, log the SELL event and ask Gemma to evaluate the sell timing & distill 1 concrete lesson."""
     outcome = "GUADAGNO" if gain_eur > 0 else ("PAREGGIO" if abs(gain_eur) < 0.005 else "PERDITA")
     hold_str = f"{hold_hours:.1f}h" if hold_hours is not None else "n/d"
     prompt = (
-        "Sei Gemma, la mente trading di Monetise. Si è appena chiuso un trade reale:\n"
+        "Sei Gemma, la mente trading di Monetise. Si è appena chiusa una VENDITA reale:\n"
         f"- Titolo: {name} ({symbol}) · Sezione: {category} ({venue})\n"
-        f"- Esito: {outcome} (€{gain_eur:+.2f})\n"
+        f"- Esito vendita: {outcome} (€{gain_eur:+.2f})\n"
         f"- Motivo uscita: {exit_reason} · Durata: {hold_str} · News score: {news_score:+.1f}\n\n"
-        "Scrivi UNA sola lezione operativa concreta in italiano (max 150 caratteri) da ricordare per i prossimi trade.\n"
-        'Restituisci SOLO JSON: {"lesson": "..."}'
+        "Valuta criticamente QUESTA VENDITA (siamo usciti al momento giusto, troppo presto o troppo tardi?) "
+        "e scrivi UNA lezione operativa concreta in italiano (max 150 caratteri) da ricordare per le prossime vendite e acquisti.\n"
+        'Restituisci SOLO JSON: {"sell_verdict": "breve commento sulla vendita max 120 caratteri", "lesson": "..."}'
     )
     lesson_text = ""
+    sell_verdict = ""
     try:
-        raw = await _ollama_chat_json(prompt, timeout_sec=18.0)
+        raw = await _ollama_chat_json(prompt, timeout_sec=45.0)
         parsed = _extract_json_obj(raw)
         lesson_text = str(parsed.get("lesson") or "").strip()[:220]
+        sell_verdict = str(parsed.get("sell_verdict") or "").strip()[:200]
     except Exception as exc:
-        logger.warning("Gemma lesson generation fallback: %s", exc)
+        logger.warning("Gemma lesson generation fallback: %s: %s", type(exc).__name__, exc)
 
+    if not sell_verdict:
+        sell_verdict = f"Vendita chiusa ({exit_reason}) in {hold_str}: esito €{gain_eur:+.2f}."
     if not lesson_text:
         if gain_eur > 0:
-            lesson_text = f"{symbol} ({category}) ha reso +€{gain_eur:.2f} in {hold_str} ({exit_reason}): setup da replicare."
+            lesson_text = f"Vendita {symbol} ({category}) +€{gain_eur:.2f} in {hold_str} ({exit_reason}): tempismo di uscita efficace."
         elif abs(gain_eur) < 0.005:
-            lesson_text = f"{symbol} ({category}) chiuso in pareggio dopo {hold_str} ({exit_reason}): slot liberato senza perdite."
+            lesson_text = f"Vendita {symbol} ({category}) in pareggio dopo {hold_str} ({exit_reason}): slot liberato senza perdite."
         else:
-            lesson_text = f"{symbol} ({category}) chiuso in perdita €{gain_eur:.2f} ({exit_reason}, news {news_score:+.1f}): massima cautela su setup simili."
+            lesson_text = f"Vendita {symbol} ({category}) in perdita €{gain_eur:.2f} ({exit_reason}, news {news_score:+.1f}): rivedere ingresso e soglia di uscita."
 
     try:
         async with pool.acquire() as conn:
+            # 1. Record SELL in decisions timeline so UI shows both BUY and SELL reasoning
+            await conn.execute(
+                """
+                INSERT INTO monetise_gemma_memory
+                    (kind, venue, category, symbol, action, confidence, reasoning, gain_eur, meta)
+                VALUES ('decision', $1, $2, $3, 'SELL', $4, $5, $6, $7::jsonb)
+                """,
+                venue,
+                category,
+                symbol,
+                90 if gain_eur >= 0 else 75,
+                sell_verdict,
+                round(gain_eur, 4),
+                json.dumps({"exit_reason": exit_reason, "hold_hours": hold_hours, "news_score": news_score}),
+            )
+            # 2. Record distilled lesson in episodic memory
             await conn.execute(
                 """
                 INSERT INTO monetise_gemma_memory
@@ -537,7 +558,7 @@ async def record_trade_lesson(
             )
         brain_runtime["last_thought_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
     except Exception as exc:
-        logger.warning("Failed to save Gemma lesson: %s", exc)
+        logger.warning("Failed to save Gemma sell/lesson: %s", exc)
 
 
 async def generate_portfolio_reflection(
@@ -612,11 +633,11 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
         async with pool.acquire() as conn:
             decisions = await conn.fetch(
                 """
-                SELECT id, created_at, venue, category, symbol, action, confidence, reasoning
+                SELECT id, created_at, venue, category, symbol, action, confidence, reasoning, gain_eur
                 FROM monetise_gemma_memory
                 WHERE kind = 'decision'
                 ORDER BY created_at DESC
-                LIMIT 12
+                LIMIT 16
                 """
             )
             lessons = await conn.fetch(
@@ -641,6 +662,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 """
                 SELECT
                     COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'BUY') AS buys,
+                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'SELL') AS sells,
                     COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'WAIT') AS waits,
                     COUNT(*) FILTER (WHERE kind = 'lesson') AS lessons_cnt
                 FROM monetise_gemma_memory
@@ -667,6 +689,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
         "latest_reflection": latest_ref,
         "stats": {
             "buy_approvals": int(counts["buys"] or 0) if counts else 0,
+            "sells_logged": int(counts["sells"] or 0) if counts else 0,
             "wait_vetoes": int(counts["waits"] or 0) if counts else 0,
             "lessons_count": int(counts["lessons_cnt"] or 0) if counts else 0,
         },
@@ -680,6 +703,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 "action": r["action"],
                 "confidence": int(r["confidence"] or 0),
                 "reasoning": r["reasoning"],
+                "gain_eur": float(r["gain_eur"]) if r["gain_eur"] is not None else None,
             }
             for r in decisions
         ],
