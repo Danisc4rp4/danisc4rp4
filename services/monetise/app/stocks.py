@@ -37,7 +37,6 @@ STOCK_UNIVERSE: List[Dict[str, str]] = [
     {"symbol": "UCG.MI", "t212": "UCGm_EQ", "name": "UniCredit", "exchange": "Milano", "sector": "Banche"},
     {"symbol": "STLAM.MI", "t212": "STLAPp_EQ", "name": "Stellantis", "exchange": "Milano/Parigi", "sector": "Auto"},
     {"symbol": "RACE.MI", "t212": "RACEm_EQ", "name": "Ferrari", "exchange": "Milano", "sector": "Lusso/Auto"},
-    {"symbol": "ENI.MI", "t212": "ENIm_EQ", "name": "Eni", "exchange": "Milano", "sector": "Energia"},
     {"symbol": "G.MI", "t212": "Gm_EQ", "name": "Generali", "exchange": "Milano", "sector": "Assicurazioni"},
     {"symbol": "LDO.MI", "t212": "LDOm_EQ", "name": "Leonardo", "exchange": "Milano", "sector": "Difesa/Aero"},
     {"symbol": "PRY.MI", "t212": "PRYm_EQ", "name": "Prysmian", "exchange": "Milano", "sector": "Industria"},
@@ -1403,9 +1402,12 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
         max_cap = min(MAX_STOCK_ORDER_EUR, float(cash) - 0.05) if cash is not None else MAX_STOCK_ORDER_EUR
         lot = min(max_cap, max(1.05, round(max(float(lot_eur), t2_lot), 2)))
 
-        # Pre-filter to strictly affordable candidates (use floor when ceil exceeds €2.00 cap, so €20+ stocks buy cleanly!)
+        # Pre-filter to strictly affordable candidates (use floor when ceil exceeds cap, skip invalid T212 tickers)
+        invalid_syms = stock_market_state.setdefault("invalid_t212_symbols", set())
         affordable_cands: List[Dict[str, Any]] = []
-        for cand in dip_cands[:6]:
+        for cand in dip_cands[:8]:
+            if cand["symbol"] in invalid_syms:
+                continue
             price_eur = float(cand["price"])
             if price_eur <= 0:
                 continue
@@ -1464,6 +1466,9 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             if res.get("status_code") in (400, 404) and any(
                 k in err_low for k in ("instrument", "ticker", "disabled", "not found", "precision", "closed", "market")
             ):
+                if any(k in err_low for k in ("instrument", "ticker", "disabled", "not found")):
+                    stock_market_state.setdefault("invalid_t212_symbols", set()).add(best["symbol"])
+                    logger.warning("🚫 Ticker T212 escluso automaticamente: %s (%s) — %s", best["symbol"], best["t212"], res.get("error"))
                 continue
             return {"executed": False, "error": res.get("error", "Errore acquisto")}
 
