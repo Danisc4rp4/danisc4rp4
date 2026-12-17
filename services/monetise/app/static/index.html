@@ -846,6 +846,7 @@
           <h2 id="stock-slots-title">⚡ Lotti Aperti (Azioni EU)</h2>
           <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
         </div>
+        <div class="simple-only"><div id="stock-cash-simple" class="recalc-banner" style="margin-bottom:0.85rem"></div></div>
         <div id="stock-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
 
@@ -933,6 +934,7 @@
           <h2 id="btc-slots-title">⚡ Lotti Aperti (Cripto)</h2>
           <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
         </div>
+        <div class="simple-only"><div id="btc-cash-simple" class="recalc-banner" style="margin-bottom:0.85rem"></div></div>
         <div id="btc-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
 
@@ -1845,13 +1847,13 @@
         recBanner.style.display = "none";
       }
 
-      const btcCashBanner = document.getElementById("btc-cash-banner");
-      if (btcCashBanner) {
+      for (const el of [document.getElementById("btc-cash-banner"), document.getElementById("btc-cash-simple")]) {
+        if (!el) continue;
         if (bp.cash_warning) {
-          btcCashBanner.style.display = "block";
-          btcCashBanner.textContent = bp.cash_warning;
+          el.style.display = "block";
+          el.textContent = bp.cash_warning;
         } else {
-          btcCashBanner.style.display = "none";
+          el.style.display = "none";
         }
       }
 
@@ -2040,13 +2042,13 @@
         recBanner.style.display = "none";
       }
 
-      const stockCashBanner = document.getElementById("stock-cash-banner");
-      if (stockCashBanner) {
+      for (const el of [document.getElementById("stock-cash-banner"), document.getElementById("stock-cash-simple")]) {
+        if (!el) continue;
         if (sp.cash_warning) {
-          stockCashBanner.style.display = "block";
-          stockCashBanner.textContent = sp.cash_warning;
+          el.style.display = "block";
+          el.textContent = sp.cash_warning;
         } else {
-          stockCashBanner.style.display = "none";
+          el.style.display = "none";
         }
       }
 
@@ -2422,6 +2424,7 @@
             <h2>${renderUnifiedSlotsTitle(slots, maxSlots, plan.category_label)}</h2>
             <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
           </div>
+          ${plan.cash_warning ? `<div class="simple-only"><div class="recalc-banner" style="display:block;margin-bottom:0.85rem">${plan.cash_warning}</div></div>` : ""}
           <div class="sec-grid" style="margin-bottom:0">${renderUnifiedSlotsContent(slots, parked)}</div>
         </section>
         <section class="card tech-only">
