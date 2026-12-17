@@ -214,8 +214,18 @@
       min-width: 0;
     }
     .sec-card.slot-card {
-      min-height: 290px;
+      min-height: 335px;
     }
+    .slot-group-lbl {
+      font-size: 0.66rem;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--muted);
+      opacity: 0.78;
+      margin: 0.45rem 0 0.15rem;
+    }
+    .slot-group-lbl:first-of-type { margin-top: 0; }
     .sec-card-top {
       display: flex;
       justify-content: space-between;
@@ -833,7 +843,7 @@
       <section id="stock-slots-section" class="card">
         <div class="steps-header" style="margin-bottom:0.75rem">
           <h2 id="stock-slots-title">⚡ Lotti Aperti (Azioni EU)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -1¢ · Automatico</span>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
         </div>
         <div id="stock-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
@@ -920,7 +930,7 @@
       <section id="btc-slots-section" class="card">
         <div class="steps-header" style="margin-bottom:0.75rem">
           <h2 id="btc-slots-title">⚡ Lotti Aperti (Cripto)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -1¢ · Automatico</span>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
         </div>
         <div id="btc-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
@@ -2163,24 +2173,26 @@
       const minSellUnit = (qty > 0 && Number(s.trailing_floor_eur || 0) > 0)
         ? (Number(s.trailing_floor_eur) / qty)
         : (liveUnit > 0 ? liveUnit * 0.995 : 0);
-      const minSellLabel = isTrailingProfit ? "Incassa se scende a" : "Vende se scende a";
+      const minSellLabel = isTrailingProfit ? "Prezzo incasso min." : "Prezzo min. vendita";
       const minSellTitle = isTrailingProfit
         ? "Se il prezzo scende a questo livello, vende automaticamente e incassa il guadagno."
-        : "Se il prezzo scende sotto questo livello (metà strada verso il centesimo sotto), vende automaticamente.";
+        : "Se il prezzo scende sotto questo livello, vende automaticamente per fermare la discesa.";
 
       const cat = String(s.category || "crypto");
       const isCrypto = cat === "crypto";
-      const valLabel = isCrypto ? "Vale ora (netto fee)" : "Vale ora";
+      const isUs = cat === "us_stocks";
+      const estFeeEur = isCrypto
+        ? (startE * 0.0040 + currE * 0.0025)
+        : (isUs ? ((startE + currE) * 0.0015) : 0);
       const feeSuffix = isCrypto ? " incl. fee" : "";
       const mh = latestState && latestState.market_hours;
       const isMarketOpen = isCrypto
         ? true
-        : (cat === "us_stocks" ? (!mh || mh.us_open !== false) : (!mh || mh.eu_open !== false));
-      const reopenHint = cat === "us_stocks" ? "riaprono alle 15:30" : "riaprono alle 09:00";
+        : (isUs ? (!mh || mh.us_open !== false) : (!mh || mh.eu_open !== false));
+      const reopenHint = isUs ? "riaprono alle 15:30" : "riaprono alle 09:00";
 
-      const diffCents = exactGain * 100;
-      const diffBadge = Math.abs(exactGain) < 0.01 && Math.abs(diffCents) >= 0.05
-        ? ` (${diffCents >= 0 ? "+" : ""}${diffCents.toFixed(1)}¢)`
+      const diffBadge = Math.abs(exactGain) < 0.01 && Math.abs(exactGain) >= 0.0005
+        ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(3)})`
         : (Math.abs(exactGain) >= 0.01 ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(2)})` : "");
 
       let simpleMsg = "";
@@ -2202,7 +2214,7 @@
         } else if (priceIsUp) {
           simpleMsg = isCrypto && exactGain < 0
             ? `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo</strong>: manca poco per coprire le fee e incassare.</div>`
-            : `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo</strong>: a +1¢ blocca l'incasso.</div>`;
+            : `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo</strong>: da +€0.01 blocca l'incasso.</div>`;
         } else if (!priceIsDown) {
           simpleMsg = (isCrypto && exactGain < 0)
             ? `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo</strong>: -€${Math.abs(exactGain).toFixed(2)} solo di fee Kraken.</div>`
@@ -2232,16 +2244,22 @@
             <strong title="${s.name || s.symbol}">${s.name || s.symbol} <span class="mono tech-only" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span></strong>
             ${pillHtml}
           </div>
+          <div class="slot-group-lbl">I tuoi soldi</div>
           <div class="sec-row">
-            <span style="color:var(--muted)">Pagato</span>
+            <span style="color:var(--muted)">Speso per comprare</span>
             <strong class="mono">€${startE.toFixed(2)}</strong>
           </div>
           <div class="sec-row">
-            <span style="color:var(--muted)">${valLabel}</span>
-            <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">€${currE.toFixed(2)}<span style="font-size:0.76rem;opacity:0.85">${diffBadge}</span></strong>
+            <span style="color:var(--muted)">Commissioni (fee)</span>
+            <strong class="mono" style="color:${estFeeEur >= 0.005 ? "var(--amber)" : "var(--muted)"}">${estFeeEur >= 0.005 ? "-€" + estFeeEur.toFixed(2) : "€0.00"}</strong>
           </div>
           <div class="sec-row">
-            <span style="color:var(--muted)">Comprato a</span>
+            <span style="color:var(--muted)">Se vendi ora incassi</span>
+            <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
+          </div>
+          <div class="slot-group-lbl">Prezzo unitario</div>
+          <div class="sec-row">
+            <span style="color:var(--muted)">Prezzo acquisto</span>
             <strong class="mono">${_fmtUnitEur(entryUnit)}</strong>
           </div>
           <div class="sec-row">
@@ -2389,7 +2407,7 @@
         <section class="card">
           <div class="steps-header" style="margin-bottom:0.75rem">
             <h2>${renderUnifiedSlotsTitle(slots, maxSlots, plan.category_label)}</h2>
-            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -1¢ · Automatico</span>
+            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
           </div>
           <div class="sec-grid" style="margin-bottom:0">${renderUnifiedSlotsContent(slots, parked)}</div>
         </section>
