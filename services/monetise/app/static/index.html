@@ -583,6 +583,9 @@
       <button id="tab-btn-gemma" type="button" class="mode-tab" onclick="switchTab('gemma')">🧠 Mente di Gemma</button>
     </div>
 
+    <!-- LIVE MARKET HOURS BAR -->
+    <div id="market-hours-bar" style="display:flex;align-items:center;justify-content:space-between;gap:0.65rem;flex-wrap:wrap;margin:-0.35rem 0 1rem;padding:0.55rem 0.9rem;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid var(--border);font-size:0.8rem"></div>
+
     <!-- ==================== TAB 0: EARNINGS DASHBOARD ==================== -->
     <div id="tab-earnings" class="tab-pane">
       <div class="kpi-grid">
@@ -1461,8 +1464,27 @@
       return html;
     }
 
+    function renderMarketHours(mh) {
+      const bar = document.getElementById("market-hours-bar");
+      if (!bar || !mh) return;
+      const pill = (open, label) => {
+        const bg = open ? "rgba(16,185,129,0.14)" : "rgba(148,163,184,0.10)";
+        const bd = open ? "rgba(16,185,129,0.35)" : "rgba(148,163,184,0.25)";
+        const col = open ? "#6ee7b7" : "var(--muted)";
+        return `<span style="padding:0.2rem 0.6rem;border-radius:999px;background:${bg};border:1px solid ${bd};color:${col};font-weight:600">${open ? "🟢" : "🔴"} ${label}</span>`;
+      };
+      bar.innerHTML = `
+        <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
+          ${pill(mh.eu_open, "Europa · 09:00–17:30 " + (mh.eu_open ? "(Aperta)" : "(Chiusa)"))}
+          ${pill(mh.us_open, "USA · 15:30–22:00 " + (mh.us_open ? "(Aperta)" : "(Chiusa)"))}
+          ${pill(true, "Cripto · 24/7 (Aperta)")}
+        </div>
+        <span class="mono" style="font-size:0.75rem;color:var(--muted)">🕒 ${mh.rome_time || ""}</span>`;
+    }
+
     function renderState(data) {
       latestState = data;
+      if (data.market_hours) renderMarketHours(data.market_hours);
       const plan = data.guided_plan;
       if (!plan) return;
 
