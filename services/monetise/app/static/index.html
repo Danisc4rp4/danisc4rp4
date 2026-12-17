@@ -678,6 +678,8 @@
                 <th>Sezione</th>
                 <th>Asset</th>
                 <th>Ingresso → Uscita</th>
+                <th>Prezzo</th>
+                <th>Fee</th>
                 <th>Verifica Trailing TP</th>
                 <th>Incasso Netto</th>
               </tr>
@@ -1655,7 +1657,9 @@
       }
       const winSub = document.getElementById("earn-win-sub");
       if (winSub) {
-        winSub.textContent = `${e.win_cycles || 0} cicli in profitto`;
+        const gp = Number(e.gains_price_eur || 0);
+        const gf = Number(e.gains_fees_eur || 0);
+        winSub.innerHTML = `${e.win_cycles || 0} cicli in profitto<br><span class="mono" style="font-size:0.75rem">Prezzo <strong class="pos">${fmtSigned(gp)}</strong> · Fee <strong style="color:var(--amber)">-€${gf.toFixed(2)}</strong></span>`;
       }
 
       const lossesEl = document.getElementById("earn-gross-losses");
@@ -1666,7 +1670,10 @@
       const lossSub = document.getElementById("earn-loss-sub");
       if (lossSub) {
         const beCnt = e.breakeven_cycles || 0;
-        lossSub.textContent = `${e.loss_cycles || 0} stop-loss` + (beCnt ? ` · ${beCnt} pareggio` : "");
+        const lp = Number(e.losses_price_eur || 0);
+        const lf = Number(e.losses_fees_eur || 0);
+        lossSub.innerHTML = `${e.loss_cycles || 0} stop-loss` + (beCnt ? ` · ${beCnt} pareggio` : "")
+          + `<br><span class="mono" style="font-size:0.75rem">Prezzo <strong class="${lp >= 0 ? "pos" : "neg"}">${fmtSigned(lp)}</strong> · Fee <strong style="color:var(--amber)">-€${lf.toFixed(2)}</strong></span>`;
       }
 
       const realEl = document.getElementById("earn-real-gain");
@@ -1674,7 +1681,9 @@
       realEl.className = "kpi-val mono " + (netVal >= 0 ? "pos" : "neg");
       const demoSub = document.getElementById("earn-demo-sub");
       if (demoSub) {
-        demoSub.textContent = "Incassati − Persi · 100% Live Reale";
+        const tp = Number(e.total_price_gain_eur || 0);
+        const tf = Number(e.total_fees_eur || 0);
+        demoSub.innerHTML = `Guadagnati − Persi · 100% Live Reale<br><span class="mono" style="font-size:0.75rem">Prezzo <strong class="${tp >= 0 ? "pos" : "neg"}">${fmtSigned(tp)}</strong> · Fee totali <strong style="color:var(--amber)">-€${tf.toFixed(2)}</strong></span>`;
       }
 
       document.getElementById("earn-total-cycles").textContent = String(e.total_cycles || 0);
@@ -1746,19 +1755,23 @@
       const tbody = document.getElementById("earn-history-tbody");
       const rows = e.history || [];
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:1.2rem">Nessun ciclo ancora registrato nello storico.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);text-align:center;padding:1.2rem">Nessun ciclo ancora registrato nello storico.</td></tr>`;
       } else {
         tbody.innerHTML = rows.map((r) => {
           const m = String(r.note || "").match(/Picco €([0-9.]+) → Inversione -([0-9.]+)%/);
           const tpCell = m
             ? `<span class="mono" style="font-size:0.78rem;color:var(--cyan)">Picco €${m[1]} → <strong>-${m[2]}%</strong></span>`
             : `<span style="font-size:0.76rem;color:var(--muted)">—</span>`;
+          const pGain = Number(r.price_gain_eur ?? r.gain_eur ?? 0);
+          const feeV = Number(r.fee_eur || 0);
           return `
           <tr>
             <td class="mono" style="color:var(--muted)">${new Date(r.closed_at).toLocaleString("it-IT")}</td>
             <td><strong>${iconMap[r.section] || ""} ${r.venue}</strong></td>
             <td><strong>${r.asset}</strong></td>
             <td class="mono">€${r.start_eur.toFixed(2)} → €${r.exit_eur.toFixed(2)}</td>
+            <td class="mono ${pGain > 0 ? "pos" : (pGain < 0 ? "neg" : "")}">${fmtSigned(pGain)}</td>
+            <td class="mono" style="color:${feeV > 0 ? "var(--amber)" : "var(--muted)"}">${feeV > 0 ? "-€" + feeV.toFixed(2) : "€0.00"}</td>
             <td>${tpCell}</td>
             <td class="mono ${r.gain_eur >= 0 ? "pos" : "neg"}"><strong>${fmtSigned(r.gain_eur)}</strong></td>
           </tr>
