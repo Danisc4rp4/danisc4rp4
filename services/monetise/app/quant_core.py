@@ -229,10 +229,14 @@ def evaluate_trailing_take_profit(
         }
 
     new_peak = max(prev_peak, exact_net_eur)
-    trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))
-    if trail_drop_pct <= 0.06:
-        # Tight ratchet mode: never give back more than €0.005 (half a cent) from peak (e.g. +€0.10 never drops to +€0.09)
-        trail_floor = max(trail_floor, new_peak - 0.005)
+    proportional_mode = trail_drop_pct <= 0.06
+    if proportional_mode:
+        # Proportional profit lock: allow 10% pullback of peak gain (locks 90% of profit, min €0.003 breathing room)
+        peak_gain = max(0.0, new_peak - start_eur)
+        allowed_drop = max(0.003, peak_gain * 0.10)
+        trail_floor = max(floor_eur, new_peak - allowed_drop)
+    else:
+        trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))
     # If this is a brand-new high (or just armed), let the rally run!
     if exact_net_eur >= new_peak - 1e-6:
         return {
@@ -243,7 +247,8 @@ def evaluate_trailing_take_profit(
 
     # Check pullback from peak
     pullback_pct = ((new_peak - exact_net_eur) / new_peak) * 100.0 if new_peak > 0 else 0.0
-    if pullback_pct >= trail_drop_pct or exact_net_eur <= trail_floor or (exact_net_eur <= floor_eur + 0.002 and exact_net_eur >= floor_eur):
+    triggered = (exact_net_eur <= trail_floor) if proportional_mode else (pullback_pct >= trail_drop_pct or exact_net_eur <= trail_floor)
+    if triggered or (exact_net_eur <= floor_eur + 0.002 and exact_net_eur >= floor_eur):
         return {
             "armed": True, "should_sell": True,
             "new_peak_eur": round(new_peak, 4), "new_peak_net_eur": round(new_peak, 4),
