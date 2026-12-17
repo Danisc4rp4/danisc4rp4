@@ -243,6 +243,16 @@
       padding: 0.28rem 0;
       border-bottom: 1px solid rgba(148, 163, 184, 0.08);
       white-space: nowrap;
+      min-width: 0;
+    }
+    .sec-row > span {
+      flex-shrink: 0;
+    }
+    .sec-row > strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      text-align: right;
     }
     .sec-row:last-child { border-bottom: 0; }
     .sec-card .simple-status-line {
@@ -1659,7 +1669,7 @@
       if (winSub) {
         const gp = Number(e.gains_price_eur || 0);
         const gf = Number(e.gains_fees_eur || 0);
-        winSub.innerHTML = `${e.win_cycles || 0} cicli in profitto<br><span class="mono" style="font-size:0.75rem">Prezzo <strong class="pos">${fmtSigned(gp)}</strong> · Fee <strong style="color:var(--amber)">-€${gf.toFixed(2)}</strong></span>`;
+        winSub.innerHTML = `${e.win_cycles || 0} cicli in profitto<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="pos" style="white-space:nowrap">${fmtSigned(gp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${gf.toFixed(2)}</strong></span></span>`;
       }
 
       const lossesEl = document.getElementById("earn-gross-losses");
@@ -1673,7 +1683,7 @@
         const lp = Number(e.losses_price_eur || 0);
         const lf = Number(e.losses_fees_eur || 0);
         lossSub.innerHTML = `${e.loss_cycles || 0} stop-loss` + (beCnt ? ` · ${beCnt} pareggio` : "")
-          + `<br><span class="mono" style="font-size:0.75rem">Prezzo <strong class="${lp >= 0 ? "pos" : "neg"}">${fmtSigned(lp)}</strong> · Fee <strong style="color:var(--amber)">-€${lf.toFixed(2)}</strong></span>`;
+          + `<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="${lp >= 0 ? "pos" : "neg"}" style="white-space:nowrap">${fmtSigned(lp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${lf.toFixed(2)}</strong></span></span>`;
       }
 
       const realEl = document.getElementById("earn-real-gain");
@@ -1683,7 +1693,7 @@
       if (demoSub) {
         const tp = Number(e.total_price_gain_eur || 0);
         const tf = Number(e.total_fees_eur || 0);
-        demoSub.innerHTML = `Guadagnati − Persi · 100% Live Reale<br><span class="mono" style="font-size:0.75rem">Prezzo <strong class="${tp >= 0 ? "pos" : "neg"}">${fmtSigned(tp)}</strong> · Fee totali <strong style="color:var(--amber)">-€${tf.toFixed(2)}</strong></span>`;
+        demoSub.innerHTML = `Guadagnati − Persi · Live<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="${tp >= 0 ? "pos" : "neg"}" style="white-space:nowrap">${fmtSigned(tp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${tf.toFixed(2)}</strong></span></span>`;
       }
 
       document.getElementById("earn-total-cycles").textContent = String(e.total_cycles || 0);
@@ -1695,10 +1705,11 @@
       unEl.className = "kpi-sub " + (e.total_unrealized_pnl_eur > 0 ? "pos" : (e.total_unrealized_pnl_eur < 0 ? "neg" : ""));
 
       const iconMap = { crypto: "🪙", stocks: "📈", us_stocks: "🇺🇸", commodities: "🥇", etfs: "📊", fx: "💱" };
+      const shortTitleMap = { crypto: "Cripto", stocks: "Azioni EU", us_stocks: "Azioni USA", commodities: "Materie Prime", etfs: "ETF EUR" };
       document.getElementById("earn-sections-grid").innerHTML = (e.sections || []).map((s) => `
         <div class="sec-card">
           <div class="sec-card-top">
-            <strong>${iconMap[s.key] || "💰"} ${s.title}</strong>
+            <strong title="${s.title}">${iconMap[s.key] || "💰"} ${shortTitleMap[s.key] || s.title}</strong>
             <span class="pill ${s.is_real ? "live" : "wait"}">${s.badge}</span>
           </div>
           <div class="sec-row">
@@ -1711,7 +1722,7 @@
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Posizione aperta</span>
-            <strong class="mono">${s.open_asset}</strong>
+            <strong class="mono" title="${s.open_asset}">${s.open_asset}</strong>
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Valore / P&amp;L live</span>
