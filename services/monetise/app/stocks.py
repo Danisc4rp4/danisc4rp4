@@ -1397,12 +1397,36 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             continue
         if not dip_cands:
             continue
-        # Consult Gemma Trading Brain before buying (can pick best of top-3 or WAIT veto)
+        qty_prec = int(cat_cfg["qty_prec"])
+        factor = 10 ** qty_prec
+        t2_lot = load_strategy_params()["t212"]["target_lot_eur"]
+        max_cap = min(MAX_STOCK_ORDER_EUR, float(cash) - 0.05) if cash is not None else MAX_STOCK_ORDER_EUR
+        lot = min(max_cap, max(1.05, round(max(float(lot_eur), t2_lot), 2)))
+
+        # Pre-filter to strictly affordable candidates (use floor when ceil exceeds €2.00 cap, so €20+ stocks buy cleanly!)
+        affordable_cands: List[Dict[str, Any]] = []
+        for cand in dip_cands[:6]:
+            price_eur = float(cand["price"])
+            if price_eur <= 0:
+                continue
+            qty = math.ceil(((lot + 0.01) / price_eur) * factor) / factor
+            est_cost = round(qty * price_eur, 2)
+            if est_cost > max_cap:
+                qty = math.floor((max_cap / price_eur) * factor) / factor
+                est_cost = round(qty * price_eur, 2)
+            if 1.02 <= est_cost <= max_cap and qty > 0:
+                c_copy = dict(cand)
+                c_copy["_order_qty"] = qty
+                affordable_cands.append(c_copy)
+        if not affordable_cands:
+            continue
+
+        # Consult Gemma Trading Brain ONLY on truly executable candidates
         brain_dec = await gemma_brain.evaluate_buy_candidates(
             pool,
             venue="t212",
             category=cat,
-            candidates=dip_cands[:3],
+            candidates=affordable_cands[:3],
             cash_eur=float(cash) if cash is not None else 0.0,
             open_symbols=[s["symbol"] for s in cat_slots],
         )
@@ -1410,19 +1434,10 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             continue
         chosen_sym = brain_dec.get("symbol")
         if chosen_sym:
-            dip_cands = sorted(dip_cands[:4], key=lambda c: 0 if c["symbol"] == chosen_sym else 1)
-        qty_prec = int(cat_cfg["qty_prec"])
-        factor = 10 ** qty_prec
-        for best in dip_cands[:4]:
+            affordable_cands = sorted(affordable_cands[:4], key=lambda c: 0 if c["symbol"] == chosen_sym else 1)
+        for best in affordable_cands[:4]:
             price_eur = float(best["price"])
-            t2_lot = load_strategy_params()["t212"]["target_lot_eur"]
-            lot = max(1.00, round(max(float(lot_eur), t2_lot), 2))
-            if cash is not None and lot > float(cash) - 0.08:
-                lot = max(1.05, round(float(cash) - 0.08, 2))
-            qty = math.ceil(((lot + 0.02) / price_eur) * factor) / factor
-            est_cost = round(qty * price_eur, 2)
-            if est_cost > MAX_STOCK_ORDER_EUR or (cash is not None and est_cost > float(cash) - 0.05):
-                continue
+            qty = float(best["_order_qty"])
             stock_market_state["last_auto_attempt_ts"] = now_ts
             res = await place_t212_market_order(best["t212"], qty, default_prec=qty_prec)
             if res.get("ok"):
