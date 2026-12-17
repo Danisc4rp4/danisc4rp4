@@ -19,7 +19,7 @@ STRATEGY_PARAMS_PATH = pathlib.Path(__file__).resolve().parent / "strategy_param
 STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
     # venue -> param -> (min_safe, max_safe, default)
     "t212": {
-        "target_lot_eur": (1.02, 2.00, 1.80),
+        "target_lot_eur": (1.02, 3.00, 2.00),
         "trail_drop_pct": (0.05, 0.80, 0.05),
         "universal_cent_drop_eur": (0.0, 0.10, 0.008),
         "min_green_pct": (0.05, 0.50, 0.10),
