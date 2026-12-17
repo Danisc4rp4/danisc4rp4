@@ -206,11 +206,11 @@ def evaluate_trailing_take_profit(
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(floor_eur, 4), "reason": "floor_lock",
             }
-        # 4. Universal €0.01 trailing stop even in loss (sells as soon as value drops by €0.01 from high-water mark)
+        # 4. Universal peak/200 (-0.5%) trailing stop in loss, armed once drawdown reaches at least -€0.01
         if universal_cent_drop_eur > 0 and exact_net_eur > 0:
             high_water = exact_net_eur if prev_peak <= 0 else max(prev_peak, exact_net_eur)
-            cent_floor = max(0.0, high_water - universal_cent_drop_eur)
-            if prev_peak > 0 and exact_net_eur <= cent_floor:
+            cent_floor = max(0.0, high_water - (high_water / 200.0))
+            if prev_peak > 0 and exact_net_eur <= start_eur - 0.01 and exact_net_eur <= cent_floor:
                 return {
                     "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
                     "new_peak_eur": round(high_water, 4), "new_peak_net_eur": round(high_water, 4),
