@@ -687,10 +687,11 @@
                 <th>Data / Ora</th>
                 <th>Sezione</th>
                 <th>Asset</th>
-                <th>Ingresso → Uscita</th>
-                <th>Prezzo</th>
-                <th>Fee</th>
-                <th>Verifica Trailing TP</th>
+                <th>Speso (acquisto)</th>
+                <th>Prezzo iniziale</th>
+                <th>Costo vendita (Fee)</th>
+                <th>Rientrato totale</th>
+                <th class="tech-only">Verifica Trailing TP</th>
                 <th>Incasso Netto</th>
               </tr>
             </thead>
@@ -1766,24 +1767,29 @@
       const tbody = document.getElementById("earn-history-tbody");
       const rows = e.history || [];
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);text-align:center;padding:1.2rem">Nessun ciclo ancora registrato nello storico.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" style="color:var(--muted);text-align:center;padding:1.2rem">Nessun ciclo ancora registrato nello storico.</td></tr>`;
       } else {
         tbody.innerHTML = rows.map((r) => {
           const m = String(r.note || "").match(/Picco €([0-9.]+) → Inversione -([0-9.]+)%/);
           const tpCell = m
             ? `<span class="mono" style="font-size:0.78rem;color:var(--cyan)">Picco €${m[1]} → <strong>-${m[2]}%</strong></span>`
             : `<span style="font-size:0.76rem;color:var(--muted)">—</span>`;
-          const pGain = Number(r.price_gain_eur ?? r.gain_eur ?? 0);
-          const feeV = Number(r.fee_eur || 0);
+          const initPrice = Number(r.initial_price_eur ?? r.start_eur ?? 0);
+          const sellFee = Number(r.sell_fee_eur ?? 0);
+          const totFee = Number(r.fee_eur ?? 0);
+          const feeLabel = totFee > 0
+            ? `-€${totFee.toFixed(2)}` + (sellFee > 0 && sellFee < totFee ? ` <span style="font-size:0.72rem;opacity:0.75">(vend. €${sellFee.toFixed(2)})</span>` : "")
+            : "€0.00";
           return `
           <tr>
             <td class="mono" style="color:var(--muted)">${new Date(r.closed_at).toLocaleString("it-IT")}</td>
             <td><strong>${iconMap[r.section] || ""} ${r.venue}</strong></td>
             <td><strong>${r.asset}</strong></td>
-            <td class="mono">€${r.start_eur.toFixed(2)} → €${r.exit_eur.toFixed(2)}</td>
-            <td class="mono ${pGain > 0 ? "pos" : (pGain < 0 ? "neg" : "")}">${fmtSigned(pGain)}</td>
-            <td class="mono" style="color:${feeV > 0 ? "var(--amber)" : "var(--muted)"}">${feeV > 0 ? "-€" + feeV.toFixed(2) : "€0.00"}</td>
-            <td>${tpCell}</td>
+            <td class="mono"><strong>€${r.start_eur.toFixed(2)}</strong></td>
+            <td class="mono" style="color:var(--muted)">€${initPrice.toFixed(2)}</td>
+            <td class="mono" style="color:${totFee > 0 ? "var(--amber)" : "var(--muted)"}">${feeLabel}</td>
+            <td class="mono"><strong>€${r.exit_eur.toFixed(2)}</strong></td>
+            <td class="tech-only">${tpCell}</td>
             <td class="mono ${r.gain_eur >= 0 ? "pos" : "neg"}"><strong>${fmtSigned(r.gain_eur)}</strong></td>
           </tr>
         `;
