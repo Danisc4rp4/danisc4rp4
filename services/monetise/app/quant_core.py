@@ -21,6 +21,7 @@ STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
     "t212": {
         "target_lot_eur": (1.02, 2.00, 1.80),
         "trail_drop_pct": (0.05, 0.80, 0.05),
+        "universal_cent_drop_eur": (0.0, 0.10, 0.008),
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.0),
         "additional_lot_drop_pct": (1.5, 6.0, 2.0),
@@ -31,6 +32,7 @@ STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
     "kraken": {
         "target_lot_eur": (2.30, 3.50, 2.90),
         "trail_drop_pct": (0.05, 0.80, 0.05),
+        "universal_cent_drop_eur": (0.0, 0.10, 0.008),
         "min_green_pct": (0.05, 0.50, 0.10),
         "max_chase_pct": (2.0, 6.0, 4.5),
         "additional_lot_drop_pct": (2.0, 8.0, 4.0),
@@ -41,6 +43,7 @@ STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
     "wise": {
         "target_lot_eur": (1.00, 3.00, 1.00),
         "trail_drop_pct": (0.05, 0.80, 0.05),
+        "universal_cent_drop_eur": (0.0, 0.10, 0.008),
         "breakeven_exit_hours": (24.0, 720.0, 24.0),
         "stop_loss_pct": (2.0, 15.0, 10.0),
         "news_stop_loss_pct": (1.5, 10.0, 8.0),
@@ -150,6 +153,7 @@ def evaluate_trailing_take_profit(
     stop_loss_pct: float = 0.0,
     news_stop_loss_pct: float = 0.0,
     news_score: float = 0.0,
+    universal_cent_drop_eur: float = 0.0,
 ) -> Dict[str, Any]:
     """Shared Trailing Take-Profit + Time-Stop Breakeven + Dual Smart Stop-Loss engine:
     - Emergency Stop-Loss: if net drawdown >= `stop_loss_pct` (e.g. -10% stocks, -15% crypto), cut loss.
@@ -200,6 +204,21 @@ def evaluate_trailing_take_profit(
                 "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": False,
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(floor_eur, 4), "reason": "floor_lock",
+            }
+        # 4. Universal 1-cent trailing stop even in loss (e.g. -€0.20 sells before dropping to -€0.21)
+        if universal_cent_drop_eur > 0 and exact_net_eur > 0:
+            high_water = exact_net_eur if prev_peak <= 0 else max(prev_peak, exact_net_eur)
+            cent_floor = max(0.0, high_water - universal_cent_drop_eur)
+            if prev_peak > 0 and exact_net_eur <= cent_floor:
+                return {
+                    "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
+                    "new_peak_eur": round(high_water, 4), "new_peak_net_eur": round(high_water, 4),
+                    "trailing_floor_eur": round(cent_floor, 4), "reason": "cent_drop_stop",
+                }
+            return {
+                "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
+                "new_peak_eur": round(high_water, 4), "new_peak_net_eur": round(high_water, 4),
+                "trailing_floor_eur": round(cent_floor, 4), "reason": "waiting",
             }
         return {
             "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,

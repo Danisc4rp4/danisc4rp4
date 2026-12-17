@@ -677,6 +677,7 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             stop_loss_pct=kr_p["stop_loss_pct"],
             news_stop_loss_pct=kr_p["news_stop_loss_pct"],
             news_score=float(kr_news["score"]),
+            universal_cent_drop_eur=kr_p["universal_cent_drop_eur"],
         )
         if tp["new_peak_net_eur"] > mem_peak:
             crypto_market_state["slot_peaks"][peak_key] = tp["new_peak_net_eur"]

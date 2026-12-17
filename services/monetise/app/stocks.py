@@ -813,6 +813,7 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 stop_loss_pct=t2_p["stop_loss_pct"],
                 news_stop_loss_pct=t2_p["news_stop_loss_pct"],
                 news_score=float(sl_news["score"]),
+                universal_cent_drop_eur=t2_p["universal_cent_drop_eur"],
             )
             stats = _empirical_hit_stats(hist, target_p, "gte")
             # For partial sells on Trading 212, BOTH sold value and remaining position must be >= €1.01 (avoids HTTP 400 min-value-exceeded!)
@@ -1240,7 +1241,7 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
     live_slots = _build_live_slots()
     for sl in live_slots:
         pkey = sl.get("peak_key") or sl["symbol"]
-        if sl["trailing_armed"] and sl["peak_net_eur"] > float(stock_market_state["slot_peaks"].get(pkey, 0.0)):
+        if sl["peak_net_eur"] > float(stock_market_state["slot_peaks"].get(pkey, 0.0)):
             await _save_slot_peak(pool, pkey, sl["peak_net_eur"])
             if sl.get("lot_id"):
                 async with pool.acquire() as conn:
@@ -1255,7 +1256,7 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                 if sl.get("lot_id"):
                     async with pool.acquire() as conn:
                         await conn.execute("UPDATE monetise_lots SET status = 'CLOSED', closed_at = NOW() WHERE id = $1", int(sl["lot_id"]))
-                gain = round(max(0.01, sl["ppl_eur"] if sl["ppl_eur"] >= 0.01 else (sl["current_value_eur"] - sl["start_eur"])), 2)
+                gain = round(sl["ppl_eur"] if sl.get("ppl_eur") is not None else (sl["current_value_eur"] - sl["start_eur"]), 2)
                 exit_eur = round(sl["start_eur"] + gain, 2)
                 peak_eur = max(float(sl.get("peak_net_eur") or 0.0), float(sl.get("exact_value_eur") or exit_eur))
                 drop_pct = ((peak_eur - float(sl.get("exact_value_eur") or exit_eur)) / peak_eur * 100.0) if peak_eur > 0 else 0.0
