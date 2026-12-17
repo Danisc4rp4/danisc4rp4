@@ -2,6 +2,7 @@ import asyncio
 import base64
 import datetime as dt
 import json
+import logging
 import math
 import os
 from typing import Any, Dict, List
@@ -12,6 +13,8 @@ except Exception:
 
 import asyncpg
 import httpx
+
+logger = logging.getLogger("monetise.stocks")
 
 from . import gemma_brain
 from .news_sentiment import get_news_signal
