@@ -670,7 +670,7 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             exact_net_eur=exact_net_now,
             start_eur=start_eur,
             peak_net_eur=prev_peak,
-            min_net_buffer_eur=0.015,
+            min_net_buffer_eur=0.01,
             trail_drop_pct=kr_p["trail_drop_pct"],
             hours_held=hours_held,
             breakeven_exit_hours=kr_p["breakeven_exit_hours"],
