@@ -817,8 +817,10 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
             )
             stats = _empirical_hit_stats(hist, target_p, "gte")
             # For partial sells on Trading 212, BOTH sold value and remaining position must be >= €1.01 (avoids HTTP 400 min-value-exceeded!)
+            # If individual lot or remaining value is < €1.01, flag sell_all_symbol=True so we close the full combined position cleanly!
             rem_val = (total_broker_qty - qty) * cur_p
             can_sell_partial = (not multi) or (exact_val >= 1.01 and rem_val >= 1.01)
+            sell_all_symbol = bool(multi and tp["should_sell"] and not can_sell_partial and (total_broker_qty * cur_p) >= 1.01)
 
             slots.append({
                 "lot_id": lt.get("id"),
@@ -828,6 +830,8 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 "name": f"{meta['name']} #{idx_lot}" if multi else meta["name"],
                 "category": pos_cat,
                 "shares": round(qty, 6),
+                "total_broker_qty": round(total_broker_qty, 6),
+                "sell_all_symbol": sell_all_symbol,
                 "entry_price": round(avg_p, 4),
                 "live_price": round(cur_p, 4),
                 "target_price": target_p,
@@ -840,7 +844,7 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 "pnl_pct": pnl_pct,
                 "progress_pct": 100 if tp["armed"] else progress,
                 "trailing_armed": tp["armed"],
-                "should_sell": bool(tp["should_sell"] and can_sell_partial),
+                "should_sell": bool(tp["should_sell"] and (can_sell_partial or sell_all_symbol)),
                 "sell_reason": tp.get("reason"),
                 "age_hours": round(hours_held, 2),
                 "news_score": float(sl_news["score"]),
@@ -1250,19 +1254,33 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             if not is_market_open(str(sl.get("category", "stocks"))):
                 continue
             stock_market_state["last_auto_attempt_ts"] = now_ts
-            res = await place_t212_market_order(sl["t212_ticker"], -sl["shares"])
+            sell_all = bool(sl.get("sell_all_symbol"))
+            sell_qty = float(sl.get("total_broker_qty") or sl["shares"]) if sell_all else float(sl["shares"])
+            res = await place_t212_market_order(sl["t212_ticker"], -sell_qty)
             if res.get("ok"):
-                await _clear_slot_peak(pool, pkey)
-                if sl.get("lot_id"):
+                if sell_all:
+                    same_sym = [x for x in live_slots if x["symbol"] == sl["symbol"]]
+                    for x in same_sym:
+                        await _clear_slot_peak(pool, x.get("peak_key") or x["symbol"])
                     async with pool.acquire() as conn:
-                        await conn.execute("UPDATE monetise_lots SET status = 'CLOSED', closed_at = NOW() WHERE id = $1", int(sl["lot_id"]))
-                gain = round(sl["ppl_eur"] if sl.get("ppl_eur") is not None else (sl["current_value_eur"] - sl["start_eur"]), 2)
-                exit_eur = round(sl["start_eur"] + gain, 2)
+                        await conn.execute("UPDATE monetise_lots SET status = 'CLOSED', closed_at = NOW() WHERE venue = 't212' AND symbol = $1 AND status = 'OPEN'", sl["symbol"])
+                    tot_start = round(sum(float(x["start_eur"]) for x in same_sym), 2)
+                    tot_curr = round(sum(float(x["current_value_eur"]) for x in same_sym), 2)
+                    gain = round(tot_curr - tot_start, 2)
+                    exit_eur = tot_curr
+                    start_for_hist = tot_start
+                else:
+                    await _clear_slot_peak(pool, pkey)
+                    if sl.get("lot_id"):
+                        async with pool.acquire() as conn:
+                            await conn.execute("UPDATE monetise_lots SET status = 'CLOSED', closed_at = NOW() WHERE id = $1", int(sl["lot_id"]))
+                    gain = round(sl["ppl_eur"] if sl.get("ppl_eur") is not None else (sl["current_value_eur"] - sl["start_eur"]), 2)
+                    exit_eur = round(sl["start_eur"] + gain, 2)
+                    start_for_hist = sl["start_eur"]
                 peak_eur = max(float(sl.get("peak_net_eur") or 0.0), float(sl.get("exact_value_eur") or exit_eur))
                 drop_pct = ((peak_eur - float(sl.get("exact_value_eur") or exit_eur)) / peak_eur * 100.0) if peak_eur > 0 else 0.0
                 msg = (
-                    f"🎉 Vendita Trailing TP su {env_label}: {sl['name']} ({sl['symbol']}) → €{exit_eur:.2f} (+€{gain:.2f} netti) "
-                    f"· Picco €{peak_eur:.3f} → Inversione -{drop_pct:.2f}%!"
+                    f"{'🎉' if gain >= 0 else '🛑'} Vendita ({sl.get('sell_reason') or 'TP'}) su {env_label}: {sl['name']} ({sl['symbol']}) → €{exit_eur:.2f} ({gain:+.2f}€ netti)!"
                 )
                 async with pool.acquire() as conn:
                     await conn.execute(
@@ -1280,7 +1298,7 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                         INSERT INTO monetise_cycle_history (section, venue, asset, start_eur, exit_eur, gain_eur, note)
                         VALUES ($1, $2, $3, $4, $5, $6, $7)
                         """,
-                        sl.get("category", "stocks"), env_label, f"{sl['name']} ({sl['symbol']})", sl["start_eur"], exit_eur, gain, msg,
+                        sl.get("category", "stocks"), env_label, f"{sl['name']} ({sl['symbol']})", start_for_hist, exit_eur, gain, msg,
                     )
                 asyncio.create_task(
                     gemma_brain.record_trade_lesson(
