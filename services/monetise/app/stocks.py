@@ -1495,7 +1495,7 @@ async def sync_t212_valid_tickers() -> None:
     try:
         async with httpx.AsyncClient(timeout=25.0) as client:
             r = await client.get(
-                f"{T212_BASE_URL}/equity/metadata/instruments",
+                f"{TRADING212_BASE}/equity/metadata/instruments",
                 headers={"Authorization": auth},
             )
             if r.status_code == 200:
