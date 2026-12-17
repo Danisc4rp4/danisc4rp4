@@ -1248,6 +1248,21 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
         if sl["should_sell"]:
             if not is_market_open(str(sl.get("category", "stocks"))):
                 continue
+            est_gain = round(float(sl.get("exact_value_eur") or sl["current_value_eur"]) - float(sl["start_eur"]), 2)
+            sell_dec = await gemma_brain.evaluate_sell_candidate(
+                pool,
+                venue="t212",
+                category=str(sl.get("category", "stocks")),
+                symbol=str(sl["symbol"]),
+                name=str(sl["name"]),
+                gain_eur=est_gain,
+                pnl_pct=float(sl.get("pnl_pct") or 0.0),
+                exit_reason=str(sl.get("sell_reason") or "trailing_tp"),
+                hold_hours=sl.get("age_hours"),
+                news_score=float(sl.get("news_score") or 0.0),
+            )
+            if sell_dec.get("action") == "HOLD_SELL":
+                continue
             stock_market_state["last_auto_attempt_ts"] = now_ts
             res = await place_t212_market_order(sl["t212_ticker"], -sl["shares"])
             if res.get("ok"):
