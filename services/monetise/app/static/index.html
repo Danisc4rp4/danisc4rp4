@@ -1789,13 +1789,13 @@
             <td class="mono" style="color:var(--muted)">${new Date(r.closed_at).toLocaleString("it-IT")}</td>
             <td><strong>${iconMap[r.section] || ""} ${r.venue}</strong></td>
             <td><strong>${r.asset}</strong></td>
-            <td class="mono">€${buyPrice.toFixed(2)}</td>
-            <td class="mono" style="color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "€" + buyFee.toFixed(2) : "€0.00"}</td>
-            <td class="mono"><strong>€${r.start_eur.toFixed(2)}</strong></td>
-            <td class="mono">€${sellPrice.toFixed(2)}</td>
-            <td class="mono" style="color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(2) : "€0.00"}</td>
-            <td class="mono"><strong>€${r.exit_eur.toFixed(2)}</strong></td>
-            <td class="mono ${r.gain_eur >= 0 ? "pos" : "neg"}"><strong>${fmtSigned(r.gain_eur)}</strong></td>
+            <td class="mono" style="white-space:nowrap">-€${buyPrice.toFixed(2)}</td>
+            <td class="mono" style="white-space:nowrap;color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "-€" + buyFee.toFixed(2) : "€0.00"}</td>
+            <td class="mono" style="white-space:nowrap"><strong>-€${r.start_eur.toFixed(2)}</strong></td>
+            <td class="mono" style="white-space:nowrap">+€${sellPrice.toFixed(2)}</td>
+            <td class="mono" style="white-space:nowrap;color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(2) : "€0.00"}</td>
+            <td class="mono" style="white-space:nowrap"><strong>+€${r.exit_eur.toFixed(2)}</strong></td>
+            <td class="mono ${r.gain_eur >= 0 ? "pos" : "neg"}" style="white-space:nowrap"><strong>${fmtSigned(r.gain_eur)}</strong></td>
           </tr>
         `;
         }).join("");
@@ -2248,19 +2248,19 @@
           <div class="slot-group-lbl">I tuoi soldi</div>
           <div class="sec-row">
             <span style="color:var(--muted)">Prezzo acq.</span>
-            <strong class="mono">€${buyPriceLot.toFixed(2)}</strong>
+            <strong class="mono">-€${buyPriceLot.toFixed(2)}</strong>
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Fee acq.</span>
-            <strong class="mono" style="color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">€${buyFee.toFixed(2)}</strong>
+            <strong class="mono" style="color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "-€" + buyFee.toFixed(2) : "€0.00"}</strong>
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Tot. speso</span>
-            <strong class="mono">€${startE.toFixed(2)}</strong>
+            <strong class="mono">-€${startE.toFixed(2)}</strong>
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Prezzo vend. ora</span>
-            <strong class="mono">€${sellPriceLot.toFixed(2)}</strong>
+            <strong class="mono">+€${sellPriceLot.toFixed(2)}</strong>
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Fee vend.</span>
@@ -2268,12 +2268,12 @@
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Tot. se vendi ora</span>
-            <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
+            <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row">
             <span style="color:var(--muted)">Prezzo acquisto</span>
-            <strong class="mono">${_fmtUnitEur(entryUnit)}</strong>
+            <strong class="mono">-${_fmtUnitEur(entryUnit)}</strong>
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Prezzo ora</span>
@@ -2281,7 +2281,7 @@
           </div>
           <div class="sec-row" title="${minSellTitle}">
             <span style="color:var(--muted)">${minSellLabel}</span>
-            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--amber)"}">${_fmtUnitEur(minSellUnit)}</strong>
+            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--amber)"}">+${_fmtUnitEur(minSellUnit)}</strong>
           </div>
           ${simpleMsg}
           ${trailNote}
