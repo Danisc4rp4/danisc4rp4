@@ -2335,27 +2335,14 @@
 
       const decHtml = decisions.length ? decisions.map(d => {
         const isBuy = d.action === "BUY";
-        const isSell = d.action === "SELL";
-        const isHoldSell = d.action === "HOLD_SELL";
         const isUnblock = d.action === "UNBLOCK";
         const assetLabel = _humanAssetName(d.symbol);
         const catLabel = _humanCategory(d.category);
-        const g = d.gain_eur;
-        const gFmt = (g !== null && g !== undefined) ? ` (${Number(g) >= 0 ? "+" : ""}€${Number(g).toFixed(2)})` : "";
         let badgeStyle = "background:rgba(245,158,11,0.14);color:#fbbf24;border:1px solid rgba(245,158,11,0.35);";
         let actionTitle = `⏸️ Acquisto bloccato — ${assetLabel}`;
         if (isBuy) {
           badgeStyle = "background:rgba(16,185,129,0.16);color:#34d399;border:1px solid rgba(16,185,129,0.35);";
           actionTitle = `✅ Compra ${assetLabel}`;
-        } else if (isSell) {
-          const isLoss = g !== null && g !== undefined && Number(g) < 0;
-          badgeStyle = isLoss
-            ? "background:rgba(244,63,94,0.16);color:#fda4af;border:1px solid rgba(244,63,94,0.4);"
-            : "background:rgba(56,189,248,0.16);color:#7dd3fc;border:1px solid rgba(56,189,248,0.4);";
-          actionTitle = `${isLoss ? "🛑" : "💰"} Venduto ${assetLabel}${gFmt}`;
-        } else if (isHoldSell) {
-          badgeStyle = "background:rgba(234,179,8,0.16);color:#fde047;border:1px solid rgba(234,179,8,0.4);";
-          actionTitle = `🛡️ Vendita bloccata — ${assetLabel}${gFmt}`;
         } else if (isUnblock) {
           badgeStyle = "background:rgba(139,92,246,0.18);color:#c4b5fd;border:1px solid rgba(139,92,246,0.4);";
           actionTitle = `🔓 Sblocca ${assetLabel} (libera spazio)`;
@@ -2398,24 +2385,14 @@
             <div class="kpi-sub">Titoli scelti da Gemma</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">💰 Vendite approvate</div>
-            <div class="kpi-val mono" style="color:var(--cyan)">${stats.sells_logged || 0}</div>
-            <div class="kpi-sub">Vendite confermate da Gemma</div>
-          </div>
-          <div class="kpi-card">
             <div class="kpi-label">⏸️ Acquisti bloccati</div>
             <div class="kpi-val mono" style="color:var(--amber)">${stats.wait_vetoes}</div>
             <div class="kpi-sub">Fermati perché rischiosi</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">🛡️ Vendite bloccate</div>
-            <div class="kpi-val mono" style="color:#fde047">${stats.sell_vetoes || 0}</div>
-            <div class="kpi-sub">Tenute per guadagnare di più</div>
-          </div>
-          <div class="kpi-card">
             <div class="kpi-label">📚 Esperienze ricordate</div>
             <div class="kpi-val mono">${stats.lessons_count}</div>
-            <div class="kpi-sub">Imparate da acquisti e vendite</div>
+            <div class="kpi-sub">Imparate dai trade passati</div>
           </div>
         </div>
 
@@ -2437,9 +2414,9 @@
         </section>
 
         <section class="card" style="margin-bottom:1rem">
-          <h2 style="margin:0 0 0.25rem">🎯 Ultime scelte (acquisti e vendite)</h2>
+          <h2 style="margin:0 0 0.25rem">🎯 Ultime scelte di acquisto</h2>
           <p style="margin:0 0 0.85rem;font-size:0.82rem;color:var(--muted)">
-            Qui vedi sia gli acquisti decisi da Gemma (<strong>Compra / Aspetta</strong>) sia l'analisi critica di ogni <strong>vendita chiusa</strong>.
+            Gemma decide gli acquisti (<strong>Compra</strong> o <strong>Aspetta</strong>); le vendite sono 100% automatiche e istantanee.
           </p>
           <div style="display:flex;flex-direction:column;gap:0.65rem">${decHtml}</div>
         </section>
