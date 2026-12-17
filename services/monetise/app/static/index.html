@@ -214,7 +214,7 @@
       min-width: 0;
     }
     .sec-card.slot-card {
-      min-height: 335px;
+      min-height: 410px;
     }
     .slot-group-lbl {
       font-size: 0.66rem;
@@ -2177,9 +2177,14 @@
       const cat = String(s.category || "crypto");
       const isCrypto = cat === "crypto";
       const isUs = cat === "us_stocks";
-      const estFeeEur = isCrypto
-        ? (startE * 0.0040 + currE * 0.0025)
-        : (isUs ? ((startE + currE) * 0.0015) : 0);
+      const buyFee = isCrypto
+        ? Number((startE * 0.0040).toFixed(2))
+        : (isUs ? Number((startE * 0.0015).toFixed(2)) : 0);
+      const sellFee = isCrypto
+        ? Number((currE * 0.0025).toFixed(2))
+        : (isUs ? Number((currE * 0.0015).toFixed(2)) : 0);
+      const buyPriceLot = Math.max(0, Number((startE - buyFee).toFixed(2)));
+      const sellPriceLot = Number((currE + sellFee).toFixed(2));
       const feeSuffix = isCrypto ? " incl. fee" : "";
       const mh = latestState && latestState.market_hours;
       const isMarketOpen = isCrypto
@@ -2242,15 +2247,27 @@
           </div>
           <div class="slot-group-lbl">I tuoi soldi</div>
           <div class="sec-row">
-            <span style="color:var(--muted)">Speso per comprare</span>
+            <span style="color:var(--muted)">Prezzo acq.</span>
+            <strong class="mono">€${buyPriceLot.toFixed(2)}</strong>
+          </div>
+          <div class="sec-row">
+            <span style="color:var(--muted)">Fee acq.</span>
+            <strong class="mono" style="color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">€${buyFee.toFixed(2)}</strong>
+          </div>
+          <div class="sec-row">
+            <span style="color:var(--muted)">Tot. speso</span>
             <strong class="mono">€${startE.toFixed(2)}</strong>
           </div>
           <div class="sec-row">
-            <span style="color:var(--muted)">Commissioni (fee)</span>
-            <strong class="mono" style="color:${estFeeEur >= 0.005 ? "var(--amber)" : "var(--muted)"}">${estFeeEur >= 0.005 ? "-€" + estFeeEur.toFixed(2) : "€0.00"}</strong>
+            <span style="color:var(--muted)">Prezzo vend. ora</span>
+            <strong class="mono">€${sellPriceLot.toFixed(2)}</strong>
           </div>
           <div class="sec-row">
-            <span style="color:var(--muted)">Se vendi ora incassi</span>
+            <span style="color:var(--muted)">Fee vend.</span>
+            <strong class="mono" style="color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(2) : "€0.00"}</strong>
+          </div>
+          <div class="sec-row">
+            <span style="color:var(--muted)">Tot. se vendi ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
