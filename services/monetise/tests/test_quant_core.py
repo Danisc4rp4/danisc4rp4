@@ -139,19 +139,32 @@ def test_can_open_additional_lot_grid_rules():
     assert not can_open_additional_lot(9.70, [10.0], min_drop_pct=4.0, max_lots_per_symbol=2)
     assert can_open_additional_lot(9.50, [10.0], min_drop_pct=4.0, max_lots_per_symbol=2)
 
-def test_empirical_hit_stats_empty_series():
-    # Test with an empty series
-    series = []
-    target = 1.0
-    direction = "gte"
-    expected_result = {
-        "hits_90d": 0,
-        "total_days": 0,
-        "hit_rate_pct": 0,
-        "est_days": None
-    }
-    actual_result = empirical_hit_stats(series, target, direction)
-    assert actual_result == expected_result
+def test_universal_half_next_cent_stop():
+    # ING example: start=1.11, high-water=1.0382 (pnl -0.0718 -> displayed -0.07, next cent -0.08)
+    # Distance to -0.08 is €0.0082 -> 50% = €0.0041 -> floor = 1.0341
+    res_wait = evaluate_trailing_take_profit(
+        start_eur=1.11, exact_net_eur=1.0350, peak_net_eur=1.0382,
+        universal_cent_drop_eur=0.008,
+    )
+    assert not res_wait["should_sell"]
+    assert res_wait["trailing_floor_eur"] == 1.0341
+
+    # Drops to 1.0340 (<= 1.0341) -> triggers cent_drop_stop before reaching -€0.0800!
+    res_sell = evaluate_trailing_take_profit(
+        start_eur=1.11, exact_net_eur=1.0340, peak_net_eur=1.0382,
+        universal_cent_drop_eur=0.008,
+    )
+    assert res_sell["should_sell"]
+    assert res_sell["reason"] == "cent_drop_stop"
+    assert res_sell["trailing_floor_eur"] == 1.0341
+
+    # Exact cent boundary: start=1.11, high-water=1.0400 (pnl -0.0700 -> next cent -0.0800, diff 0.01 -> 50% = 0.005)
+    res_exact = evaluate_trailing_take_profit(
+        start_eur=1.11, exact_net_eur=1.0350, peak_net_eur=1.0400,
+        universal_cent_drop_eur=0.008,
+    )
+    assert res_exact["should_sell"]
+    assert res_exact["trailing_floor_eur"] == 1.0350
 
 
 def test_empirical_hit_stats_empty_series():
