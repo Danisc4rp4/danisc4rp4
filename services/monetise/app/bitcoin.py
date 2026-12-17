@@ -1288,6 +1288,21 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
     sell_slot = next((s for s in live_slots if s.get("trailing_should_sell") and not open_by_sym.get(s["symbol"])), None)
     if sell_slot:
         sym = sell_slot["symbol"]
+        est_gain = round(float(sell_slot.get("current_value_eur") or 0.0) - float(sell_slot.get("start_eur") or 0.0), 2)
+        sell_dec = await gemma_brain.evaluate_sell_candidate(
+            pool,
+            venue="kraken",
+            category="crypto",
+            symbol=str(sym),
+            name=str(sell_slot.get("name") or sym),
+            gain_eur=est_gain,
+            pnl_pct=float(sell_slot.get("pnl_pct") or 0.0),
+            exit_reason=str(sell_slot.get("sell_reason") or "trailing_tp"),
+            hold_hours=sell_slot.get("age_hours"),
+            news_score=float((get_news_signal(sym, "crypto") or {}).get("score") or 0.0),
+        )
+        if sell_dec.get("action") == "HOLD_SELL":
+            return {"executed": False, "reason": f"🛡️ Gemma HOLD_SELL su {sym}: {sell_dec.get('reasoning', '')}"}
         coin = crypto_market_state["coins"].get(sym)
         if not coin:
             return {"executed": False, "error": f"Coppia non trovata: {sym}"}
