@@ -206,17 +206,10 @@ def evaluate_trailing_take_profit(
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(floor_eur, 4), "reason": "floor_lock",
             }
-        # 4. Universal dynamic half-way-to-next-cent stop even in loss:
-        # Calculates the exact distance from the current high-water P&L to the next displayed cent down
-        # (e.g. -€0.0718 -> next cent -€0.0800, diff €0.0082 -> 50% = €0.0041 -> sells at -€0.0759 before -€0.08).
+        # 4. Universal €0.01 trailing stop even in loss (sells as soon as value drops by €0.01 from high-water mark)
         if universal_cent_drop_eur > 0 and exact_net_eur > 0:
             high_water = exact_net_eur if prev_peak <= 0 else max(prev_peak, exact_net_eur)
-            hw_pnl = high_water - start_eur
-            displayed_pnl_cent = math.floor(hw_pnl * 100.0 + 0.5) / 100.0
-            next_lower_pnl = round(displayed_pnl_cent - 0.01, 2)
-            dist_to_next_cent = max(0.002, hw_pnl - next_lower_pnl)
-            half_step = min(universal_cent_drop_eur, dist_to_next_cent * 0.5)
-            cent_floor = max(0.0, high_water - half_step)
+            cent_floor = max(0.0, high_water - universal_cent_drop_eur)
             if prev_peak > 0 and exact_net_eur <= cent_floor:
                 return {
                     "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
