@@ -698,8 +698,8 @@
                 <th>Sezione</th>
                 <th>Asset</th>
                 <th>Speso (acquisto)</th>
-                <th>Prezzo iniziale</th>
-                <th>Costo vendita (Fee)</th>
+                <th>Prezzo vendita</th>
+                <th>Commissioni (Fee)</th>
                 <th>Rientrato totale</th>
                 <th class="tech-only">Verifica Trailing TP</th>
                 <th>Incasso Netto</th>
@@ -1783,7 +1783,7 @@
           const tpCell = m
             ? `<span class="mono" style="font-size:0.78rem;color:var(--cyan)">Picco €${m[1]} → <strong>-${m[2]}%</strong></span>`
             : `<span style="font-size:0.76rem;color:var(--muted)">—</span>`;
-          const initPrice = Number(r.initial_price_eur ?? r.start_eur ?? 0);
+          const grossExit = Number(r.gross_exit_eur ?? r.exit_eur ?? 0);
           const sellFee = Number(r.sell_fee_eur ?? 0);
           const totFee = Number(r.fee_eur ?? 0);
           const feeLabel = totFee > 0
@@ -1795,7 +1795,7 @@
             <td><strong>${iconMap[r.section] || ""} ${r.venue}</strong></td>
             <td><strong>${r.asset}</strong></td>
             <td class="mono"><strong>€${r.start_eur.toFixed(2)}</strong></td>
-            <td class="mono" style="color:var(--muted)">€${initPrice.toFixed(2)}</td>
+            <td class="mono">€${grossExit.toFixed(2)}</td>
             <td class="mono" style="color:${totFee > 0 ? "var(--amber)" : "var(--muted)"}">${feeLabel}</td>
             <td class="mono"><strong>€${r.exit_eur.toFixed(2)}</strong></td>
             <td class="tech-only">${tpCell}</td>

@@ -1059,7 +1059,7 @@ async def get_earnings_dashboard(
                 "venue": r["venue"],
                 "asset": r["asset"],
                 "start_eur": round(s_v, 2),
-                "initial_price_eur": round(s_v - bf_v, 2),
+                "gross_exit_eur": round(e_v + sf_v, 2),
                 "exit_eur": round(e_v, 2),
                 "gain_eur": round(g_v, 2),
                 "buy_fee_eur": round(bf_v, 2),
