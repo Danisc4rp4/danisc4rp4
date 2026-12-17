@@ -943,15 +943,20 @@ async def get_earnings_dashboard(
             """
         )
 
-    def _cycle_fee_eur(section: str, start_v: float, exit_v: float, note: str) -> float:
+    def _cycle_fees_split(section: str, start_v: float, exit_v: float, note: str) -> tuple[float, float]:
         sec = str(section or "")
         if sec == "crypto":
-            if "LIMIT Maker" in str(note or ""):
-                return round(start_v * 0.0040 + exit_v * 0.0025, 4)
-            return round((start_v + exit_v) * 0.0040, 4)
+            buy_f = round(start_v * 0.0040, 4)
+            sell_rate = 0.0025 if "LIMIT Maker" in str(note or "") else 0.0040
+            sell_f = round(exit_v * sell_rate, 4)
+            return buy_f, sell_f
         if sec == "us_stocks":
-            return round((start_v + exit_v) * 0.0015, 4)
-        return 0.0
+            return round(start_v * 0.0015, 4), round(exit_v * 0.0015, 4)
+        return 0.0, 0.0
+
+    def _cycle_fee_eur(section: str, start_v: float, exit_v: float, note: str) -> float:
+        bf, sf = _cycle_fees_split(section, start_v, exit_v, note)
+        return round(bf + sf, 4)
 
     fx_slots = list(gp.get("slots") or []) + list(gp.get("parked_slots") or [])
     st_slots = list(sp.get("slots") or []) + list(sp.get("parked_slots") or [])
@@ -1044,7 +1049,8 @@ async def get_earnings_dashboard(
         s_v = float(r["start_eur"] or 0.0)
         e_v = float(r["exit_eur"] or 0.0)
         g_v = float(r["gain_eur"] or 0.0)
-        f_v = _cycle_fee_eur(str(r["section"] or ""), s_v, e_v, str(r["note"] or ""))
+        bf_v, sf_v = _cycle_fees_split(str(r["section"] or ""), s_v, e_v, str(r["note"] or ""))
+        f_v = bf_v + sf_v
         history.append(
             {
                 "id": int(r["id"]),
@@ -1053,8 +1059,11 @@ async def get_earnings_dashboard(
                 "venue": r["venue"],
                 "asset": r["asset"],
                 "start_eur": round(s_v, 2),
+                "initial_price_eur": round(s_v - bf_v, 2),
                 "exit_eur": round(e_v, 2),
                 "gain_eur": round(g_v, 2),
+                "buy_fee_eur": round(bf_v, 2),
+                "sell_fee_eur": round(sf_v, 2),
                 "fee_eur": round(f_v, 2),
                 "price_gain_eur": round(g_v + f_v, 2),
                 "note": r["note"],
