@@ -206,11 +206,11 @@ def evaluate_trailing_take_profit(
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(floor_eur, 4), "reason": "floor_lock",
             }
-        # 4. Universal peak/200 (-0.5%) trailing stop in loss, armed once drawdown reaches at least -€0.01
+        # 4. Universal max/200 (-0.5%) trailing stop: sells whenever value drops by max/200 from high-water mark
         if universal_cent_drop_eur > 0 and exact_net_eur > 0:
             high_water = exact_net_eur if prev_peak <= 0 else max(prev_peak, exact_net_eur)
             cent_floor = max(0.0, high_water - (high_water / 200.0))
-            if prev_peak > 0 and exact_net_eur <= start_eur - 0.01 and exact_net_eur <= cent_floor:
+            if prev_peak > 0 and exact_net_eur <= cent_floor:
                 return {
                     "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
                     "new_peak_eur": round(high_water, 4), "new_peak_net_eur": round(high_water, 4),
@@ -231,10 +231,8 @@ def evaluate_trailing_take_profit(
     new_peak = max(prev_peak, exact_net_eur)
     proportional_mode = trail_drop_pct <= 0.06
     if proportional_mode:
-        # Proportional profit lock: allow 10% pullback of peak gain (locks 90% of peak profit)
-        peak_gain = max(0.0, new_peak - start_eur)
-        allowed_drop = max(0.003, peak_gain * 0.10)
-        trail_floor = max(floor_eur, new_peak - allowed_drop)
+        # Universal max/200 (-0.5%) trailing rule in profit as well
+        trail_floor = max(floor_eur, new_peak - (new_peak / 200.0))
     else:
         trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))
     # If this is a brand-new high (or just armed), let the rally run!

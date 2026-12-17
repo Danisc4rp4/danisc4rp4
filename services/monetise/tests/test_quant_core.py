@@ -140,7 +140,7 @@ def test_can_open_additional_lot_grid_rules():
     assert can_open_additional_lot(9.50, [10.0], min_drop_pct=4.0, max_lots_per_symbol=2)
 
 def test_universal_half_next_cent_stop():
-    # Universal peak/200 (-0.5%) stop armed at -€0.01:
+    # Universal max/200 (-0.5%) stop:
     # €3.00 lot, peak €3.00 -> drop = 3.00/200 = €0.015 -> floor €2.985
     res_wait = evaluate_trailing_take_profit(
         start_eur=3.00, exact_net_eur=2.99, peak_net_eur=3.00,
@@ -149,7 +149,7 @@ def test_universal_half_next_cent_stop():
     assert not res_wait["should_sell"]
     assert res_wait["trailing_floor_eur"] == 2.985
 
-    # Drops to €2.985 (<= floor AND <= start - €0.01) -> triggers cent_drop_stop!
+    # Drops to €2.985 -> triggers cent_drop_stop immediately!
     res_sell = evaluate_trailing_take_profit(
         start_eur=3.00, exact_net_eur=2.985, peak_net_eur=3.00,
         universal_cent_drop_eur=0.01,
@@ -158,30 +158,30 @@ def test_universal_half_next_cent_stop():
     assert res_sell["reason"] == "cent_drop_stop"
     assert res_sell["trailing_floor_eur"] == 2.985
 
-    # €1.10 lot, peak €1.10 -> drop = 1.10/200 = €0.0055 -> floor €1.0945,
-    # NOT triggered at €1.0940 because loss is only -€0.006 (< -€0.01)!
+    # €1.10 lot, peak €1.10 -> drop = 1.10/200 = €0.0055 -> floor €1.0945 -> triggers at €1.094!
     res_small = evaluate_trailing_take_profit(
         start_eur=1.10, exact_net_eur=1.094, peak_net_eur=1.10,
         universal_cent_drop_eur=0.01,
     )
-    assert not res_small["should_sell"]
+    assert res_small["should_sell"]
+    assert res_small["trailing_floor_eur"] == 1.0945
 
 
 def test_proportional_10pct_profit_lock():
-    # Bought at €2.00, peaked at €2.30 (+€0.30 gain) -> 10% pullback = €0.03 -> floor €2.27
+    # Universal max/200 in profit: bought €2.00, peaked €4.00 -> 4.00/200 = €0.02 -> floor €3.98
     res_hold = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.28, peak_net_eur=2.30, trail_drop_pct=0.05,
+        start_eur=2.00, exact_net_eur=3.99, peak_net_eur=4.00, trail_drop_pct=0.05,
     )
     assert res_hold["armed"] and not res_hold["should_sell"]
-    assert res_hold["trailing_floor_eur"] == 2.27
+    assert res_hold["trailing_floor_eur"] == 3.98
 
-    # Drops to €2.27 -> sells and locks 90% (+€0.27)!
+    # Drops to €3.98 -> sells and locks +€1.98!
     res_trigger = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.27, peak_net_eur=2.30, trail_drop_pct=0.05,
+        start_eur=2.00, exact_net_eur=3.98, peak_net_eur=4.00, trail_drop_pct=0.05,
     )
     assert res_trigger["should_sell"]
     assert res_trigger["reason"] == "trailing_trigger"
-    assert res_trigger["trailing_floor_eur"] == 2.27
+    assert res_trigger["trailing_floor_eur"] == 3.98
 
 
 def test_empirical_hit_stats_empty_series():

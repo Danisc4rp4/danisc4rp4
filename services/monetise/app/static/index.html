@@ -2306,13 +2306,9 @@
             <span style="color:var(--muted)">Netto ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
-          <div class="sec-row ${isLossArmed ? "stop-active-down" : (isTrailingProfit ? "stop-dimmed" : "")}" title="Stop minimo in perdita: attivo da -€0.01 con soglia -(picco_max / 200) = -€${lossDropE.toFixed(3)} (vende se il lotto scende a +€${lossFloorE.toFixed(3)})">
-            <span style="color:${isLossArmed ? "var(--amber)" : "var(--muted)"};font-weight:${isLossArmed ? "700" : "400"}">Stop perdita</span>
-            <strong class="mono" style="color:${isLossArmed ? "var(--amber)" : "var(--muted)"}">${isLossArmed ? `-€${lossDropE.toFixed(3)}` : "da -€0.01"}</strong>
-          </div>
-          <div class="sec-row ${isTrailingProfit ? "stop-active-up" : (isLossArmed ? "stop-dimmed" : "")}" title="Stop minimo in rialzo: si attiva da +€0.01, blinda il 90% del picco (vende se ritraccia del 10% del guadagno). ${isTrailingProfit ? 'Attivo: vende e incassa se scende a +€' + floorE.toFixed(3) + ' (guadagno blindato +€' + profitFloorDelta.toFixed(2) + ')' : 'Si attiva quando il netto raggiunge +€' + profitArmE.toFixed(2)}">
-            <span style="color:${isTrailingProfit ? "#6ee7b7" : "var(--muted)"};font-weight:${isTrailingProfit ? "700" : "400"}">Stop rialzo</span>
-            <strong class="mono" style="color:${isTrailingProfit ? "#6ee7b7" : "var(--muted)"}">${isTrailingProfit ? `+€${floorE.toFixed(3)}` : "da +€0.01"}</strong>
+          <div class="sec-row ${isTrailingProfit ? "stop-active-up" : "stop-active-down"}" title="Regola unica: vende subito se scende di max/200 (-€${(peakE / 200).toFixed(3)}) dal picco massimo +€${peakE.toFixed(3)} → soglia +€${floorE.toFixed(3)}">
+            <span style="color:${isTrailingProfit ? "#6ee7b7" : "var(--amber)"};font-weight:700">Vende a</span>
+            <strong class="mono" style="color:${isTrailingProfit ? "#6ee7b7" : "var(--amber)"}">+€${floorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-€${(peakE / 200).toFixed(3)})</span></strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row" title="Prezzo di 1 singola unità (azione/ETF/crypto) al momento dell'acquisto">
