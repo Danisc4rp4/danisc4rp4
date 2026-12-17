@@ -258,6 +258,11 @@
     .sec-row > span {
       flex-shrink: 0;
     }
+    .sec-row[title] > span {
+      cursor: help;
+      text-decoration: underline dotted rgba(148, 163, 184, 0.35);
+      text-underline-offset: 3px;
+    }
     .sec-row > strong {
       overflow: hidden;
       text-overflow: ellipsis;
@@ -2256,49 +2261,49 @@
             ${pillHtml}
           </div>
           <div class="slot-group-lbl">I tuoi soldi</div>
-          <div class="sec-row">
-            <span style="color:var(--muted)">Prezzo acq.</span>
+          <div class="sec-row" title="Valore dell'asset all'acquisto, esclusa la commissione del broker">
+            <span style="color:var(--muted)">Acquisto</span>
             <strong class="mono">-€${buyPriceLot.toFixed(2)}</strong>
           </div>
-          <div class="sec-row">
+          <div class="sec-row" title="Commissione pagata al broker al momento dell'acquisto">
             <span style="color:var(--muted)">Fee acq.</span>
             <strong class="mono" style="color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "-€" + buyFee.toFixed(2) : "€0.00"}</strong>
           </div>
-          <div class="sec-row">
+          <div class="sec-row" title="Totale uscito dal conto per aprire questo lotto (Acquisto + Fee acq.)">
             <span style="color:var(--muted)">Tot. speso</span>
             <strong class="mono">-€${startE.toFixed(2)}</strong>
           </div>
-          <div class="sec-row">
-            <span style="color:var(--muted)">Prezzo vend. ora</span>
+          <div class="sec-row" title="Valore lordo di mercato del lotto vendendo adesso (prima della commissione di vendita)">
+            <span style="color:var(--muted)">Vend. ora</span>
             <strong class="mono">+€${sellPriceLot.toFixed(2)}</strong>
           </div>
-          <div class="sec-row">
+          <div class="sec-row" title="Commissione stimata del broker al momento della vendita">
             <span style="color:var(--muted)">Fee vend.</span>
             <strong class="mono" style="color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(2) : "€0.00"}</strong>
           </div>
-          <div class="sec-row">
-            <span style="color:var(--muted)">Tot. se vendi ora</span>
+          <div class="sec-row" title="Totale netto che rientrerebbe sul conto vendendo adesso (Vend. ora − Fee vend.)">
+            <span style="color:var(--muted)">Netto ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
-          <div class="sec-row" title="Soglia minima di vendita in perdita (armata da -€0.01, picco/200)">
-            <span style="color:var(--muted)">Soglia min. (perdita)</span>
-            <strong class="mono" style="color:var(--amber)">+€${lossFloorE.toFixed(2)} <span style="font-size:0.73rem;opacity:0.85">(-${lossDropFmt})</span></strong>
+          <div class="sec-row" title="Soglia minima di vendita in perdita: si attiva da -€0.01 e vende automaticamente se il lotto scende di ${lossDropFmt} dal picco massimo (formula: picco / 200)">
+            <span style="color:var(--muted)">Stop min.</span>
+            <strong class="mono" style="color:var(--amber)">+€${lossFloorE.toFixed(2)}</strong>
           </div>
-          <div class="sec-row" title="Soglia di incasso in guadagno (10% di respiro dal picco massimo)">
-            <span style="color:var(--muted)">Incassa se scende a</span>
-            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--muted)"}">${isTrailingProfit ? `+€${floorE.toFixed(2)} <span style="font-size:0.73rem;opacity:0.85">(-${dropFmt})</span>` : `attivo da +€${profitArmE.toFixed(2)}`}</strong>
+          <div class="sec-row" title="Soglia di incasso in guadagno: una volta superato +€0.01 di profitto (da +€${profitArmE.toFixed(2)}), blinda il 90% del guadagno massimo e vende se ritraccia del 10% dal picco (${isTrailingProfit ? '-' + dropFmt : 'non ancora attivo'})">
+            <span style="color:var(--muted)">Incasso</span>
+            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--muted)"}">${isTrailingProfit ? `+€${floorE.toFixed(2)}` : `da +€${profitArmE.toFixed(2)}`}</strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
-          <div class="sec-row">
-            <span style="color:var(--muted)">Prezzo acquisto</span>
+          <div class="sec-row" title="Prezzo di 1 singola unità (azione/ETF/crypto) al momento dell'acquisto">
+            <span style="color:var(--muted)">Acquisto</span>
             <strong class="mono">-${_fmtUnitEur(entryUnit)}</strong>
           </div>
-          <div class="sec-row">
-            <span style="color:var(--muted)">Prezzo ora</span>
+          <div class="sec-row" title="Prezzo live attuale sul mercato di 1 singola unità">
+            <span style="color:var(--muted)">Ora</span>
             <strong class="mono" style="color:${priceTrendColor}">${_fmtUnitEur(liveUnit)}</strong>
           </div>
           <div class="sec-row" title="${minSellTitle}">
-            <span style="color:var(--muted)">${minSellLabel}</span>
+            <span style="color:var(--muted)">Min. vend.</span>
             <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--amber)"}">+${_fmtUnitEur(minSellUnit)}</strong>
           </div>
           ${simpleMsg}
