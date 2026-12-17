@@ -480,99 +480,6 @@ async def evaluate_section_deadlock(
     return decision
 
 
-async def evaluate_sell_candidate(
-    pool: asyncpg.Pool,
-    *,
-    venue: str,
-    category: str,
-    symbol: str,
-    name: str,
-    gain_eur: float,
-    pnl_pct: float,
-    exit_reason: str,
-    hold_hours: Optional[float] = None,
-    news_score: float = 0.0,
-) -> Dict[str, Any]:
-    """Let Gemma approve (SELL) or temporarily block (HOLD_SELL) a non-emergency sell signal."""
-    # Emergency stop-loss (-10%) and tight Trailing Take-Profit peak locks are NEVER delayed/vetoed
-    if exit_reason in ("emergency_stop_loss", "trailing_trigger", "floor_lock"):
-        return {"action": "SELL", "confidence": 100, "reasoning": f"Esecuzione immediata ({exit_reason}): proteggo ogni centesimo."}
-
-    cache_key = f"sell_eval:{venue}:{category}:{symbol}:{exit_reason}"
-    now = time.time()
-    cached = _decision_cache.get(cache_key)
-    if cached and (now - cached["ts"]) < 300:
-        return cached["decision"]
-
-    mem = await _fetch_recent_memory(pool, category)
-    hold_str = f"{hold_hours:.1f}h" if hold_hours is not None else "n/d"
-    prompt = (
-        "Sei Gemma, la mente trading di Monetise focalizzata sull'INCASSO NETTO.\n"
-        f"ORARIO & BORSE ADESSO: {_market_clock_line()}\n"
-        f"SEGNALE DI VENDITA su {name} ({symbol}) · Sezione: {category} ({venue})\n"
-        f"- Motivo trigger: {exit_reason} · Durata: {hold_str}\n"
-        f"- Risultato attuale se vendi ora: €{gain_eur:+.2f} ({pnl_pct:+.2f}%) · News score: {news_score:+.1f}\n\n"
-        f"TUE LEZIONI PASSATE:\n" + ("\n".join(f"- {l}" for l in mem["lessons"][:6]) or "- Nessuna") + "\n\n"
-        "DECISIONE:\n"
-        "- Rispondi SELL per confermare la vendita e mettere al sicuro il profitto (o chiudere a pareggio).\n"
-        "- Rispondi HOLD_SELL (blocca temporaneamente la vendita) SOLO se pensi chiaramente che il titolo possa ancora salire bene (news positive, profitto appena nato) o che vendere adesso sia prematuro.\n"
-        'Restituisci SOLO JSON valido: {"action": "SELL" | "HOLD_SELL", "confidence": 0-100, "reasoning": "spiegazione chiara in italiano max 150 caratteri"}'
-    )
-
-    try:
-        raw = await _ollama_chat_json(prompt, timeout_sec=35.0)
-        parsed = _extract_json_obj(raw)
-        action = str(parsed.get("action") or "SELL").strip().upper()
-        if action not in ("SELL", "HOLD_SELL"):
-            action = "SELL"
-        conf = max(0, min(100, int(round(float(parsed.get("confidence", 75))))))
-        reason = str(parsed.get("reasoning") or "").strip()[:220] or (
-            f"Confermo vendita {symbol} ({exit_reason})."
-            if action == "SELL"
-            else f"Blocco vendita {symbol}: margine di ulteriore salita."
-        )
-        decision = {"action": action, "confidence": conf, "reasoning": reason}
-        brain_runtime["last_thought_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    except Exception as exc:
-        logger.warning("Gemma sell eval failed (fail-silent -> SELL): %s: %s", type(exc).__name__, exc)
-        decision = {"action": "SELL", "confidence": 60, "reasoning": "Fallback quantitativo: confermo vendita."}
-
-    _decision_cache[cache_key] = {"ts": now, "decision": decision}
-
-    if decision["action"] == "HOLD_SELL":
-        try:
-            async with pool.acquire() as conn:
-                recent_same = await conn.fetchval(
-                    """
-                    SELECT id FROM monetise_gemma_memory
-                    WHERE kind = 'decision' AND category = $1 AND action = 'HOLD_SELL' AND symbol = $2
-                      AND created_at > NOW() - INTERVAL '15 minutes'
-                    LIMIT 1
-                    """,
-                    category,
-                    symbol,
-                )
-                if not recent_same:
-                    await conn.execute(
-                        """
-                        INSERT INTO monetise_gemma_memory
-                            (kind, venue, category, symbol, action, confidence, reasoning, gain_eur, meta)
-                        VALUES ('decision', $1, $2, $3, 'HOLD_SELL', $4, $5, $6, $7::jsonb)
-                        """,
-                        venue,
-                        category,
-                        symbol,
-                        int(decision["confidence"]),
-                        decision["reasoning"],
-                        round(gain_eur, 4),
-                        json.dumps({"exit_reason": exit_reason, "pnl_pct": pnl_pct}),
-                    )
-        except Exception as exc:
-            logger.warning("Failed to persist Gemma HOLD_SELL decision: %s", exc)
-
-    return decision
-
-
 async def record_trade_lesson(
     pool: asyncpg.Pool,
     *,
@@ -585,56 +492,34 @@ async def record_trade_lesson(
     hold_hours: Optional[float] = None,
     news_score: float = 0.0,
 ) -> None:
-    """After a real trade closes, log the SELL event and ask Gemma to evaluate the sell timing & distill 1 concrete lesson."""
+    """After a real trade closes, ask Gemma to distill 1 concrete lesson for future BUY choices."""
     outcome = "GUADAGNO" if gain_eur > 0 else ("PAREGGIO" if abs(gain_eur) < 0.005 else "PERDITA")
     hold_str = f"{hold_hours:.1f}h" if hold_hours is not None else "n/d"
     prompt = (
-        "Sei Gemma, la mente trading di Monetise. Si è appena chiusa una VENDITA reale:\n"
+        "Sei Gemma, la mente degli ACQUISTI di Monetise. Si è appena chiuso un trade reale:\n"
         f"- Titolo: {name} ({symbol}) · Sezione: {category} ({venue})\n"
-        f"- Esito vendita: {outcome} (€{gain_eur:+.2f})\n"
-        f"- Motivo uscita: {exit_reason} · Durata: {hold_str} · News score: {news_score:+.1f}\n\n"
-        "Valuta criticamente QUESTA VENDITA (siamo usciti al momento giusto, troppo presto o troppo tardi?) "
-        "e scrivi UNA lezione operativa concreta in italiano (max 150 caratteri) da ricordare per le prossime vendite e acquisti.\n"
-        'Restituisci SOLO JSON: {"sell_verdict": "breve commento sulla vendita max 120 caratteri", "lesson": "..."}'
+        f"- Esito: {outcome} (€{gain_eur:+.2f}) · Durata: {hold_str} · News score: {news_score:+.1f}\n\n"
+        "Scrivi UNA lezione operativa concreta in italiano (max 150 caratteri) per scegliere meglio i prossimi ACQUISTI.\n"
+        'Restituisci SOLO JSON: {"lesson": "..."}'
     )
     lesson_text = ""
-    sell_verdict = ""
     try:
         raw = await _ollama_chat_json(prompt, timeout_sec=45.0)
         parsed = _extract_json_obj(raw)
         lesson_text = str(parsed.get("lesson") or "").strip()[:220]
-        sell_verdict = str(parsed.get("sell_verdict") or "").strip()[:200]
     except Exception as exc:
         logger.warning("Gemma lesson generation fallback: %s: %s", type(exc).__name__, exc)
 
-    if not sell_verdict:
-        sell_verdict = f"Vendita chiusa ({exit_reason}) in {hold_str}: esito €{gain_eur:+.2f}."
     if not lesson_text:
         if gain_eur > 0:
-            lesson_text = f"Vendita {symbol} ({category}) +€{gain_eur:.2f} in {hold_str} ({exit_reason}): tempismo di uscita efficace."
+            lesson_text = f"{symbol} ({category}) ha reso +€{gain_eur:.2f} in {hold_str}: ingresso valido da replicare."
         elif abs(gain_eur) < 0.005:
-            lesson_text = f"Vendita {symbol} ({category}) in pareggio dopo {hold_str} ({exit_reason}): slot liberato senza perdite."
+            lesson_text = f"{symbol} ({category}) chiuso in pareggio dopo {hold_str}: nessuna perdita."
         else:
-            lesson_text = f"Vendita {symbol} ({category}) in perdita €{gain_eur:.2f} ({exit_reason}, news {news_score:+.1f}): rivedere ingresso e soglia di uscita."
+            lesson_text = f"{symbol} ({category}) chiuso a €{gain_eur:.2f} (news {news_score:+.1f}): cautela su ingressi simili."
 
     try:
         async with pool.acquire() as conn:
-            # 1. Record SELL in decisions timeline so UI shows both BUY and SELL reasoning
-            await conn.execute(
-                """
-                INSERT INTO monetise_gemma_memory
-                    (kind, venue, category, symbol, action, confidence, reasoning, gain_eur, meta)
-                VALUES ('decision', $1, $2, $3, 'SELL', $4, $5, $6, $7::jsonb)
-                """,
-                venue,
-                category,
-                symbol,
-                90 if gain_eur >= 0 else 75,
-                sell_verdict,
-                round(gain_eur, 4),
-                json.dumps({"exit_reason": exit_reason, "hold_hours": hold_hours, "news_score": news_score}),
-            )
-            # 2. Record distilled lesson in episodic memory
             await conn.execute(
                 """
                 INSERT INTO monetise_gemma_memory
@@ -651,7 +536,7 @@ async def record_trade_lesson(
             )
         brain_runtime["last_thought_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
     except Exception as exc:
-        logger.warning("Failed to save Gemma sell/lesson: %s", exc)
+        logger.warning("Failed to save Gemma lesson: %s", exc)
 
 
 async def generate_portfolio_reflection(
@@ -728,7 +613,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 """
                 SELECT id, created_at, venue, category, symbol, action, confidence, reasoning, gain_eur
                 FROM monetise_gemma_memory
-                WHERE kind = 'decision'
+                WHERE kind = 'decision' AND action IN ('BUY', 'WAIT', 'UNBLOCK')
                 ORDER BY created_at DESC
                 LIMIT 16
                 """
@@ -755,9 +640,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 """
                 SELECT
                     COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'BUY') AS buys,
-                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'SELL') AS sells,
                     COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'WAIT') AS waits,
-                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'HOLD_SELL') AS hold_sells,
                     COUNT(*) FILTER (WHERE kind = 'lesson') AS lessons_cnt
                 FROM monetise_gemma_memory
                 """
@@ -783,9 +666,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
         "latest_reflection": latest_ref,
         "stats": {
             "buy_approvals": int(counts["buys"] or 0) if counts else 0,
-            "sells_logged": int(counts["sells"] or 0) if counts else 0,
             "wait_vetoes": int(counts["waits"] or 0) if counts else 0,
-            "sell_vetoes": int(counts["hold_sells"] or 0) if counts else 0,
             "lessons_count": int(counts["lessons_cnt"] or 0) if counts else 0,
         },
         "decisions": [
