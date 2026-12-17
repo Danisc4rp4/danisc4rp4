@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 # Unrounded net profit buffer above real entry cost (including entry fee) required before selling.
 # Prevents round(..., 2) break-even sells (e.g. €1.0351 rounding to €1.04) and clears bid-ask spread,
 # guaranteeing at least +€0.01 REAL net profit on every closed cycle.
-DEFAULT_MIN_NET_BUFFER_EUR = 0.015
+DEFAULT_MIN_NET_BUFFER_EUR = 0.01
 
 STRATEGY_PARAMS_PATH = pathlib.Path(__file__).resolve().parent / "strategy_params.json"
 STRATEGY_BOUNDS: Dict[str, Dict[str, tuple[float, float, float]]] = {
@@ -231,9 +231,9 @@ def evaluate_trailing_take_profit(
     new_peak = max(prev_peak, exact_net_eur)
     proportional_mode = trail_drop_pct <= 0.06
     if proportional_mode:
-        # Proportional profit lock: price - 1% of (peak - start), locking 99% of peak gain
+        # Proportional profit lock: allow 10% pullback of peak gain (locks 90% of peak profit)
         peak_gain = max(0.0, new_peak - start_eur)
-        allowed_drop = peak_gain * 0.01
+        allowed_drop = max(0.003, peak_gain * 0.10)
         trail_floor = max(floor_eur, new_peak - allowed_drop)
     else:
         trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))

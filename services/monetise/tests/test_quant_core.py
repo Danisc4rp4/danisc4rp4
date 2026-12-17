@@ -13,18 +13,18 @@ from app.quant_core import (
 
 
 def test_is_sell_ready_blocks_breakeven_rounding():
-    # €1.0351 would round to €1.04, but exact net gain is < €0.015 buffer -> MUST NOT SELL
+    # €1.0351 would round to €1.04, but exact net gain is < €0.01 buffer -> MUST NOT SELL
     assert not is_sell_ready(1.0351, 1.03)
-    assert not is_sell_ready(1.044, 1.03)
-    # >= start + 0.015 passes
-    assert is_sell_ready(1.046, 1.03)
+    assert not is_sell_ready(1.039, 1.03)
+    # >= start + 0.01 passes
+    assert is_sell_ready(1.041, 1.03)
     # Broker ppl check overrides if broker reports < €0.01
     assert not is_sell_ready(1.050, 1.03, broker_ppl_eur=0.00)
     assert is_sell_ready(1.050, 1.03, broker_ppl_eur=0.01)
 
 def test_trailing_take_profit_never_sells_while_climbing():
     # Below floor -> not armed
-    r0 = evaluate_trailing_take_profit(1.010, 1.00, 0.0)
+    r0 = evaluate_trailing_take_profit(1.005, 1.00, 0.0)
     assert not r0["armed"] and not r0["should_sell"]
 
     # Crosses floor (+0.02) -> armed, holds while climbing
@@ -110,9 +110,9 @@ def test_dual_smart_stop_loss():
 
 def test_target_sell_price_and_progress_and_drawdown():
     tp_no_fee = compute_target_sell_price(1.00, 1.0, exit_fee_pct=0.0)
-    assert tp_no_fee == 1.015
+    assert tp_no_fee == 1.01
     tp_fee = compute_target_sell_price(1.00, 1.0, exit_fee_pct=0.25)
-    assert tp_fee > 1.017
+    assert tp_fee > 1.012
 
     assert compute_progress_pct(1.0075, 1.00, 1.015) == 50
     assert compute_progress_pct(1.59, 1.65, 1.59, inverse=True) == 99
@@ -168,20 +168,20 @@ def test_universal_half_next_cent_stop():
 
 
 def test_proportional_10pct_profit_lock():
-    # Bought at €2.00, peaked at €5.00 (+€3.00 gain) -> 1% pullback = €0.03 -> floor €4.97
+    # Bought at €2.00, peaked at €2.30 (+€0.30 gain) -> 10% pullback = €0.03 -> floor €2.27
     res_hold = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=4.98, peak_net_eur=5.00, trail_drop_pct=0.05,
+        start_eur=2.00, exact_net_eur=2.28, peak_net_eur=2.30, trail_drop_pct=0.05,
     )
     assert res_hold["armed"] and not res_hold["should_sell"]
-    assert res_hold["trailing_floor_eur"] == 4.97
+    assert res_hold["trailing_floor_eur"] == 2.27
 
-    # Drops to €4.97 -> sells and locks 99% (+€2.97)!
+    # Drops to €2.27 -> sells and locks 90% (+€0.27)!
     res_trigger = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=4.97, peak_net_eur=5.00, trail_drop_pct=0.05,
+        start_eur=2.00, exact_net_eur=2.27, peak_net_eur=2.30, trail_drop_pct=0.05,
     )
     assert res_trigger["should_sell"]
     assert res_trigger["reason"] == "trailing_trigger"
-    assert res_trigger["trailing_floor_eur"] == 4.97
+    assert res_trigger["trailing_floor_eur"] == 2.27
 
 
 def test_empirical_hit_stats_empty_series():
