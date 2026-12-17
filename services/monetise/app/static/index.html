@@ -492,6 +492,7 @@
     /* Vista Semplice ("a prova di nonna") — attiva di default */
     body.simple-mode .tech-only,
     body.simple-mode .hero-move,
+    body.simple-mode .info-note,
     body.simple-mode details.advanced-box {
       display: none !important;
     }
@@ -784,10 +785,10 @@
       </section>
 
       <!-- 1b. ACTIVE PARALLEL STOCK SLOTS -->
-      <section id="stock-slots-section" class="card" style="display:none">
+      <section id="stock-slots-section" class="card">
         <div class="steps-header" style="margin-bottom:0.75rem">
-          <h2 id="stock-slots-title">⚡ Slot Paralleli Attivi (Trading 212)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trailing Take-Profit attivo · Max 5 lotti</span>
+          <h2 id="stock-slots-title">⚡ Lotti Aperti (Azioni EU)</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -1¢ · Automatico</span>
         </div>
         <div id="stock-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
@@ -871,10 +872,10 @@
       </section>
 
       <!-- 1b. ACTIVE PARALLEL CRYPTO SLOTS -->
-      <section id="btc-slots-section" class="card" style="display:none">
+      <section id="btc-slots-section" class="card">
         <div class="steps-header" style="margin-bottom:0.75rem">
-          <h2 id="btc-slots-title">⚡ Slot Paralleli Attivi (Kraken Pro)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Maker LIMIT 0.25% · Trailing TP · Max 5 lotti</span>
+          <h2 id="btc-slots-title">⚡ Lotti Aperti (Cripto)</h2>
+          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -1¢ · Automatico</span>
         </div>
         <div id="btc-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
       </section>
@@ -2171,31 +2172,40 @@
         </div>`;
     }
 
+    function renderUnifiedSlotsContent(slots, parkedSlots) {
+      const sList = slots || [];
+      const pList = parkedSlots || [];
+      if (!sList.length && !pList.length) {
+        return `<div style="grid-column:1/-1;padding:1rem;border-radius:10px;background:rgba(255,255,255,0.025);border:1px dashed var(--border);color:var(--muted);font-size:0.88rem">
+          Nessun titolo aperto in questo momento — Gemma sta osservando il mercato per il prossimo ingresso.
+        </div>`;
+      }
+      const activeHtml = sList.map(renderUniformSlotCard).join("");
+      const parkedHtml = pList.length
+        ? `<div class="tech-only" style="grid-column:1/-1;margin-top:0.35rem;padding:0.6rem 0.85rem;border-radius:10px;background:rgba(148,163,184,0.08);border:1px dashed var(--border);font-size:0.8rem;color:var(--muted)">
+            📦 <strong>Tornati nel mucchio</strong>:
+            ${pList.map((p) => `<span class="mono" style="margin-left:0.45rem;color:var(--text)">${p.name || p.symbol} (${Number(p.pnl_pct || 0).toFixed(2)}%)</span>`).join(" · ")}
+          </div>`
+        : "";
+      return activeHtml + parkedHtml;
+    }
+
+    function renderUnifiedSlotsTitle(slots, maxSlots, label) {
+      const sList = slots || [];
+      const trailSlots = sList.filter((s) => s.trailing_armed && Number(s.pnl_pct || 0) > 0);
+      const trailSum = trailSlots.reduce((acc, s) => acc + Math.max(0, Number(s.exact_value_eur ?? s.exact_net_eur ?? s.current_value_eur ?? 0) - Number(s.start_eur || 0)), 0);
+      return `⚡ Lotti Aperti (${sList.length}/${maxSlots} · ${label})`
+        + (trailSlots.length ? ` <span class="mono pos" style="font-size:0.82rem;margin-left:0.4rem">· 🚀 In Trailing: +€${trailSum.toFixed(2)}</span>` : "");
+    }
+
     function renderSlotsGrid(secId, titleId, gridId, slots, maxSlots, venue, parkedSlots = []) {
       const sec = document.getElementById(secId);
       const grid = document.getElementById(gridId);
       const title = document.getElementById(titleId);
       if (!sec || !grid) return;
-      if ((!slots || !slots.length) && (!parkedSlots || !parkedSlots.length)) {
-        sec.style.display = "none";
-        grid.innerHTML = "";
-        return;
-      }
       sec.style.display = "block";
-      const trailSlots = (slots || []).filter((s) => s.trailing_armed && Number(s.pnl_pct || 0) > 0);
-      const trailSum = trailSlots.reduce((acc, s) => acc + Math.max(0, Number(s.exact_value_eur ?? s.exact_net_eur ?? s.current_value_eur ?? 0) - Number(s.start_eur || 0)), 0);
-      if (title) {
-        title.innerHTML = `⚡ Lotti Aperti (${(slots || []).length}/${maxSlots} · ${venue})`
-          + (trailSlots.length ? ` <span class="mono pos" style="font-size:0.82rem;margin-left:0.4rem">· 🚀 In Trailing: +€${trailSum.toFixed(2)}</span>` : "");
-      }
-      const activeHtml = (slots || []).map(renderUniformSlotCard).join("");
-      const parkedHtml = (parkedSlots && parkedSlots.length)
-        ? `<div style="grid-column:1/-1;margin-top:0.35rem;padding:0.6rem 0.85rem;border-radius:10px;background:rgba(148,163,184,0.08);border:1px dashed var(--border);font-size:0.8rem;color:var(--muted)">
-            📦 <strong>Tornati nel mucchio</strong> (in portafoglio, rientrano automaticamente appena tornano a salire):
-            ${parkedSlots.map((p) => `<span class="mono" style="margin-left:0.45rem;color:var(--text)">${p.name || p.symbol} (${Number(p.pnl_pct || 0).toFixed(2)}%)</span>`).join(" · ")}
-          </div>`
-        : "";
-      grid.innerHTML = activeHtml + parkedHtml;
+      if (title) title.innerHTML = renderUnifiedSlotsTitle(slots, maxSlots, venue);
+      grid.innerHTML = renderUnifiedSlotsContent(slots, parkedSlots);
     }
 
     async function downloadTaxCsv() {
@@ -2288,14 +2298,13 @@
             <button type="button" class="btn" onclick="refreshStocksNow()">↻ Aggiorna Trading 212</button>
           </div>
         </section>
-        ${(slots.length || parked.length) ? `
         <section class="card">
           <div class="steps-header" style="margin-bottom:0.75rem">
-            <h2>⚡ Lotti Aperti (${slots.length}/${maxSlots} · ${plan.category_label})</h2>
-            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Lotti indipendenti · Trailing Take-Profit 0.25%</span>
+            <h2>${renderUnifiedSlotsTitle(slots, maxSlots, plan.category_label)}</h2>
+            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -1¢ · Automatico</span>
           </div>
-          <div class="sec-grid" style="margin-bottom:0">${activeCards}${parkedHtml}</div>
-        </section>` : ""}
+          <div class="sec-grid" style="margin-bottom:0">${renderUnifiedSlotsContent(slots, parked)}</div>
+        </section>
         <section class="card tech-only">
           <div class="steps-header">
             <h2>🗺️ Prospetto ${plan.category_label}</h2>
