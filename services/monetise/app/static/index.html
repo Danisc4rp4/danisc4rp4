@@ -214,7 +214,7 @@
       min-width: 0;
     }
     .sec-card.slot-card {
-      min-height: 410px;
+      min-height: 440px;
     }
     .slot-group-lbl {
       font-size: 0.66rem;
@@ -2197,6 +2197,16 @@
         ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(3)})`
         : (Math.abs(exactGain) >= 0.01 ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(2)})` : "");
 
+      const peakE = Math.max(exactE, Number(s.peak_net_eur || exactE));
+      const floorE = Number(s.trailing_floor_eur || 0) > 0
+        ? Number(s.trailing_floor_eur)
+        : Math.max(0, peakE - peakE / 200);
+      const dropFromPeakE = Math.max(0.001, peakE - floorE);
+      const dropFmt = dropFromPeakE < 0.01
+        ? `€${dropFromPeakE.toFixed(3)}`
+        : `€${dropFromPeakE.toFixed(2)}`;
+      const lotFloorLabel = isTrailingProfit ? "Incassa se scende a" : "Vende se scende a";
+
       let simpleMsg = "";
       if (!isMarketOpen) {
         if (isTrailingProfit) {
@@ -2210,15 +2220,15 @@
         }
       } else {
         if (isTrailingProfit) {
-          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>Sta guadagnando +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Se tocca ${_fmtUnitEur(minSellUnit)} incassa.</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>Sta guadagnando +€${Math.max(0.01, exactGain).toFixed(2)}!</strong> Se scende di ${dropFmt} (a +€${floorE.toFixed(2)}) incassa.</div>`;
         } else if (s.has_open_order) {
           simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
         } else if (priceIsUp) {
           simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo</strong>: da +€0.01 blocca l'incasso.</div>`;
         } else if (!priceIsDown) {
-          simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo</strong>: monitoro il prossimo movimento.</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo</strong>: vende se scende di ${dropFmt} (a +€${floorE.toFixed(2)}).</div>`;
         } else {
-          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>In calo</strong> (-€${Math.abs(exactGain).toFixed(2)}): se tocca ${_fmtUnitEur(minSellUnit)} vende.</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>In calo</strong> (-€${Math.abs(exactGain).toFixed(2)}): vende se scende di ${dropFmt} (a +€${floorE.toFixed(2)}).</div>`;
         }
       }
 
@@ -2266,6 +2276,10 @@
           <div class="sec-row">
             <span style="color:var(--muted)">Tot. se vendi ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
+          </div>
+          <div class="sec-row" title="${minSellTitle}">
+            <span style="color:var(--muted)">${lotFloorLabel}</span>
+            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--amber)"}">+€${floorE.toFixed(2)} <span style="font-size:0.73rem;opacity:0.85">(-${dropFmt})</span></strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row">
