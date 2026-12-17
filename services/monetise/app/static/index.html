@@ -2205,15 +2205,18 @@
       const peakE = Math.max(exactE, Number(s.peak_net_eur || exactE));
       const lossDropE = Math.max(0.01, peakE / 200);
       const lossFloorE = Math.max(0, Math.min(startE - 0.01, peakE - peakE / 200));
+      const lossFloorDelta = lossFloorE - startE; // negative P&L at which stop triggers (e.g. -€0.010, -€0.014)
       const lossDropFmt = lossDropE < 0.01 ? `€${lossDropE.toFixed(3)}` : `€${lossDropE.toFixed(2)}`;
       const floorE = Number(s.trailing_floor_eur || 0) > 0
         ? Number(s.trailing_floor_eur)
         : lossFloorE;
+      const profitFloorDelta = Math.max(0.01, floorE - startE); // locked profit in € when in trailing profit
       const dropFromPeakE = Math.max(0.001, peakE - floorE);
       const dropFmt = dropFromPeakE < 0.01
         ? `€${dropFromPeakE.toFixed(3)}`
         : `€${dropFromPeakE.toFixed(2)}`;
-      const profitArmE = startE + (isCrypto ? 0.015 : 0.01);
+      const profitArmDelta = isCrypto ? 0.015 : 0.01;
+      const profitArmE = startE + profitArmDelta;
 
       let simpleMsg = "";
       if (!isMarketOpen) {
@@ -2285,13 +2288,13 @@
             <span style="color:var(--muted)">Netto ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
-          <div class="sec-row" title="Soglia minima di vendita in perdita: si attiva da -€0.01 e vende automaticamente se il lotto scende di ${lossDropFmt} dal picco massimo (formula: picco / 200)">
+          <div class="sec-row" title="Soglia minima di vendita in perdita: vende automaticamente se il lotto scende a +€${lossFloorE.toFixed(3)} (perdita -€${Math.abs(lossFloorDelta).toFixed(3)}, formula: armata da -€0.01 con respiro picco/200 = ${lossDropFmt})">
             <span style="color:var(--muted)">Stop min.</span>
-            <strong class="mono" style="color:var(--amber)">+€${lossFloorE.toFixed(2)}</strong>
+            <strong class="mono" style="color:var(--amber)">-€${Math.abs(lossFloorDelta).toFixed(3)}</strong>
           </div>
-          <div class="sec-row" title="Soglia di incasso in guadagno: una volta superato +€0.01 di profitto (da +€${profitArmE.toFixed(2)}), blinda il 90% del guadagno massimo e vende se ritraccia del 10% dal picco (${isTrailingProfit ? '-' + dropFmt : 'non ancora attivo'})">
+          <div class="sec-row" title="Soglia di incasso in guadagno: una volta superato +€${profitArmDelta.toFixed(2)} (lotto >= +€${profitArmE.toFixed(2)}), blinda il 90% del picco massimo e vende se ritraccia del 10% (${isTrailingProfit ? 'incasso blindato +€' + profitFloorDelta.toFixed(2) + ' a +€' + floorE.toFixed(2) : 'non ancora attivo'})">
             <span style="color:var(--muted)">Incasso</span>
-            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--muted)"}">${isTrailingProfit ? `+€${floorE.toFixed(2)}` : `da +€${profitArmE.toFixed(2)}`}</strong>
+            <strong class="mono" style="color:${isTrailingProfit ? "var(--green)" : "var(--muted)"}">${isTrailingProfit ? `+€${profitFloorDelta.toFixed(2)}` : `da +€${profitArmDelta.toFixed(2)}`}</strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row" title="Prezzo di 1 singola unità (azione/ETF/crypto) al momento dell'acquisto">
