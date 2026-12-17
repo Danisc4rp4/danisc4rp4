@@ -82,7 +82,6 @@ COMMODITIES_UNIVERSE: List[Dict[str, str]] = [
     {"symbol": "CRUD.MI", "t212": "CRUDm_EQ", "name": "Petrolio WTI", "exchange": "Milano", "sector": "Energia"},
     {"symbol": "AIGI.MI", "t212": "AIGIm_EQ", "name": "Metalli Industriali", "exchange": "Milano", "sector": "Metalli"},
     {"symbol": "NGAS.MI", "t212": "NGASm_EQ", "name": "Gas Naturale", "exchange": "Milano", "sector": "Energia"},
-    {"symbol": "PHPT.MI", "t212": "PHPTm_EQ", "name": "Platino Fisico", "exchange": "Milano", "sector": "Metalli"},
 ]
 
 ETFS_UNIVERSE: List[Dict[str, str]] = [
