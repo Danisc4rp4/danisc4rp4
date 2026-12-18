@@ -160,10 +160,10 @@ def test_universal_half_next_cent_stop():
 
 
 def test_proportional_10pct_profit_lock():
-    # Ribasso in guadagno: 20% of (peak - start_eur), min €0.01, arms at start + €0.02 (never sells at €0.00)
-    # 0. Bought €2.00, rises only to €2.01 (< €2.02 arm) then dips to €2.00 -> NEVER sells at €0.00!
+    # Ribasso in guadagno: 20% of (peak - start_eur), arms ONLY when 20% of gain >= €0.01 (i.e. gain >= €0.05)
+    # 0. Bought €2.00, rises only to €2.04 (20% of €0.04 = €0.008 < €0.01) -> NOT armed yet!
     r0a = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.01, peak_net_eur=2.00,
+        start_eur=2.00, exact_net_eur=2.04, peak_net_eur=2.00,
         universal_cent_drop_eur=0.01,
     )
     assert not r0a["armed"] and not r0a["should_sell"]
@@ -172,6 +172,14 @@ def test_proportional_10pct_profit_lock():
         universal_cent_drop_eur=0.01,
     )
     assert not r0b["should_sell"]
+
+    # 0c. Bought €2.00, reaches €2.05 (20% of €0.05 = €0.01) -> ARMED, floor = €2.04!
+    r0c = evaluate_trailing_take_profit(
+        start_eur=2.00, exact_net_eur=2.05, peak_net_eur=2.04,
+        universal_cent_drop_eur=0.01,
+    )
+    assert r0c["armed"] and not r0c["should_sell"]
+    assert r0c["trailing_floor_eur"] == 2.04
 
     # 1. Bought €8.00, rises to €10.00 (gain = €2.00) -> 20% of €2.00 = €0.40 -> floor = €9.60!
     r1 = evaluate_trailing_take_profit(
