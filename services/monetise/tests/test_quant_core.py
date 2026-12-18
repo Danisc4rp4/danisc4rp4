@@ -160,8 +160,8 @@ def test_universal_half_next_cent_stop():
 
 
 def test_proportional_10pct_profit_lock():
-    # Ribasso in guadagno (> €0.00): -2% drop from highest peak, NEVER sells at €0.00 (floor >= start + €0.01)
-    # 0. Bought €2.00, rises only to €2.02 (+1%) then dips to €2.00 -> NEVER sells at €0.00!
+    # Ribasso in guadagno (> €0.00): -1% drop from highest peak, NEVER sells at €0.00 (floor >= start + €0.01)
+    # 0. Bought €2.00, rises only to €2.02 (+1% < +€2.03 arm) then dips to €2.00 -> NEVER sells at €0.00!
     r0a = evaluate_trailing_take_profit(
         start_eur=2.00, exact_net_eur=2.02, peak_net_eur=2.00,
         universal_cent_drop_eur=0.01,
@@ -173,40 +173,40 @@ def test_proportional_10pct_profit_lock():
     )
     assert not r0b["should_sell"]
 
-    # 1. Bought €2.00, rises to €2.10 (+5%) -> armed, peak = €2.10, floor = 2.10 - 0.042 = €2.058
+    # 1. Bought €2.00, rises to €2.10 (+5%) -> armed, peak = €2.10, floor = 2.10 - 0.021 = €2.079
     r1 = evaluate_trailing_take_profit(
         start_eur=2.00, exact_net_eur=2.10, peak_net_eur=2.00,
         universal_cent_drop_eur=0.01,
     )
     assert r1["armed"] and not r1["should_sell"]
     assert r1["new_peak_eur"] == 2.10
-    assert r1["trailing_floor_eur"] == 2.058
+    assert r1["trailing_floor_eur"] == 2.079
 
-    # 2. Drops to €2.061 (-1.85% < 2%) -> holds, peak stays €2.10
+    # 2. Drops to €2.082 (-0.86% < 1%) -> holds, peak stays €2.10
     r2 = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.061, peak_net_eur=r1["new_peak_eur"],
+        start_eur=2.00, exact_net_eur=2.082, peak_net_eur=r1["new_peak_eur"],
         universal_cent_drop_eur=0.01,
     )
     assert r2["armed"] and not r2["should_sell"]
     assert r2["new_peak_eur"] == 2.10
 
-    # 3. Partial rebound to €2.07 -> peak stays €2.10, floor stays €2.058
+    # 3. Partial rebound to €2.09 -> peak stays €2.10, floor stays €2.079
     r3 = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.07, peak_net_eur=r2["new_peak_eur"],
+        start_eur=2.00, exact_net_eur=2.09, peak_net_eur=r2["new_peak_eur"],
         universal_cent_drop_eur=0.01,
     )
     assert r3["armed"] and not r3["should_sell"]
     assert r3["new_peak_eur"] == 2.10
-    assert r3["trailing_floor_eur"] == 2.058
+    assert r3["trailing_floor_eur"] == 2.079
 
-    # 4. Drops to €2.058 (-2% from €2.10 peak) -> SELLS and locks +€0.058!
+    # 4. Drops to €2.079 (-1% from €2.10 peak) -> SELLS and locks +€0.079!
     r4 = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.058, peak_net_eur=r3["new_peak_eur"],
+        start_eur=2.00, exact_net_eur=2.079, peak_net_eur=r3["new_peak_eur"],
         universal_cent_drop_eur=0.01,
     )
     assert r4["armed"] and r4["should_sell"]
     assert r4["reason"] == "trailing_trigger"
-    assert r4["trailing_floor_eur"] == 2.058
+    assert r4["trailing_floor_eur"] == 2.079
 
 
 def test_empirical_hit_stats_empty_series():
