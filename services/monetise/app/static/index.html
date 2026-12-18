@@ -2248,12 +2248,14 @@
           simpleMsg = `<div class="simple-only simple-status-line wait">🌙 Prezzo fermo · Mercati chiusi (${reopenHint}).</div>`;
         }
       } else {
-        if (isInProfitMode) {
+        if (isProfitArmed) {
           simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -2% dal picco (a +€${profitFloorE.toFixed(2)}).</div>`;
         } else if (s.has_open_order) {
           simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
+        } else if (isInProfitMode) {
+          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> Ribasso guadagno attivo da +€${profitArmAtE.toFixed(2)}.</div>`;
         } else if (priceIsUp) {
-          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo:</strong> da +€0.00 passa a Ribasso in guadagno (-2%).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo:</strong> Ribasso guadagno attivo da +€${profitArmAtE.toFixed(2)}.</div>`;
         } else if (!priceIsDown) {
           simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo:</strong> vende se scende a -2% (+€${lossFloorE.toFixed(2)}).</div>`;
         } else {
@@ -2306,7 +2308,7 @@
             <span style="color:var(--muted)">Netto ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
-          <div class="sec-row ${!isProfitArmed ? "stop-active-down" : "stop-muted"}" title="Ribasso in perdita: vende se il valore netto scende di -2% sotto Tot. speso (€${startE.toFixed(2)}) → +€${lossFloorE.toFixed(3)}">
+          <div class="sec-row ${!isProfitArmed ? "stop-active-down" : "stop-muted"}" title="Ribasso in perdita (attivo finché il lotto non raggiunge +€${profitArmAtE.toFixed(2)}): vende se il valore netto scende di -2% sotto Tot. speso (€${startE.toFixed(2)}) → +€${lossFloorE.toFixed(3)}. Da +€${profitArmAtE.toFixed(2)} si attiva Ribasso in guadagno.">
             <span style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"};font-weight:${!isProfitArmed ? "700" : "400"}">Ribasso perdita</span>
             <strong class="mono" style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span></strong>
           </div>
