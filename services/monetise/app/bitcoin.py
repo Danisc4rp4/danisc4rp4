@@ -74,7 +74,8 @@ crypto_market_state: Dict[str, Any] = {
     "kraken_balances": {},  # normalized symbol -> float amount
     "kraken_open_orders": {},  # txid -> order dict
     "kraken_eur_cash": None,
-    "slot_peaks": {},       # symbol -> peak_net_eur for Trailing TP
+    "slot_peaks": {},       # symbol -> drop_start_eur for consecutive drop in profit
+    "slot_last_net": {},    # symbol -> previous tick exact_net_eur for consecutive drop detection
     "pending_buys": {},     # symbol -> {price, est_cost, name, pair}
     "pending_sells": {},    # symbol -> {start_eur, est_exit, name}
     "last_order_error": "",
@@ -638,8 +639,8 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
         m_goal_eur = round(start_eur + 0.01, 2)
         stored_peak = float(row.get("peak_net_eur") or 0.0)
         peak_key = f"{sym}#{lot_id}" if lot_id else sym
-        mem_peak = float(crypto_market_state["slot_peaks"].get(peak_key) or 0.0)
-        prev_peak = max(stored_peak, mem_peak)
+        prev_peak = float(crypto_market_state["slot_peaks"][peak_key]) if peak_key in crypto_market_state["slot_peaks"] else stored_peak
+        last_net = crypto_market_state.get("slot_last_net", {}).get(peak_key)
 
         coin = crypto_market_state["coins"].get(sym)
         price = float(coin["price"]) if coin else entry_price
@@ -678,9 +679,10 @@ def _evaluate_crypto_slots(slot_rows: List[Dict[str, Any]]) -> List[Dict[str, An
             news_stop_loss_pct=kr_p["news_stop_loss_pct"],
             news_score=float(kr_news["score"]),
             universal_cent_drop_eur=kr_p["universal_cent_drop_eur"],
+            last_net_eur=last_net,
         )
-        if tp["new_peak_net_eur"] > mem_peak:
-            crypto_market_state["slot_peaks"][peak_key] = tp["new_peak_net_eur"]
+        crypto_market_state["slot_peaks"][peak_key] = tp["new_peak_net_eur"]
+        crypto_market_state["slot_last_net"][peak_key] = exact_net_now
 
         open_orders = open_by_sym.get(sym) or []
         evaluated.append({
@@ -1254,6 +1256,7 @@ async def reset_btc_mission(pool: asyncpg.Pool, lot_eur: float = 1.00) -> Dict[s
     async with pool.acquire() as conn:
         await conn.execute("UPDATE monetise_lots SET status = 'CLOSED', closed_at = NOW() WHERE venue = 'kraken' AND status = 'OPEN'")
         crypto_market_state["slot_peaks"].clear()
+        crypto_market_state["slot_last_net"].clear()
         await conn.execute(
             """
             UPDATE monetise_btc_mission

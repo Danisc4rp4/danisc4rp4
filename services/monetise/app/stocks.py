@@ -202,7 +202,8 @@ stock_market_state: Dict[str, Any] = {
     "t212_cash_eur": None,
     "t212_total_eur": None,
     "t212_realized_pnl_eur": None,
-    "slot_peaks": {},           # symbol -> peak_net_eur for Trailing Take-Profit
+    "slot_peaks": {},           # symbol -> drop_start_eur (start of current consecutive drop in profit)
+    "slot_last_net": {},        # symbol -> previous tick exact_net_eur for consecutive drop detection
     "open_lots": [],            # independent open lots from monetise_lots (venue='t212')
     "last_auto_attempt_ts": 0.0,
     "last_order_error": "",
@@ -372,6 +373,7 @@ async def _save_slot_peak(pool: asyncpg.Pool, symbol: str, peak_eur: float) -> N
 
 async def _clear_slot_peak(pool: asyncpg.Pool, symbol: str) -> None:
     stock_market_state["slot_peaks"].pop(symbol, None)
+    stock_market_state["slot_last_net"].pop(symbol, None)
     async with pool.acquire() as conn:
         await conn.execute("DELETE FROM monetise_slot_peaks WHERE section = 'stocks' AND symbol = $1", symbol)
 
@@ -783,7 +785,8 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
             dd = compute_rolling_drawdown_bar(pnl_pct, threshold_pct=park_thr)
             parked = pnl_pct <= -park_thr
             peak_key = f"{sym}#{lt['id']}" if lt.get("id") else sym
-            peak = max(float(lt.get("peak_net_eur") or 0.0), float(peaks.get(peak_key) or 0.0))
+            peak = float(peaks[peak_key]) if peak_key in peaks else float(lt.get("peak_net_eur") or 0.0)
+            last_net = stock_market_state.get("slot_last_net", {}).get(peak_key)
             # For single-lot positions verify broker ppl; for independent 2nd lots use lot's own exact net value!
             broker_ppl_arg = total_broker_ppl if not multi else None
             t2_p = load_strategy_params()["t212"]
@@ -794,8 +797,9 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 c_utc = created_at if created_at.tzinfo else created_at.replace(tzinfo=dt.timezone.utc)
                 hours_held = max(0.0, (now_utc - c_utc).total_seconds() / 3600.0)
             sl_news = get_news_signal(sym, sector=meta.get("sector", ""), category=pos_cat)
+            exact_net_val = exact_val * (1.0 - exit_fee_pct / 100.0)
             tp = evaluate_trailing_take_profit(
-                exact_val * (1.0 - exit_fee_pct / 100.0),
+                exact_net_val,
                 cost_eur,
                 peak,
                 trail_drop_pct=t2_p["trail_drop_pct"],
@@ -806,6 +810,7 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 news_stop_loss_pct=t2_p["news_stop_loss_pct"],
                 news_score=float(sl_news["score"]),
                 universal_cent_drop_eur=t2_p["universal_cent_drop_eur"],
+                last_net_eur=last_net,
             )
             stats = _empirical_hit_stats(hist, target_p, "gte")
             # For partial sells on Trading 212, BOTH sold value and remaining position must be >= €1.01 (avoids HTTP 400 min-value-exceeded!)
@@ -831,6 +836,7 @@ def _build_live_slots(category: str | None = None) -> List[Dict[str, Any]]:
                 "start_eur": cost_eur,
                 "goal_eur": goal_eur,
                 "exact_value_eur": exact_val,
+                "exact_net_eur": exact_net_val,
                 "current_value_eur": val_eur,
                 "ppl_eur": round(total_broker_ppl if not multi else (exact_val - cost_eur), 2),
                 "pnl_pct": pnl_pct,
@@ -1237,11 +1243,13 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
     live_slots = _build_live_slots()
     for sl in live_slots:
         pkey = sl.get("peak_key") or sl["symbol"]
-        if sl["peak_net_eur"] > float(stock_market_state["slot_peaks"].get(pkey, 0.0)):
+        prev_saved_peak = float(stock_market_state["slot_peaks"].get(pkey, 0.0))
+        if abs(float(sl["peak_net_eur"]) - prev_saved_peak) > 1e-6:
             await _save_slot_peak(pool, pkey, sl["peak_net_eur"])
             if sl.get("lot_id"):
                 async with pool.acquire() as conn:
                     await conn.execute("UPDATE monetise_lots SET peak_net_eur = $1 WHERE id = $2", float(sl["peak_net_eur"]), int(sl["lot_id"]))
+        stock_market_state["slot_last_net"][pkey] = float(sl.get("exact_net_eur") or sl.get("exact_value_eur") or 0.0)
         if sl["should_sell"]:
             if not is_market_open(str(sl.get("category", "stocks"))):
                 continue
