@@ -930,7 +930,7 @@ async def get_earnings_dashboard(
     async with pool.acquire() as conn:
         all_rows = await conn.fetch(
             """
-            SELECT section, start_eur, exit_eur, gain_eur, note
+            SELECT closed_at, section, start_eur, exit_eur, gain_eur, note
             FROM monetise_cycle_history
             """
         )
@@ -1102,27 +1102,66 @@ async def get_earnings_dashboard(
     total_fees_eur = round(total_fees_acc, 2)
     total_price_gain_eur = round(net_from_history + total_fees_eur, 2)
 
-    return {
-        "total_realized_gain_eur": total_realized,
-        "real_money_gain_eur": real_money_gain,
-        "gross_gains_eur": gross_gains_eur,
-        "gross_losses_eur": gross_losses_eur,
-        "net_history_gain_eur": net_from_history,
-        "gains_price_eur": gains_price_eur,
-        "gains_fees_eur": gains_fees_eur,
-        "losses_price_eur": losses_price_eur,
-        "losses_fees_eur": losses_fees_eur,
-        "total_price_gain_eur": total_price_gain_eur,
-        "total_fees_eur": total_fees_eur,
-        "win_cycles": win_cycles,
-        "loss_cycles": loss_cycles,
-        "breakeven_cycles": breakeven_cycles,
-        "demo_gain_eur": demo_gain,
-        "total_cycles": total_cycles,
-        "total_open_value_eur": total_open_eur,
-        "total_unrealized_pnl_eur": total_unrealized,
-        "avg_gain_per_cycle_eur": round(total_realized / total_cycles, 3) if total_cycles > 0 else 0.0,
-        "sections": [
+    # Build "since last changes" view (2026-12-18 10:20 CET = 09:20 UTC, when -2%/-2% + Gemma reset went live)
+    cutoff_utc = dt.datetime(2026, 12, 18, 9, 20, 0, tzinfo=dt.timezone.utc)
+    recent_sec_gain: Dict[str, float] = {"stocks": 0.0, "commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0, "crypto": 0.0}
+    recent_sec_cycles: Dict[str, int] = {"stocks": 0, "commodities": 0, "etfs": 0, "us_stocks": 0, "crypto": 0}
+    r_gross_gains = r_gross_losses = r_gains_price = r_gains_fees = r_losses_price = r_losses_fees = r_total_fees = 0.0
+    r_win = r_loss = r_be = 0
+    for r in all_rows:
+        ca = r["closed_at"]
+        if ca is None:
+            continue
+        ca_utc = ca if ca.tzinfo else ca.replace(tzinfo=dt.timezone.utc)
+        if ca_utc < cutoff_utc:
+            continue
+        sec_k = str(r["section"] or "")
+        s_eur = float(r["start_eur"] or 0.0)
+        e_eur = float(r["exit_eur"] or 0.0)
+        g_eur = float(r["gain_eur"] or 0.0)
+        fee_v = _cycle_fee_eur(sec_k, s_eur, e_eur, str(r["note"] or ""))
+        price_g = g_eur + fee_v
+        r_total_fees += fee_v
+        if sec_k in recent_sec_gain:
+            recent_sec_gain[sec_k] = round(recent_sec_gain[sec_k] + g_eur, 2)
+            recent_sec_cycles[sec_k] += 1
+        if g_eur > 0:
+            r_win += 1
+            r_gross_gains += g_eur
+            r_gains_price += price_g
+            r_gains_fees += fee_v
+        elif g_eur < 0:
+            r_loss += 1
+            r_gross_losses += g_eur
+            r_losses_price += price_g
+            r_losses_fees += fee_v
+        else:
+            r_be += 1
+            r_losses_price += price_g
+            r_losses_fees += fee_v
+
+    recent_history = [
+        item for item in history
+        if dt.datetime.fromisoformat(item["closed_at"]) >= cutoff_utc
+    ]
+    r_cum = 0.0
+    recent_curve = [{"label": "Start", "cum_eur": 0.0, "gain_eur": 0.0, "section": "start"}]
+    for item in reversed(recent_history):
+        r_cum = round(r_cum + item["gain_eur"], 2)
+        recent_curve.append({
+            "label": item["asset"],
+            "ts": item["closed_at"],
+            "cum_eur": r_cum,
+            "gain_eur": item["gain_eur"],
+            "section": item["section"],
+        })
+    r_gross_gains_r = round(r_gross_gains, 2)
+    r_gross_losses_r = round(r_gross_losses, 2)
+    r_net = round(r_gross_gains_r + r_gross_losses_r, 2)
+    r_total_fees_r = round(r_total_fees, 2)
+    r_total_cycles = r_win + r_loss + r_be
+
+    all_sections = [
             {
                 "key": "stocks",
                 "title": "Azioni EU (Trading 212)",
@@ -1183,7 +1222,62 @@ async def get_earnings_dashboard(
                 "unrealized_pnl_eur": cr_unreal,
                 "auto_pilot": bool(bp.get("auto_sim_enabled")),
             },
-        ],
+    ]
+    recent_sections = [
+        {
+            **sec,
+            "cycles": recent_sec_cycles.get(sec["key"], 0),
+            "realized_gain_eur": recent_sec_gain.get(sec["key"], 0.0),
+        }
+        for sec in all_sections
+    ]
+
+    return {
+        "total_realized_gain_eur": total_realized,
+        "real_money_gain_eur": real_money_gain,
+        "gross_gains_eur": gross_gains_eur,
+        "gross_losses_eur": gross_losses_eur,
+        "net_history_gain_eur": net_from_history,
+        "gains_price_eur": gains_price_eur,
+        "gains_fees_eur": gains_fees_eur,
+        "losses_price_eur": losses_price_eur,
+        "losses_fees_eur": losses_fees_eur,
+        "total_price_gain_eur": total_price_gain_eur,
+        "total_fees_eur": total_fees_eur,
+        "win_cycles": win_cycles,
+        "loss_cycles": loss_cycles,
+        "breakeven_cycles": breakeven_cycles,
+        "demo_gain_eur": demo_gain,
+        "total_cycles": total_cycles,
+        "total_open_value_eur": total_open_eur,
+        "total_unrealized_pnl_eur": total_unrealized,
+        "avg_gain_per_cycle_eur": round(total_realized / total_cycles, 3) if total_cycles > 0 else 0.0,
+        "sections": all_sections,
+        "since_changes_label": "18/12/2026 10:20",
+        "since_changes": {
+            "total_realized_gain_eur": r_net,
+            "real_money_gain_eur": r_net,
+            "gross_gains_eur": r_gross_gains_r,
+            "gross_losses_eur": r_gross_losses_r,
+            "net_history_gain_eur": r_net,
+            "gains_price_eur": round(r_gains_price, 2),
+            "gains_fees_eur": round(r_gains_fees, 2),
+            "losses_price_eur": round(r_losses_price, 2),
+            "losses_fees_eur": round(r_losses_fees, 2),
+            "total_price_gain_eur": round(r_net + r_total_fees_r, 2),
+            "total_fees_eur": r_total_fees_r,
+            "win_cycles": r_win,
+            "loss_cycles": r_loss,
+            "breakeven_cycles": r_be,
+            "demo_gain_eur": 0.0,
+            "total_cycles": r_total_cycles,
+            "total_open_value_eur": total_open_eur,
+            "total_unrealized_pnl_eur": total_unrealized,
+            "avg_gain_per_cycle_eur": round(r_net / r_total_cycles, 3) if r_total_cycles > 0 else 0.0,
+            "sections": recent_sections,
+            "curve": recent_curve,
+            "history": recent_history,
+        },
         "curve": curve,
         "history": history,
     }

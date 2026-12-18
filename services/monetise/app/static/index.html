@@ -663,6 +663,13 @@
 
     <!-- ==================== TAB 0: EARNINGS DASHBOARD ==================== -->
     <div id="tab-earnings" class="tab-pane">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.85rem;padding:0.55rem 0.85rem;border-radius:12px;background:rgba(15,23,42,0.65);border:1px solid var(--border)">
+        <div id="earn-scope-banner" style="font-size:0.84rem;color:var(--text);font-weight:600">✨ Dati dalle ultime modifiche (dal 18/12/2026 10:20)</div>
+        <div style="display:flex;gap:0.4rem">
+          <button id="earn-scope-recent" type="button" class="btn" onclick="setEarningsScope('recent')" style="padding:0.32rem 0.72rem;font-size:0.78rem;background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7">✨ Dati dalle ultime modifiche</button>
+          <button id="earn-scope-all" type="button" class="btn" onclick="setEarningsScope('all')" style="padding:0.32rem 0.72rem;font-size:0.78rem">📚 Dall'inizio</button>
+        </div>
+      </div>
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">🟢 Guadagnati</div>
@@ -1688,8 +1695,37 @@
       renderEarnings(data.earnings);
     }
 
-    function renderEarnings(e) {
-      if (!e) return;
+    let earnScope = localStorage.getItem("monetise_earn_scope") || "recent";
+    let lastEarningsPayload = null;
+
+    function setEarningsScope(scope) {
+      earnScope = (scope === "all") ? "all" : "recent";
+      localStorage.setItem("monetise_earn_scope", earnScope);
+      if (lastEarningsPayload) renderEarnings(lastEarningsPayload);
+    }
+
+    function renderEarnings(raw) {
+      if (!raw) return;
+      lastEarningsPayload = raw;
+      const isRecent = (earnScope !== "all") && Boolean(raw.since_changes);
+      const e = isRecent ? raw.since_changes : raw;
+      const sinceLbl = raw.since_changes_label || "18/12/2026 10:20";
+      const bannerEl = document.getElementById("earn-scope-banner");
+      const btnRecent = document.getElementById("earn-scope-recent");
+      const btnAll = document.getElementById("earn-scope-all");
+      if (bannerEl) {
+        bannerEl.innerHTML = isRecent
+          ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · regola −2% / −2%)</span>`
+          : `📚 <strong>Storico completo dall'inizio</strong> <span class="mono" style="color:var(--muted);font-weight:400">(tutti i cicli chiusi)</span>`;
+      }
+      if (btnRecent && btnAll) {
+        btnRecent.style.background = isRecent ? "rgba(16,185,129,0.2)" : "";
+        btnRecent.style.borderColor = isRecent ? "#10b981" : "";
+        btnRecent.style.color = isRecent ? "#6ee7b7" : "";
+        btnAll.style.background = !isRecent ? "rgba(56,189,248,0.2)" : "";
+        btnAll.style.borderColor = !isRecent ? "#38bdf8" : "";
+        btnAll.style.color = !isRecent ? "#7dd3fc" : "";
+      }
       const fmtSigned = (n) => `${n >= 0 ? "+" : "-"}€${Math.abs(Number(n || 0)).toFixed(2)}`;
       const gainsVal = Number(e.gross_gains_eur || 0);
       const lossesVal = Number(e.gross_losses_eur || 0);
