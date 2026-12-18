@@ -2574,11 +2574,24 @@
       return "🔵 Equilibrata";
     }
 
-    function renderGemmaBrain(b) {
+    let gemmaScope = localStorage.getItem("monetise_gemma_scope") || "recent";
+    let lastGemmaPayload = null;
+
+    function setGemmaScope(scope) {
+      gemmaScope = (scope === "all") ? "all" : "recent";
+      localStorage.setItem("monetise_gemma_scope", gemmaScope);
+      if (lastGemmaPayload) renderGemmaBrain(lastGemmaPayload);
+    }
+
+    function renderGemmaBrain(raw) {
       const root = document.getElementById("tab-gemma");
       if (!root) return;
+      lastGemmaPayload = raw;
+      const isRecent = (gemmaScope !== "all") && Boolean(raw && raw.since_changes);
+      const b = isRecent ? raw.since_changes : raw;
+      const sinceLbl = (raw && raw.since_changes_label) || "18/12/2026 10:20";
       const stats = (b && b.stats) || { buy_approvals: 0, wait_vetoes: 0, lessons_count: 0 };
-      const ref = b && b.latest_reflection;
+      const ref = raw && raw.latest_reflection;
       const moodColor = !ref ? "var(--muted)" : (ref.mood === "OFFENSIVA" ? "var(--green)" : (ref.mood === "PRUDENTE" ? "var(--amber)" : "var(--accent)"));
       const decisions = (b && b.decisions) || [];
       const lessons = (b && b.lessons) || [];
@@ -2628,6 +2641,13 @@
       }).join("") : `<div style="color:var(--muted);font-size:0.86rem">Ogni volta che si chiude una vendita, Gemma annota qui cosa ha funzionato e cosa evitare.</div>`;
 
       root.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.85rem;padding:0.55rem 0.85rem;border-radius:12px;background:rgba(15,23,42,0.65);border:1px solid var(--border)">
+          <div style="font-size:0.84rem;color:var(--text);font-weight:600">${isRecent ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · regola −2% / −2%)</span>` : `📚 <strong>Storico completo dall'inizio</strong> <span class="mono" style="color:var(--muted);font-weight:400">(tutte le scelte di acquisto)</span>`}</div>
+          <div style="display:flex;gap:0.4rem">
+            <button type="button" class="btn" onclick="setGemmaScope('recent')" style="padding:0.32rem 0.72rem;font-size:0.78rem;${isRecent ? "background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7" : ""}">✨ Dati dalle ultime modifiche</button>
+            <button type="button" class="btn" onclick="setGemmaScope('all')" style="padding:0.32rem 0.72rem;font-size:0.78rem;${!isRecent ? "background:rgba(56,189,248,0.2);border-color:#38bdf8;color:#7dd3fc" : ""}">📚 Dall'inizio</button>
+          </div>
+        </div>
         <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
           <div class="kpi-card">
             <div class="kpi-label">✅ Acquisti approvati</div>
