@@ -2261,13 +2261,15 @@
         ? Math.max(exactE, Number(s.peak_net_eur || exactE))
         : exactE;
       const minProfitExitE = startE + 0.01;
-      const profitArmAtE = minProfitExitE + Math.max(0.01, startE * 0.01);
+      const profitArmAtE = startE + 0.02;
       const isProfitArmed = dropStartE >= profitArmAtE - 0.0001;
-      const profitFloorE = Math.max(minProfitExitE, dropStartE - Math.max(0.01, dropStartE * 0.01));
+      const peakGainE = Math.max(0, dropStartE - startE);
+      const profitDropE = Math.max(0.01, peakGainE * 0.01);
+      const profitFloorE = Math.max(minProfitExitE, dropStartE - profitDropE);
       const floorE = Number(s.trailing_floor_eur || 0) > 0
         ? Number(s.trailing_floor_eur)
         : (isInProfitMode ? profitFloorE : lossFloorE);
-      const activeDropE = isInProfitMode ? Math.max(0.01, dropStartE * 0.01) : Math.max(0.01, startE * 0.02);
+      const activeDropE = isInProfitMode ? profitDropE : Math.max(0.01, startE * 0.02);
       const dropFmt = activeDropE < 0.01
         ? `€${activeDropE.toFixed(3)}`
         : `€${activeDropE.toFixed(2)}`;
@@ -2285,7 +2287,7 @@
         }
       } else {
         if (isProfitArmed) {
-          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -1% dal picco (a +€${profitFloorE.toFixed(2)}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -€${profitDropE.toFixed(2)} dal picco (a +€${profitFloorE.toFixed(2)}).</div>`;
         } else if (s.has_open_order) {
           simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
         } else if (isInProfitMode) {
@@ -2348,9 +2350,9 @@
             <span style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"};font-weight:${!isProfitArmed ? "700" : "400"}">Ribasso perdita</span>
             <strong class="mono" style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span></strong>
           </div>
-          <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: vende se scende di -1% dal picco massimo (+€${dropStartE.toFixed(3)}) → +€${profitFloorE.toFixed(3)} (mai a €0.00, minimo +€0.01)` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(3)} così il -1% non vende mai a €0.00 ma blinda almeno +€0.01`}">
+          <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: 1% di (picco +€${dropStartE.toFixed(3)} − acq €${startE.toFixed(2)}) con minimo €0.01 → -€${profitDropE.toFixed(3)} → vende a +€${profitFloorE.toFixed(3)}` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(3)} (+€0.02) con ribasso 1% del guadagno (min €0.01, mai a €0.00)`}">
             <span style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"};font-weight:${isProfitArmed ? "700" : "400"}">Ribasso guadagno</span>
-            <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-1%)</span>` : `da +€${profitArmAtE.toFixed(3)}`}</strong>
+            <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-€${profitDropE.toFixed(2)})</span>` : `da +€${profitArmAtE.toFixed(3)}`}</strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row" title="Prezzo di 1 singola unità (azione/ETF/crypto) al momento dell'acquisto">
