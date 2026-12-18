@@ -185,29 +185,21 @@ def evaluate_trailing_take_profit(
                 "trailing_floor_eur": round(loss_floor, 4), "reason": "waiting",
             }
 
-        # Ribasso in guadagno (> €0.00): max(€0.01, 2% consecutive drop); rebound >= €0.01 resets drop_start
-        if last_net_eur is not None:
-            rose_at_least_1c = round(exact_net_eur, 2) > round(float(last_net_eur), 2)
-            if rose_at_least_1c or prev_peak <= start_eur + 1e-9:
-                drop_start = exact_net_eur
-            else:
-                drop_start = prev_peak
-        else:
-            drop_start = max(prev_peak, exact_net_eur) if prev_peak > start_eur + 1e-9 else exact_net_eur
-
-        profit_drop = max(0.01, drop_start * 0.02)
-        profit_floor = max(0.0, drop_start - profit_drop)
+        # Ribasso in guadagno (> €0.00): max(€0.01, 2% drop from highest peak)
+        peak_high = max(prev_peak, exact_net_eur) if prev_peak > start_eur + 1e-9 else exact_net_eur
+        profit_drop = max(0.01, peak_high * 0.02)
+        profit_floor = max(0.0, peak_high - profit_drop)
         if exact_net_eur <= profit_floor + 1e-9:
             return {
                 "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": False,
-                "new_peak_eur": round(drop_start, 4), "new_peak_net_eur": round(drop_start, 4),
+                "new_peak_eur": round(peak_high, 4), "new_peak_net_eur": round(peak_high, 4),
                 "trailing_floor_eur": round(profit_floor, 4), "reason": "trailing_trigger",
             }
         return {
             "armed": True, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
-            "new_peak_eur": round(drop_start, 4), "new_peak_net_eur": round(drop_start, 4),
+            "new_peak_eur": round(peak_high, 4), "new_peak_net_eur": round(peak_high, 4),
             "trailing_floor_eur": round(profit_floor, 4),
-            "reason": "trailing_up" if exact_net_eur >= drop_start - 1e-9 else "trailing_hold",
+            "reason": "trailing_up" if exact_net_eur >= peak_high - 1e-9 else "trailing_hold",
         }
 
     floor_eur = start_eur + min_net_buffer_eur

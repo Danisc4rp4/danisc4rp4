@@ -2246,7 +2246,7 @@
         }
       } else {
         if (isInProfitMode) {
-          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -2% consecutivo (a +€${profitFloorE.toFixed(2)}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -2% dal picco (a +€${profitFloorE.toFixed(2)}).</div>`;
         } else if (s.has_open_order) {
           simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
         } else if (priceIsUp) {
@@ -2307,7 +2307,7 @@
             <span style="color:${!isInProfitMode ? "var(--amber)" : "var(--muted)"};font-weight:${!isInProfitMode ? "700" : "400"}">Ribasso perdita</span>
             <strong class="mono" style="color:${!isInProfitMode ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span></strong>
           </div>
-          <div class="sec-row ${isInProfitMode ? "stop-active-up" : "stop-muted"}" title="${isInProfitMode ? `Ribasso in guadagno (attivo sopra +€0.00): vende se scende consecutivamente di -2% da inizio discesa (+€${dropStartE.toFixed(3)}) → +€${profitFloorE.toFixed(3)}. Ogni risalita ≥ €0.01 azzera il conteggio.` : "Ribasso in guadagno: si attiva appena il netto supera +€0.00 e vende se scende consecutivamente di -2% dall'inizio della discesa"}">
+          <div class="sec-row ${isInProfitMode ? "stop-active-up" : "stop-muted"}" title="${isInProfitMode ? `Ribasso in guadagno (attivo sopra +€0.00): vende se scende di -2% dal picco massimo (+€${dropStartE.toFixed(3)}) → +€${profitFloorE.toFixed(3)}` : "Ribasso in guadagno: si attiva appena il netto supera +€0.00 e vende se scende di -2% dal picco massimo"}">
             <span style="color:${isInProfitMode ? "#6ee7b7" : "var(--muted)"};font-weight:${isInProfitMode ? "700" : "400"}">Ribasso guadagno</span>
             <strong class="mono" style="color:${isInProfitMode ? "#6ee7b7" : "var(--muted)"}">${isInProfitMode ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span>` : "da +€0.00"}</strong>
           </div>
