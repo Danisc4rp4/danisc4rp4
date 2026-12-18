@@ -1715,7 +1715,7 @@
       const btnAll = document.getElementById("earn-scope-all");
       if (bannerEl) {
         bannerEl.innerHTML = isRecent
-          ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · regola −2% / −2%)</span>`
+          ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · regola −2% / −1%)</span>`
           : `📚 <strong>Storico completo dall'inizio</strong> <span class="mono" style="color:var(--muted);font-weight:400">(tutti i cicli chiusi)</span>`;
       }
       if (btnRecent && btnAll) {
@@ -2261,13 +2261,13 @@
         ? Math.max(exactE, Number(s.peak_net_eur || exactE))
         : exactE;
       const minProfitExitE = startE + 0.01;
-      const profitArmAtE = minProfitExitE + Math.max(0.01, startE * 0.02);
+      const profitArmAtE = minProfitExitE + Math.max(0.01, startE * 0.01);
       const isProfitArmed = dropStartE >= profitArmAtE - 0.0001;
-      const profitFloorE = Math.max(minProfitExitE, dropStartE - Math.max(0.01, dropStartE * 0.02));
+      const profitFloorE = Math.max(minProfitExitE, dropStartE - Math.max(0.01, dropStartE * 0.01));
       const floorE = Number(s.trailing_floor_eur || 0) > 0
         ? Number(s.trailing_floor_eur)
         : (isInProfitMode ? profitFloorE : lossFloorE);
-      const activeDropE = isInProfitMode ? Math.max(0.01, dropStartE * 0.02) : Math.max(0.01, startE * 0.02);
+      const activeDropE = isInProfitMode ? Math.max(0.01, dropStartE * 0.01) : Math.max(0.01, startE * 0.02);
       const dropFmt = activeDropE < 0.01
         ? `€${activeDropE.toFixed(3)}`
         : `€${activeDropE.toFixed(2)}`;
@@ -2285,7 +2285,7 @@
         }
       } else {
         if (isProfitArmed) {
-          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -2% dal picco (a +€${profitFloorE.toFixed(2)}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -1% dal picco (a +€${profitFloorE.toFixed(2)}).</div>`;
         } else if (s.has_open_order) {
           simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
         } else if (isInProfitMode) {
@@ -2348,9 +2348,9 @@
             <span style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"};font-weight:${!isProfitArmed ? "700" : "400"}">Ribasso perdita</span>
             <strong class="mono" style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span></strong>
           </div>
-          <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: vende se scende di -2% dal picco massimo (+€${dropStartE.toFixed(3)}) → +€${profitFloorE.toFixed(3)} (mai a €0.00, minimo +€0.01)` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(2)} così il -2% non vende mai a €0.00 ma blinda almeno +€0.01`}">
+          <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: vende se scende di -1% dal picco massimo (+€${dropStartE.toFixed(3)}) → +€${profitFloorE.toFixed(3)} (mai a €0.00, minimo +€0.01)` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(2)} così il -1% non vende mai a €0.00 ma blinda almeno +€0.01`}">
             <span style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"};font-weight:${isProfitArmed ? "700" : "400"}">Ribasso guadagno</span>
-            <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span>` : `da +€${profitArmAtE.toFixed(2)}`}</strong>
+            <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-1%)</span>` : `da +€${profitArmAtE.toFixed(2)}`}</strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row" title="Prezzo di 1 singola unità (azione/ETF/crypto) al momento dell'acquisto">
@@ -2642,7 +2642,7 @@
 
       root.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.85rem;padding:0.55rem 0.85rem;border-radius:12px;background:rgba(15,23,42,0.65);border:1px solid var(--border)">
-          <div style="font-size:0.84rem;color:var(--text);font-weight:600">${isRecent ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · regola −2% / −2%)</span>` : `📚 <strong>Storico completo dall'inizio</strong> <span class="mono" style="color:var(--muted);font-weight:400">(tutte le scelte di acquisto)</span>`}</div>
+          <div style="font-size:0.84rem;color:var(--text);font-weight:600">${isRecent ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · regola −2% / −1%)</span>` : `📚 <strong>Storico completo dall'inizio</strong> <span class="mono" style="color:var(--muted);font-weight:400">(tutte le scelte di acquisto)</span>`}</div>
           <div style="display:flex;gap:0.4rem">
             <button type="button" class="btn" onclick="setGemmaScope('recent')" style="padding:0.32rem 0.72rem;font-size:0.78rem;${isRecent ? "background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7" : ""}">✨ Dati dalle ultime modifiche</button>
             <button type="button" class="btn" onclick="setGemmaScope('all')" style="padding:0.32rem 0.72rem;font-size:0.78rem;${!isRecent ? "background:rgba(56,189,248,0.2);border-color:#38bdf8;color:#7dd3fc" : ""}">📚 Dall'inizio</button>
