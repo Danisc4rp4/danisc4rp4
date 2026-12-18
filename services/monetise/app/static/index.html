@@ -2248,12 +2248,14 @@
           simpleMsg = `<div class="simple-only simple-status-line wait">🌙 Prezzo fermo · Mercati chiusi (${reopenHint}).</div>`;
         }
       } else {
-        if (isInProfitMode) {
+        if (isProfitArmed) {
           simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -2% dal picco (a +€${profitFloorE.toFixed(2)}).</div>`;
         } else if (s.has_open_order) {
           simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
+        } else if (isInProfitMode) {
+          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> Ribasso guadagno attivo da +€${profitArmAtE.toFixed(2)}.</div>`;
         } else if (priceIsUp) {
-          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo:</strong> da +€0.00 passa a Ribasso in guadagno (-2%).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo:</strong> Ribasso guadagno attivo da +€${profitArmAtE.toFixed(2)}.</div>`;
         } else if (!priceIsDown) {
           simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo:</strong> vende se scende a -2% (+€${lossFloorE.toFixed(2)}).</div>`;
         } else {
