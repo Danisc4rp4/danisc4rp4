@@ -167,17 +167,17 @@ def evaluate_trailing_take_profit(
     """
     prev_peak = float(peak_net_eur or 0.0)
 
-    # Active Dual 1% Mode (switch at €0.00, minimum unit €0.01):
+    # Active Dual 2% Mode (switch at €0.00, minimum unit €0.01):
     if universal_cent_drop_eur > 0 and start_eur > 0 and exact_net_eur > 0:
         if exact_net_eur <= start_eur + 1e-9:
-            # Ribasso in perdita: max(€0.01, 1% of purchase cost)
-            loss_drop = max(0.01, start_eur * 0.01)
+            # Ribasso in perdita: max(€0.01, 2% of purchase cost)
+            loss_drop = max(0.01, start_eur * 0.02)
             loss_floor = max(0.0, start_eur - loss_drop)
             if exact_net_eur <= loss_floor + 1e-9:
                 return {
                     "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
                     "new_peak_eur": round(exact_net_eur, 4), "new_peak_net_eur": round(exact_net_eur, 4),
-                    "trailing_floor_eur": round(loss_floor, 4), "reason": "loss_drop_1pct",
+                    "trailing_floor_eur": round(loss_floor, 4), "reason": "loss_drop_2pct",
                 }
             return {
                 "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
@@ -185,7 +185,7 @@ def evaluate_trailing_take_profit(
                 "trailing_floor_eur": round(loss_floor, 4), "reason": "waiting",
             }
 
-        # Ribasso in guadagno (> €0.00): max(€0.01, 1% consecutive drop); rebound >= €0.01 resets drop_start
+        # Ribasso in guadagno (> €0.00): max(€0.01, 2% consecutive drop); rebound >= €0.01 resets drop_start
         if last_net_eur is not None:
             rose_at_least_1c = round(exact_net_eur, 2) > round(float(last_net_eur), 2)
             if rose_at_least_1c or prev_peak <= start_eur + 1e-9:
@@ -195,7 +195,7 @@ def evaluate_trailing_take_profit(
         else:
             drop_start = max(prev_peak, exact_net_eur) if prev_peak > start_eur + 1e-9 else exact_net_eur
 
-        profit_drop = max(0.01, drop_start * 0.01)
+        profit_drop = max(0.01, drop_start * 0.02)
         profit_floor = max(0.0, drop_start - profit_drop)
         if exact_net_eur <= profit_floor + 1e-9:
             return {
