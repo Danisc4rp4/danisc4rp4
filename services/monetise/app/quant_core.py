@@ -185,11 +185,11 @@ def evaluate_trailing_take_profit(
                 "trailing_floor_eur": round(loss_floor, 4), "reason": "waiting",
             }
 
-        # Ribasso in guadagno (> €0.00): 1% of (peak_high - start_eur), min €0.01.
+        # Ribasso in guadagno (> €0.00): 20% of (peak_high - start_eur), min €0.01.
         # Arms at start_eur + €0.02 so it NEVER sells at €0.00 (always banks >= +€0.01)!
         peak_high = max(prev_peak, exact_net_eur) if prev_peak > start_eur + 1e-9 else exact_net_eur
         peak_gain = max(0.0, peak_high - start_eur)
-        profit_drop = max(0.01, peak_gain * 0.01)
+        profit_drop = max(0.01, peak_gain * 0.20)
         min_profit_exit = start_eur + 0.01
         raw_profit_floor = max(0.0, peak_high - profit_drop)
         profit_armed = peak_high >= (start_eur + 0.02) - 1e-9
