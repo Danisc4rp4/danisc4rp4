@@ -155,16 +155,63 @@ def evaluate_trailing_take_profit(
     news_stop_loss_pct: float = 0.0,
     news_score: float = 0.0,
     universal_cent_drop_eur: float = 0.0,
+    last_net_eur: float | None = None,
 ) -> Dict[str, Any]:
     """Shared Trailing Take-Profit + Time-Stop Breakeven + Dual Smart Stop-Loss engine:
-    - Emergency Stop-Loss: if net drawdown >= `stop_loss_pct` (e.g. -10% stocks, -15% crypto), cut loss.
-    - News-Aware Stop-Loss: if net drawdown >= `news_stop_loss_pct` (e.g. -5%) AND Gemma news_score <= -7.0, cut loss early.
-    - Time-Stop Breakeven: if held >= `breakeven_exit_hours` and recovered to net breakeven (>= start_eur), exit at €0.00.
-    - Trailing Take-Profit: once >= `start_eur + min_net_buffer_eur`, trail upward and sell on pullback >= `trail_drop_pct`.
+    - When `universal_cent_drop_eur > 0` (active dual 1% mode, switch at €0.00):
+      * Ribasso in perdita (exact_net_eur <= start_eur): sell if exact_net_eur <= start_eur * 0.99 (-1% from buy).
+      * Ribasso in guadagno (exact_net_eur > start_eur): track `drop_start` (price at start of consecutive descent);
+        if price rises vs `last_net_eur` (zig-zag rebound), reset `drop_start = exact_net_eur`;
+        sell if exact_net_eur <= drop_start * 0.99 (-1% consecutive drop).
+    - Legacy fallback when `universal_cent_drop_eur == 0`: emergency/news stop-loss, breakeven time-stop, trail_drop_pct.
     """
+    prev_peak = float(peak_net_eur or 0.0)
+
+    # Active Dual 1% Mode (switch at €0.00, minimum unit €0.01):
+    if universal_cent_drop_eur > 0 and start_eur > 0 and exact_net_eur > 0:
+        if exact_net_eur <= start_eur + 1e-9:
+            # Ribasso in perdita: max(€0.01, 1% of purchase cost)
+            loss_drop = max(0.01, start_eur * 0.01)
+            loss_floor = max(0.0, start_eur - loss_drop)
+            if exact_net_eur <= loss_floor + 1e-9:
+                return {
+                    "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
+                    "new_peak_eur": round(exact_net_eur, 4), "new_peak_net_eur": round(exact_net_eur, 4),
+                    "trailing_floor_eur": round(loss_floor, 4), "reason": "loss_drop_1pct",
+                }
+            return {
+                "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
+                "new_peak_eur": round(exact_net_eur, 4), "new_peak_net_eur": round(exact_net_eur, 4),
+                "trailing_floor_eur": round(loss_floor, 4), "reason": "waiting",
+            }
+
+        # Ribasso in guadagno (> €0.00): max(€0.01, 1% consecutive drop); rebound >= €0.01 resets drop_start
+        if last_net_eur is not None:
+            rose_at_least_1c = round(exact_net_eur, 2) > round(float(last_net_eur), 2)
+            if rose_at_least_1c or prev_peak <= start_eur + 1e-9:
+                drop_start = exact_net_eur
+            else:
+                drop_start = prev_peak
+        else:
+            drop_start = max(prev_peak, exact_net_eur) if prev_peak > start_eur + 1e-9 else exact_net_eur
+
+        profit_drop = max(0.01, drop_start * 0.01)
+        profit_floor = max(0.0, drop_start - profit_drop)
+        if exact_net_eur <= profit_floor + 1e-9:
+            return {
+                "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": False,
+                "new_peak_eur": round(drop_start, 4), "new_peak_net_eur": round(drop_start, 4),
+                "trailing_floor_eur": round(profit_floor, 4), "reason": "trailing_trigger",
+            }
+        return {
+            "armed": True, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
+            "new_peak_eur": round(drop_start, 4), "new_peak_net_eur": round(drop_start, 4),
+            "trailing_floor_eur": round(profit_floor, 4),
+            "reason": "trailing_up" if exact_net_eur >= drop_start - 1e-9 else "trailing_hold",
+        }
+
     floor_eur = start_eur + min_net_buffer_eur
     in_profit = is_sell_ready(exact_net_eur, start_eur, min_net_buffer_eur, broker_ppl_eur)
-    prev_peak = float(peak_net_eur or 0.0)
     was_armed = prev_peak >= floor_eur
 
     if not in_profit:
@@ -206,21 +253,6 @@ def evaluate_trailing_take_profit(
                 "new_peak_eur": round(prev_peak, 4), "new_peak_net_eur": round(prev_peak, 4),
                 "trailing_floor_eur": round(floor_eur, 4), "reason": "floor_lock",
             }
-        # 4. Universal max/200 (-0.5%) trailing stop: sells whenever value drops by max/200 from high-water mark
-        if universal_cent_drop_eur > 0 and exact_net_eur > 0:
-            high_water = exact_net_eur if prev_peak <= 0 else max(prev_peak, exact_net_eur)
-            cent_floor = max(0.0, high_water - (high_water / 200.0))
-            if prev_peak > 0 and exact_net_eur <= cent_floor:
-                return {
-                    "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
-                    "new_peak_eur": round(high_water, 4), "new_peak_net_eur": round(high_water, 4),
-                    "trailing_floor_eur": round(cent_floor, 4), "reason": "cent_drop_stop",
-                }
-            return {
-                "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
-                "new_peak_eur": round(high_water, 4), "new_peak_net_eur": round(high_water, 4),
-                "trailing_floor_eur": round(cent_floor, 4), "reason": "waiting",
-            }
         stop_floor = round(start_eur * (1.0 - stop_loss_pct / 100.0), 4) if stop_loss_pct > 0 else round(floor_eur, 4)
         return {
             "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
@@ -229,12 +261,7 @@ def evaluate_trailing_take_profit(
         }
 
     new_peak = max(prev_peak, exact_net_eur)
-    proportional_mode = trail_drop_pct <= 0.06
-    if proportional_mode:
-        # Universal max/200 (-0.5%) trailing rule in profit as well
-        trail_floor = max(floor_eur, new_peak - (new_peak / 200.0))
-    else:
-        trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))
+    trail_floor = max(floor_eur, new_peak * (1.0 - trail_drop_pct / 100.0))
     # If this is a brand-new high (or just armed), let the rally run!
     if exact_net_eur >= new_peak - 1e-6:
         return {
@@ -245,8 +272,7 @@ def evaluate_trailing_take_profit(
 
     # Check pullback from peak
     pullback_pct = ((new_peak - exact_net_eur) / new_peak) * 100.0 if new_peak > 0 else 0.0
-    triggered = (exact_net_eur <= trail_floor) if proportional_mode else (pullback_pct >= trail_drop_pct or exact_net_eur <= trail_floor)
-    if triggered or (exact_net_eur <= floor_eur + 0.002 and exact_net_eur >= floor_eur):
+    if pullback_pct >= trail_drop_pct or exact_net_eur <= trail_floor or (exact_net_eur <= floor_eur + 0.002 and exact_net_eur >= floor_eur):
         return {
             "armed": True, "should_sell": True,
             "new_peak_eur": round(new_peak, 4), "new_peak_net_eur": round(new_peak, 4),
