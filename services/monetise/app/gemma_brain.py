@@ -607,6 +607,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
     """Return live Gemma Brain state for `/api/monetise/gemma` and `/api/monetise/state`."""
     if pool is None:
         return {**brain_runtime, "decisions": [], "lessons": [], "reflections": []}
+    cutoff_utc = dt.datetime(2026, 12, 18, 9, 20, 0, tzinfo=dt.timezone.utc)
     try:
         async with pool.acquire() as conn:
             decisions = await conn.fetch(
@@ -618,6 +619,16 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 LIMIT 16
                 """
             )
+            recent_decisions = await conn.fetch(
+                """
+                SELECT id, created_at, venue, category, symbol, action, confidence, reasoning, gain_eur
+                FROM monetise_gemma_memory
+                WHERE kind = 'decision' AND action IN ('BUY', 'WAIT', 'UNBLOCK') AND created_at >= $1
+                ORDER BY created_at DESC
+                LIMIT 16
+                """,
+                cutoff_utc,
+            )
             lessons = await conn.fetch(
                 """
                 SELECT id, created_at, venue, category, symbol, gain_eur, reasoning
@@ -626,6 +637,16 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 ORDER BY created_at DESC
                 LIMIT 12
                 """
+            )
+            recent_lessons = await conn.fetch(
+                """
+                SELECT id, created_at, venue, category, symbol, gain_eur, reasoning
+                FROM monetise_gemma_memory
+                WHERE kind = 'lesson' AND created_at >= $1
+                ORDER BY created_at DESC
+                LIMIT 12
+                """,
+                cutoff_utc,
             )
             reflections = await conn.fetch(
                 """
@@ -645,9 +666,50 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 FROM monetise_gemma_memory
                 """
             )
+            recent_counts = await conn.fetchrow(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'BUY') AS buys,
+                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'WAIT') AS waits,
+                    COUNT(*) FILTER (WHERE kind = 'lesson') AS lessons_cnt
+                FROM monetise_gemma_memory
+                WHERE created_at >= $1
+                """,
+                cutoff_utc,
+            )
     except Exception as exc:
         logger.warning("get_gemma_brain_state error: %s", exc)
         return {**brain_runtime, "decisions": [], "lessons": [], "reflections": []}
+
+    def _fmt_decisions(rows):
+        return [
+            {
+                "id": r["id"],
+                "ts": r["created_at"].isoformat(),
+                "venue": r["venue"],
+                "category": r["category"],
+                "symbol": r["symbol"],
+                "action": r["action"],
+                "confidence": int(r["confidence"] or 0),
+                "reasoning": r["reasoning"],
+                "gain_eur": float(r["gain_eur"]) if r["gain_eur"] is not None else None,
+            }
+            for r in rows
+        ]
+
+    def _fmt_lessons(rows):
+        return [
+            {
+                "id": r["id"],
+                "ts": r["created_at"].isoformat(),
+                "venue": r["venue"],
+                "category": r["category"],
+                "symbol": r["symbol"],
+                "gain_eur": float(r["gain_eur"]) if r["gain_eur"] is not None else None,
+                "reasoning": r["reasoning"],
+            }
+            for r in rows
+        ]
 
     latest_ref = (
         {
@@ -664,37 +726,23 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
         "model": BRAIN_MODEL,
         "last_thought_at": latest_ref["ts"] if latest_ref else brain_runtime.get("last_thought_at"),
         "latest_reflection": latest_ref,
+        "since_changes_label": "18/12/2026 10:20",
         "stats": {
             "buy_approvals": int(counts["buys"] or 0) if counts else 0,
             "wait_vetoes": int(counts["waits"] or 0) if counts else 0,
             "lessons_count": int(counts["lessons_cnt"] or 0) if counts else 0,
         },
-        "decisions": [
-            {
-                "id": r["id"],
-                "ts": r["created_at"].isoformat(),
-                "venue": r["venue"],
-                "category": r["category"],
-                "symbol": r["symbol"],
-                "action": r["action"],
-                "confidence": int(r["confidence"] or 0),
-                "reasoning": r["reasoning"],
-                "gain_eur": float(r["gain_eur"]) if r["gain_eur"] is not None else None,
-            }
-            for r in decisions
-        ],
-        "lessons": [
-            {
-                "id": r["id"],
-                "ts": r["created_at"].isoformat(),
-                "venue": r["venue"],
-                "category": r["category"],
-                "symbol": r["symbol"],
-                "gain_eur": float(r["gain_eur"]) if r["gain_eur"] is not None else None,
-                "reasoning": r["reasoning"],
-            }
-            for r in lessons
-        ],
+        "decisions": _fmt_decisions(decisions),
+        "lessons": _fmt_lessons(lessons),
+        "since_changes": {
+            "stats": {
+                "buy_approvals": int(recent_counts["buys"] or 0) if recent_counts else 0,
+                "wait_vetoes": int(recent_counts["waits"] or 0) if recent_counts else 0,
+                "lessons_count": int(recent_counts["lessons_cnt"] or 0) if recent_counts else 0,
+            },
+            "decisions": _fmt_decisions(recent_decisions),
+            "lessons": _fmt_lessons(recent_lessons),
+        },
         "reflections": [
             {
                 "id": r["id"],
