@@ -185,18 +185,22 @@ def evaluate_trailing_take_profit(
                 "trailing_floor_eur": round(loss_floor, 4), "reason": "waiting",
             }
 
-        # Ribasso in guadagno (> €0.00): max(€0.01, 2% drop from highest peak)
+        # Ribasso in guadagno (> €0.00): -2% drop from highest peak (min €0.01),
+        # NEVER sells at €0.00 — profit exit only triggers at >= start_eur + €0.01!
         peak_high = max(prev_peak, exact_net_eur) if prev_peak > start_eur + 1e-9 else exact_net_eur
         profit_drop = max(0.01, peak_high * 0.02)
-        profit_floor = max(0.0, peak_high - profit_drop)
-        if exact_net_eur <= profit_floor + 1e-9:
+        min_profit_exit = start_eur + 0.01
+        raw_profit_floor = max(0.0, peak_high - profit_drop)
+        profit_armed = peak_high >= (min_profit_exit + max(0.01, start_eur * 0.02)) - 1e-9
+        profit_floor = max(min_profit_exit, raw_profit_floor)
+        if profit_armed and exact_net_eur <= profit_floor + 1e-9 and exact_net_eur >= min_profit_exit - 1e-9:
             return {
                 "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": False,
                 "new_peak_eur": round(peak_high, 4), "new_peak_net_eur": round(peak_high, 4),
                 "trailing_floor_eur": round(profit_floor, 4), "reason": "trailing_trigger",
             }
         return {
-            "armed": True, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
+            "armed": profit_armed, "should_sell": False, "breakeven_exit": False, "stop_loss": False,
             "new_peak_eur": round(peak_high, 4), "new_peak_net_eur": round(peak_high, 4),
             "trailing_floor_eur": round(profit_floor, 4),
             "reason": "trailing_up" if exact_net_eur >= peak_high - 1e-9 else "trailing_hold",

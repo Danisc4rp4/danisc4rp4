@@ -2222,9 +2222,12 @@
       const isInProfitMode = exactGain > 0.000001;
       const lossFloorE = Math.max(0, startE - Math.max(0.01, startE * 0.02));
       const dropStartE = isInProfitMode
-        ? (Number(s.peak_net_eur || 0) > startE ? Number(s.peak_net_eur) : exactE)
+        ? Math.max(exactE, Number(s.peak_net_eur || exactE))
         : exactE;
-      const profitFloorE = Math.max(0, dropStartE - Math.max(0.01, dropStartE * 0.02));
+      const minProfitExitE = startE + 0.01;
+      const profitArmAtE = minProfitExitE + Math.max(0.01, startE * 0.02);
+      const isProfitArmed = dropStartE >= profitArmAtE - 0.0001;
+      const profitFloorE = Math.max(minProfitExitE, dropStartE - Math.max(0.01, dropStartE * 0.02));
       const floorE = Number(s.trailing_floor_eur || 0) > 0
         ? Number(s.trailing_floor_eur)
         : (isInProfitMode ? profitFloorE : lossFloorE);
@@ -2303,13 +2306,13 @@
             <span style="color:var(--muted)">Netto ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
-          <div class="sec-row ${!isInProfitMode ? "stop-active-down" : "stop-muted"}" title="Ribasso in perdita (attivo finché Netto ≤ €0.00): vende se il valore netto scende di -2% sotto Tot. speso (€${startE.toFixed(2)}) → +€${lossFloorE.toFixed(3)}">
-            <span style="color:${!isInProfitMode ? "var(--amber)" : "var(--muted)"};font-weight:${!isInProfitMode ? "700" : "400"}">Ribasso perdita</span>
-            <strong class="mono" style="color:${!isInProfitMode ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span></strong>
+          <div class="sec-row ${!isProfitArmed ? "stop-active-down" : "stop-muted"}" title="Ribasso in perdita: vende se il valore netto scende di -2% sotto Tot. speso (€${startE.toFixed(2)}) → +€${lossFloorE.toFixed(3)}">
+            <span style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"};font-weight:${!isProfitArmed ? "700" : "400"}">Ribasso perdita</span>
+            <strong class="mono" style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span></strong>
           </div>
-          <div class="sec-row ${isInProfitMode ? "stop-active-up" : "stop-muted"}" title="${isInProfitMode ? `Ribasso in guadagno (attivo sopra +€0.00): vende se scende di -2% dal picco massimo (+€${dropStartE.toFixed(3)}) → +€${profitFloorE.toFixed(3)}` : "Ribasso in guadagno: si attiva appena il netto supera +€0.00 e vende se scende di -2% dal picco massimo"}">
-            <span style="color:${isInProfitMode ? "#6ee7b7" : "var(--muted)"};font-weight:${isInProfitMode ? "700" : "400"}">Ribasso guadagno</span>
-            <strong class="mono" style="color:${isInProfitMode ? "#6ee7b7" : "var(--muted)"}">${isInProfitMode ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span>` : "da +€0.00"}</strong>
+          <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: vende se scende di -2% dal picco massimo (+€${dropStartE.toFixed(3)}) → +€${profitFloorE.toFixed(3)} (mai a €0.00, minimo +€0.01)` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(2)} così il -2% non vende mai a €0.00 ma blinda almeno +€0.01`}">
+            <span style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"};font-weight:${isProfitArmed ? "700" : "400"}">Ribasso guadagno</span>
+            <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span>` : `da +€${profitArmAtE.toFixed(2)}`}</strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row" title="Prezzo di 1 singola unità (azione/ETF/crypto) al momento dell'acquisto">
