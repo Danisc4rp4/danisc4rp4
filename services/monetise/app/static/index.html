@@ -2220,11 +2220,11 @@
         : (Math.abs(exactGain) >= 0.01 ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(2)})` : "");
 
       const isInProfitMode = exactGain > 0.000001;
-      const lossFloorE = Math.max(0, startE * 0.99);
+      const lossFloorE = Math.max(0, startE - Math.max(0.01, startE * 0.01));
       const dropStartE = isInProfitMode
         ? (Number(s.peak_net_eur || 0) > startE ? Number(s.peak_net_eur) : exactE)
         : exactE;
-      const profitFloorE = Math.max(0, dropStartE * 0.99);
+      const profitFloorE = Math.max(0, dropStartE - Math.max(0.01, dropStartE * 0.01));
       const floorE = Number(s.trailing_floor_eur || 0) > 0
         ? Number(s.trailing_floor_eur)
         : (isInProfitMode ? profitFloorE : lossFloorE);

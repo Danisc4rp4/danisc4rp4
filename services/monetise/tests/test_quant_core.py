@@ -170,18 +170,26 @@ def test_proportional_10pct_profit_lock():
     assert r1["new_peak_eur"] == 2.10
     assert r1["trailing_floor_eur"] == 2.079
 
-    # 2. Drops to €2.085 (-0.71% < 1%) -> holds, drop_start stays €2.10
+    # 2. Drops to €2.081 (-0.9% < 1%) -> holds, drop_start stays €2.10
     r2 = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.085, peak_net_eur=r1["new_peak_eur"],
+        start_eur=2.00, exact_net_eur=2.081, peak_net_eur=r1["new_peak_eur"],
         universal_cent_drop_eur=0.01, last_net_eur=2.10,
     )
     assert r2["armed"] and not r2["should_sell"]
     assert r2["new_peak_eur"] == 2.10
 
-    # 3. Zig-zag tick UP to €2.09 -> resets drop_start to €2.09, new floor = 2.09 * 0.99 = €2.0691!
+    # 2b. Sub-cent jitter up (€2.081 -> €2.082, still €2.08!) -> does NOT reset drop_start!
+    r2b = evaluate_trailing_take_profit(
+        start_eur=2.00, exact_net_eur=2.082, peak_net_eur=r2["new_peak_eur"],
+        universal_cent_drop_eur=0.01, last_net_eur=2.081,
+    )
+    assert r2b["armed"] and not r2b["should_sell"]
+    assert r2b["new_peak_eur"] == 2.10
+
+    # 3. Zig-zag tick UP by >= €0.01 (€2.082 -> €2.09) -> resets drop_start to €2.09, new floor = 2.09 - 0.0209 = €2.0691!
     r3 = evaluate_trailing_take_profit(
-        start_eur=2.00, exact_net_eur=2.09, peak_net_eur=r2["new_peak_eur"],
-        universal_cent_drop_eur=0.01, last_net_eur=2.085,
+        start_eur=2.00, exact_net_eur=2.09, peak_net_eur=r2b["new_peak_eur"],
+        universal_cent_drop_eur=0.01, last_net_eur=2.082,
     )
     assert r3["armed"] and not r3["should_sell"]
     assert r3["new_peak_eur"] == 2.09

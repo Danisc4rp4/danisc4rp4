@@ -167,11 +167,12 @@ def evaluate_trailing_take_profit(
     """
     prev_peak = float(peak_net_eur or 0.0)
 
-    # Active Dual 1% Mode (switch at €0.00):
+    # Active Dual 1% Mode (switch at €0.00, minimum unit €0.01):
     if universal_cent_drop_eur > 0 and start_eur > 0 and exact_net_eur > 0:
         if exact_net_eur <= start_eur + 1e-9:
-            # Ribasso in perdita: -1% from purchase cost
-            loss_floor = start_eur * 0.99
+            # Ribasso in perdita: max(€0.01, 1% of purchase cost)
+            loss_drop = max(0.01, start_eur * 0.01)
+            loss_floor = max(0.0, start_eur - loss_drop)
             if exact_net_eur <= loss_floor + 1e-9:
                 return {
                     "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
@@ -184,16 +185,18 @@ def evaluate_trailing_take_profit(
                 "trailing_floor_eur": round(loss_floor, 4), "reason": "waiting",
             }
 
-        # Ribasso in guadagno (> €0.00): -1% consecutive drop from start of descent
+        # Ribasso in guadagno (> €0.00): max(€0.01, 1% consecutive drop); rebound >= €0.01 resets drop_start
         if last_net_eur is not None:
-            if exact_net_eur > float(last_net_eur) + 1e-9 or prev_peak <= start_eur + 1e-9:
+            rose_at_least_1c = round(exact_net_eur, 2) > round(float(last_net_eur), 2)
+            if rose_at_least_1c or prev_peak <= start_eur + 1e-9:
                 drop_start = exact_net_eur
             else:
                 drop_start = prev_peak
         else:
             drop_start = max(prev_peak, exact_net_eur) if prev_peak > start_eur + 1e-9 else exact_net_eur
 
-        profit_floor = drop_start * 0.99
+        profit_drop = max(0.01, drop_start * 0.01)
+        profit_floor = max(0.0, drop_start - profit_drop)
         if exact_net_eur <= profit_floor + 1e-9:
             return {
                 "armed": True, "should_sell": True, "breakeven_exit": False, "stop_loss": False,
