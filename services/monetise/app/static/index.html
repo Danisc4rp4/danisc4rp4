@@ -1573,13 +1573,18 @@
 
     function renderState(data) {
       latestState = data;
+      activeStrategyRules = data.strategy_rules || activeStrategyRules;
+      applyProfileUi(data);
       if (data.market_hours) renderMarketHours(data.market_hours);
-      const plan = data.guided_plan;
-      if (!plan) return;
+      if (data.earnings) renderEarnings(data.earnings);
 
-      if (document.activeElement?.id !== "cfg-lot") {
-        document.getElementById("cfg-lot").value = data.config.trade_amount_eur.toFixed(2);
+      if (data.config && document.activeElement?.id !== "cfg-lot") {
+        const cfgLot = document.getElementById("cfg-lot");
+        if (cfgLot) cfgLot.value = Number(data.config.trade_amount_eur || 1).toFixed(2);
       }
+
+      const plan = data.guided_plan;
+      if (plan && plan.start_eur !== undefined) {
 
       const heroCard = document.getElementById("hero-card");
       const heroPill = document.getElementById("hero-pill");
@@ -1631,13 +1636,13 @@
         }
       }
 
-      document.getElementById("stat-start").textContent = `€${plan.start_eur.toFixed(2)}`;
-      document.getElementById("stat-goal").textContent = `≥ €${plan.goal_eur.toFixed(2)}`;
+      document.getElementById("stat-start").textContent = `€${Number(plan.start_eur || 0).toFixed(2)}`;
+      document.getElementById("stat-goal").textContent = `≥ €${Number(plan.goal_eur || 0).toFixed(2)}`;
       const curEl = document.getElementById("stat-curr");
-      curEl.textContent = `€${plan.current_value_eur.toFixed(2)}`;
-      curEl.className = "mono " + (plan.current_value_eur >= plan.goal_eur ? "pos" : "");
+      curEl.textContent = `€${Number(plan.current_value_eur || 0).toFixed(2)}`;
+      curEl.className = "mono " + (Number(plan.current_value_eur || 0) >= Number(plan.goal_eur || 0) ? "pos" : "");
       document.getElementById("stat-done").textContent =
-        `${plan.completed_missions_count || 0}${plan.total_realized_gain_eur ? ` (+€${plan.total_realized_gain_eur.toFixed(2)})` : ""}`;
+        `${plan.completed_missions_count || 0}${plan.total_realized_gain_eur ? ` (+€${Number(plan.total_realized_gain_eur).toFixed(2)})` : ""}`;
 
       // Render complete roadmap steps
       document.getElementById("steps-list").innerHTML = (plan.steps || []).map((st) => {
@@ -1688,19 +1693,17 @@
         </tr>
       `).join("");
 
-      activeStrategyRules = data.strategy_rules || activeStrategyRules;
-      applyProfileUi(data);
       renderSlotsGrid("fx-slots-section", "fx-slots-title", "fx-slots-grid", plan.slots || [], plan.max_slots || 5, "Wise");
-      if (activeProfile === "all" || activeProfile === "trade") {
+      }
+      if ((activeProfile === "all" || activeProfile === "trade") && data.stock_plan && Object.keys(data.stock_plan).length) {
         renderStockPlan(data.stock_plan);
         renderExtraT212Tab("tab-us_stocks", data.us_stocks_plan, "🇺🇸", "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Trailing TP · 2 Slot");
         renderExtraT212Tab("tab-commodities", data.commodities_plan, "🥇", "Materie Prime ETC EUR (Oro, Argento, Rame, Petrolio) · Fee €0.00 · Trailing TP · 2 Slot");
         renderExtraT212Tab("tab-etfs", data.etfs_plan, "📊", "ETF Indici & Settori EUR (S&P 500, Nasdaq, AI, Difesa) · Fee €0.00 · Trailing TP · 2 Slot");
       }
-      if (activeProfile === "all" || activeProfile === "crypto") {
+      if ((activeProfile === "all" || activeProfile === "crypto") && data.btc_plan && Object.keys(data.btc_plan).length) {
         renderBtcPlan(data.btc_plan);
       }
-      renderEarnings(data.earnings);
     }
 
     let activeProfile = "all";
