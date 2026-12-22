@@ -1707,7 +1707,7 @@
     }
 
     let activeProfile = "all";
-    let activeStrategyRules = { loss_stop_pct: 2, profit_trail_gain_pct: 20 };
+    let activeStrategyRules = { loss_stop_pct: 1, profit_trail_gain_pct: 20 };
 
     function _monetiseUrls() {
       const isLocal = window.location.hostname.endsWith(".localhost") || window.location.hostname === "localhost";
@@ -1832,7 +1832,7 @@
       const btnAll = document.getElementById("earn-scope-all");
       if (bannerEl) {
         bannerEl.innerHTML = isRecent
-          ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · perdita −2% · guadagno −20%)</span>`
+          ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · perdita −${activeStrategyRules.loss_stop_pct}% · guadagno −${activeStrategyRules.profit_trail_gain_pct}%)</span>`
           : `📚 <strong>Storico completo dall'inizio</strong> <span class="mono" style="color:var(--muted);font-weight:400">(tutti i cicli chiusi)</span>`;
       }
       if (btnRecent && btnAll) {
@@ -2420,9 +2420,9 @@
         } else if (priceIsUp) {
           simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo:</strong> Ribasso guadagno attivo da +€${profitArmAtE.toFixed(3)}.</div>`;
         } else if (!priceIsDown) {
-          simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo:</strong> vende se scende a -2% (+€${lossFloorE.toFixed(2)}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo:</strong> vende se scende a -${lossPctCfg}% (+€${lossFloorE.toFixed(2)}).</div>`;
         } else {
-          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>In calo (-€${Math.abs(exactGain).toFixed(2)}):</strong> vende se scende a -2% (+€${lossFloorE.toFixed(2)}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>In calo (-€${Math.abs(exactGain).toFixed(2)}):</strong> vende se scende a -${lossPctCfg}% (+€${lossFloorE.toFixed(2)}).</div>`;
         }
       }
 
@@ -2773,7 +2773,7 @@
 
       root.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.85rem;padding:0.55rem 0.85rem;border-radius:12px;background:rgba(15,23,42,0.65);border:1px solid var(--border)">
-          <div style="font-size:0.84rem;color:var(--text);font-weight:600">${isRecent ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · perdita −2% · guadagno −20%)</span>` : `📚 <strong>Storico completo dall'inizio</strong> <span class="mono" style="color:var(--muted);font-weight:400">(tutte le scelte di acquisto)</span>`}</div>
+          <div style="font-size:0.84rem;color:var(--text);font-weight:600">${isRecent ? `✨ <strong>Dati dalle ultime modifiche</strong> <span class="mono" style="color:var(--muted);font-weight:400">(dal ${sinceLbl} · perdita −${activeStrategyRules.loss_stop_pct}% · guadagno −${activeStrategyRules.profit_trail_gain_pct}%)</span>` : `📚 <strong>Storico completo dall'inizio</strong> <span class="mono" style="color:var(--muted);font-weight:400">(tutte le scelte di acquisto)</span>`}</div>
           <div style="display:flex;gap:0.4rem">
             <button type="button" class="btn" onclick="setGemmaScope('recent')" style="padding:0.32rem 0.72rem;font-size:0.78rem;${isRecent ? "background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7" : ""}">✨ Dati dalle ultime modifiche</button>
             <button type="button" class="btn" onclick="setGemmaScope('all')" style="padding:0.32rem 0.72rem;font-size:0.78rem;${!isRecent ? "background:rgba(56,189,248,0.2);border-color:#38bdf8;color:#7dd3fc" : ""}">📚 Dall'inizio</button>

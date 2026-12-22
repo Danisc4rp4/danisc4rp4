@@ -170,7 +170,7 @@ def evaluate_trailing_take_profit(
 
     # Active Dual Mode (switch at €0.00, configurable per profile via env vars):
     if universal_cent_drop_eur > 0 and start_eur > 0 and exact_net_eur > 0:
-        loss_pct_cfg = float(os.getenv("LOSS_STOP_PCT", "2.0"))
+        loss_pct_cfg = float(os.getenv("LOSS_STOP_PCT", "1.0"))
         profit_gain_pct_cfg = float(os.getenv("PROFIT_TRAIL_GAIN_PCT", "20.0"))
         if exact_net_eur <= start_eur + 1e-9:
             # Ribasso in perdita: max(€0.01, loss_pct_cfg% of purchase cost)
@@ -180,7 +180,7 @@ def evaluate_trailing_take_profit(
                 return {
                     "armed": False, "should_sell": True, "breakeven_exit": False, "stop_loss": True,
                     "new_peak_eur": round(exact_net_eur, 4), "new_peak_net_eur": round(exact_net_eur, 4),
-                    "trailing_floor_eur": round(loss_floor, 4), "reason": "loss_drop_2pct",
+                    "trailing_floor_eur": round(loss_floor, 4), "reason": "loss_drop_stop",
                 }
             return {
                 "armed": False, "should_sell": False, "breakeven_exit": False, "stop_loss": False,

@@ -140,23 +140,23 @@ def test_can_open_additional_lot_grid_rules():
     assert can_open_additional_lot(9.50, [10.0], min_drop_pct=4.0, max_lots_per_symbol=2)
 
 def test_universal_half_next_cent_stop():
-    # Ribasso in perdita: -2% from purchase cost (min €0.01)
-    # €3.00 lot -> -2% floor is €2.94; at €2.95 holds, at €2.94 sells!
+    # Ribasso in perdita: -1% from purchase cost (min €0.01)
+    # €3.00 lot -> -1% floor is €2.97; at €2.98 holds, at €2.97 sells!
     res_wait = evaluate_trailing_take_profit(
-        start_eur=3.00, exact_net_eur=2.95, peak_net_eur=3.00,
+        start_eur=3.00, exact_net_eur=2.98, peak_net_eur=3.00,
         universal_cent_drop_eur=0.01,
     )
     assert not res_wait["should_sell"]
     assert not res_wait["armed"]
-    assert res_wait["trailing_floor_eur"] == 2.94
+    assert res_wait["trailing_floor_eur"] == 2.97
 
     res_sell = evaluate_trailing_take_profit(
-        start_eur=3.00, exact_net_eur=2.94, peak_net_eur=2.95,
-        universal_cent_drop_eur=0.01, last_net_eur=2.95,
+        start_eur=3.00, exact_net_eur=2.97, peak_net_eur=2.98,
+        universal_cent_drop_eur=0.01, last_net_eur=2.98,
     )
     assert res_sell["should_sell"]
-    assert res_sell["reason"] == "loss_drop_2pct"
-    assert res_sell["trailing_floor_eur"] == 2.94
+    assert res_sell["reason"] == "loss_drop_stop"
+    assert res_sell["trailing_floor_eur"] == 2.97
 
 
 def test_proportional_10pct_profit_lock():

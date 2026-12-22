@@ -29,7 +29,7 @@ spec:
             - name: MONETISE_PROFILE
               value: "trade"
             - name: LOSS_STOP_PCT
-              value: "2.0"
+              value: "1.0"
             - name: PROFIT_TRAIL_GAIN_PCT
               value: "20.0"
             - name: DATABASE_URL
