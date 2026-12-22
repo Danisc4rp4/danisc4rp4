@@ -875,7 +875,7 @@
       <section id="stock-slots-section" class="card">
         <div class="steps-header" style="margin-bottom:0.75rem">
           <h2 id="stock-slots-title">⚡ Lotti Aperti (Azioni EU)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
+          <span class="mono rule-badge" style="font-size:0.76rem;color:var(--muted)">Perdita −1% · Guadagno −20% · Automatico</span>
         </div>
         <div class="simple-only"><div id="stock-cash-simple" class="recalc-banner" style="margin-bottom:0.85rem"></div></div>
         <div id="stock-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
@@ -963,7 +963,7 @@
       <section id="btc-slots-section" class="card">
         <div class="steps-header" style="margin-bottom:0.75rem">
           <h2 id="btc-slots-title">⚡ Lotti Aperti (Cripto)</h2>
-          <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
+          <span class="mono rule-badge" style="font-size:0.76rem;color:var(--muted)">Perdita −1% · Guadagno −20% · Automatico</span>
         </div>
         <div class="simple-only"><div id="btc-cash-simple" class="recalc-banner" style="margin-bottom:0.85rem"></div></div>
         <div id="btc-slots-grid" class="sec-grid" style="margin-bottom:0"></div>
@@ -1729,6 +1729,9 @@
     function applyProfileUi(data) {
       const prof = String((data && data.profile) || "all").toLowerCase();
       activeProfile = prof;
+      document.querySelectorAll(".rule-badge").forEach((el) => {
+        el.textContent = `Perdita −${activeStrategyRules.loss_stop_pct}% · Guadagno −${activeStrategyRules.profit_trail_gain_pct}% · Automatico`;
+      });
       const urls = _monetiseUrls();
       const brandEl = document.getElementById("brand-title");
       const linksEl = document.getElementById("profile-nav-links");
@@ -2633,7 +2636,7 @@
         <section class="card">
           <div class="steps-header" style="margin-bottom:0.75rem">
             <h2>${renderUnifiedSlotsTitle(slots, maxSlots, plan.category_label)}</h2>
-            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Regola -€0.01 · Automatico</span>
+            <span class="mono rule-badge" style="font-size:0.76rem;color:var(--muted)">Perdita −1% · Guadagno −20% · Automatico</span>
           </div>
           ${plan.cash_warning ? `<div class="simple-only"><div class="recalc-banner" style="display:block;margin-bottom:0.85rem">${plan.cash_warning}</div></div>` : ""}
           <div class="sec-grid" style="margin-bottom:0">${renderUnifiedSlotsContent(slots, parked)}</div>
