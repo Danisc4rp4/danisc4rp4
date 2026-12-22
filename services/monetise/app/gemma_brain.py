@@ -658,7 +658,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
     """Return live Gemma Brain state for `/api/monetise/gemma` and `/api/monetise/state`."""
     if pool is None:
         return {**brain_runtime, "decisions": [], "lessons": [], "reflections": []}
-    cutoff_utc = dt.datetime(2026, 12, 18, 9, 20, 0, tzinfo=dt.timezone.utc)
+    cutoff_utc = dt.datetime(2026, 12, 22, 17, 35, 0, tzinfo=dt.timezone.utc)
     profile = os.getenv("MONETISE_PROFILE", "all").strip().lower()
     if profile == "trade":
         prof_sql = "AND (venue <> 'kraken' AND COALESCE(category, '') <> 'crypto')"
@@ -784,7 +784,7 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
         "model": BRAIN_MODEL,
         "last_thought_at": latest_ref["ts"] if latest_ref else brain_runtime.get("last_thought_at"),
         "latest_reflection": latest_ref,
-        "since_changes_label": "18/12/2026 10:20",
+        "since_changes_label": "22/12/2026 18:35",
         "stats": {
             "buy_approvals": int(counts["buys"] or 0) if counts else 0,
             "wait_vetoes": int(counts["waits"] or 0) if counts else 0,
