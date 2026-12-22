@@ -1763,11 +1763,11 @@
       }
       if (linksEl) {
         if (prof === "trade") {
-          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">🌐 Hub Globale</a><a href="${urls.crypto}" class="btn" style="border-color:rgba(245,158,11,0.45);color:var(--amber)">🪙 Crypto ↗</a>`;
+          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">🌐 Hub Globale</a><a href="${urls.crypto}" target="_blank" rel="noreferrer" class="btn" style="border-color:rgba(245,158,11,0.45);color:var(--amber)">🪙 Crypto ↗</a>`;
         } else if (prof === "crypto") {
-          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">🌐 Hub Globale</a><a href="${urls.trade}" class="btn btn-cyan">📈 Trade ↗</a>`;
+          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">🌐 Hub Globale</a><a href="${urls.trade}" target="_blank" rel="noreferrer" class="btn btn-cyan">📈 Trade ↗</a>`;
         } else if (prof === "hub") {
-          linksEl.innerHTML = `<a href="${urls.trade}" class="btn btn-cyan">📈 Monetise Trade ↗</a><a href="${urls.crypto}" class="btn" style="border-color:rgba(245,158,11,0.45);color:var(--amber)">🪙 Monetise Crypto ↗</a>`;
+          linksEl.innerHTML = `<a href="${urls.trade}" target="_blank" rel="noreferrer" class="btn btn-cyan">📈 Monetise Trade ↗</a><a href="${urls.crypto}" target="_blank" rel="noreferrer" class="btn" style="border-color:rgba(245,158,11,0.45);color:var(--amber)">🪙 Monetise Crypto ↗</a>`;
         } else {
           linksEl.innerHTML = "";
         }
@@ -1782,7 +1782,7 @@
           const c = hs.crypto || {};
           hubGrid.style.display = "grid";
           hubGrid.innerHTML = `
-            <a href="${urls.trade}" style="text-decoration:none;color:inherit;display:block;padding:1rem 1.15rem;border-radius:14px;background:linear-gradient(135deg,rgba(14,165,233,0.12),rgba(15,23,42,0.85));border:1px solid rgba(56,189,248,0.4)">
+            <a href="${urls.trade}" target="_blank" rel="noreferrer" style="text-decoration:none;color:inherit;display:block;padding:1rem 1.15rem;border-radius:14px;background:linear-gradient(135deg,rgba(14,165,233,0.12),rgba(15,23,42,0.85));border:1px solid rgba(56,189,248,0.4)">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem">
                 <strong style="font-size:1.05rem;color:#7dd3fc">📈 Monetise Trade</strong>
                 <span class="pill live">Trading 212 · 0% fee</span>
@@ -1795,7 +1795,7 @@
               </div>
               <div style="font-size:0.82rem;font-weight:700;color:#38bdf8">Apri Monetise Trade →</div>
             </a>
-            <a href="${urls.crypto}" style="text-decoration:none;color:inherit;display:block;padding:1rem 1.15rem;border-radius:14px;background:linear-gradient(135deg,rgba(245,158,11,0.12),rgba(15,23,42,0.85));border:1px solid rgba(245,158,11,0.4)">
+            <a href="${urls.crypto}" target="_blank" rel="noreferrer" style="text-decoration:none;color:inherit;display:block;padding:1rem 1.15rem;border-radius:14px;background:linear-gradient(135deg,rgba(245,158,11,0.12),rgba(15,23,42,0.85));border:1px solid rgba(245,158,11,0.4)">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem">
                 <strong style="font-size:1.05rem;color:#fbbf24">🪙 Monetise Crypto</strong>
                 <span class="pill live" style="border-color:rgba(245,158,11,0.5);color:#fbbf24">Kraken Pro · 24/7</span>
