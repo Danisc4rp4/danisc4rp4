@@ -1160,8 +1160,8 @@ async def get_earnings_dashboard(
     total_fees_eur = round(total_fees_acc, 2)
     total_price_gain_eur = round(net_from_history + total_fees_eur, 2)
 
-    # Build "since last changes" view (2026-12-18 10:20 CET = 09:20 UTC, when -2%/-2% + Gemma reset went live)
-    cutoff_utc = dt.datetime(2026, 12, 18, 9, 20, 0, tzinfo=dt.timezone.utc)
+    # Build "since last changes" view (2026-12-22 18:35 CET = 17:35 UTC, when -1% loss + Trade/Crypto split went live)
+    cutoff_utc = dt.datetime(2026, 12, 22, 17, 35, 0, tzinfo=dt.timezone.utc)
     recent_sec_gain: Dict[str, float] = {"stocks": 0.0, "commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0, "crypto": 0.0}
     recent_sec_cycles: Dict[str, int] = {"stocks": 0, "commodities": 0, "etfs": 0, "us_stocks": 0, "crypto": 0}
     r_gross_gains = r_gross_losses = r_gains_price = r_gains_fees = r_losses_price = r_losses_fees = r_total_fees = 0.0
@@ -1331,7 +1331,7 @@ async def get_earnings_dashboard(
         "avg_gain_per_cycle_eur": round(total_realized / total_cycles, 3) if total_cycles > 0 else 0.0,
         "sections": all_sections,
         "hub_summary": hub_summary,
-        "since_changes_label": "18/12/2026 10:20",
+        "since_changes_label": "22/12/2026 18:35",
         "since_changes": {
             "total_realized_gain_eur": r_net,
             "real_money_gain_eur": r_net,
