@@ -30,6 +30,12 @@ spec:
           ports:
             - containerPort: 8010
           env:
+            - name: MONETISE_PROFILE
+              value: "hub"
+            - name: TRADE_SERVICE_URL
+              value: "http://monetise-trade:8010"
+            - name: CRYPTO_SERVICE_URL
+              value: "http://monetise-crypto:8010"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

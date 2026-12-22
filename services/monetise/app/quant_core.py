@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import pathlib
 from typing import Any, Dict, List
 
@@ -167,11 +168,13 @@ def evaluate_trailing_take_profit(
     """
     prev_peak = float(peak_net_eur or 0.0)
 
-    # Active Dual 2% Mode (switch at €0.00, minimum unit €0.01):
+    # Active Dual Mode (switch at €0.00, configurable per profile via env vars):
     if universal_cent_drop_eur > 0 and start_eur > 0 and exact_net_eur > 0:
+        loss_pct_cfg = float(os.getenv("LOSS_STOP_PCT", "2.0"))
+        profit_gain_pct_cfg = float(os.getenv("PROFIT_TRAIL_GAIN_PCT", "20.0"))
         if exact_net_eur <= start_eur + 1e-9:
-            # Ribasso in perdita: max(€0.01, 2% of purchase cost)
-            loss_drop = max(0.01, start_eur * 0.02)
+            # Ribasso in perdita: max(€0.01, loss_pct_cfg% of purchase cost)
+            loss_drop = max(0.01, start_eur * (loss_pct_cfg / 100.0))
             loss_floor = max(0.0, start_eur - loss_drop)
             if exact_net_eur <= loss_floor + 1e-9:
                 return {
@@ -185,12 +188,11 @@ def evaluate_trailing_take_profit(
                 "trailing_floor_eur": round(loss_floor, 4), "reason": "waiting",
             }
 
-        # Ribasso in guadagno (> €0.00): 20% of (peak_high - start_eur).
-        # Arms ONLY once 20% of gain >= €0.01 (i.e. peak_high >= start_eur + €0.05)
-        # so small gains have room to grow and it NEVER sells at €0.00 (floor >= start_eur + €0.04)!
+        # Ribasso in guadagno (> €0.00): profit_gain_pct_cfg% of (peak_high - start_eur).
+        # Arms ONLY once drop >= €0.01 so small gains have room to grow and it NEVER sells at €0.00!
         peak_high = max(prev_peak, exact_net_eur) if prev_peak > start_eur + 1e-9 else exact_net_eur
         peak_gain = max(0.0, peak_high - start_eur)
-        profit_drop = peak_gain * 0.20
+        profit_drop = peak_gain * (profit_gain_pct_cfg / 100.0)
         min_profit_exit = start_eur + 0.01
         raw_profit_floor = max(0.0, peak_high - profit_drop)
         profit_armed = profit_drop >= 0.01 - 1e-9

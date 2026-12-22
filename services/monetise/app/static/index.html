@@ -598,10 +598,11 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-logo">🌱 MONETISE <span style="color:var(--cyan)">· Risparmio Automatico</span></div>
+        <div id="brand-title" class="brand-logo">🌱 MONETISE <span style="color:var(--cyan)">· Risparmio Automatico</span></div>
         <span id="sse-badge" class="pill live tech-only"><span class="dot"></span> LIVE</span>
       </div>
       <div class="nav-actions">
+        <span id="profile-nav-links" style="display:inline-flex;gap:0.45rem;align-items:center;flex-wrap:wrap"></span>
         <button id="simple-mode-btn" type="button" class="btn btn-cyan" onclick="toggleSimpleMode()" title="Passa tra Vista Semplice e Dettagli Tecnici">🔬 Dettagli tecnici</button>
         <select id="lang-select" class="tech-only" aria-label="Language" onchange="setLanguage(this.value)" style="padding:0.46rem 0.65rem;font-size:0.84rem;font-weight:600;border-radius:10px;background:var(--card-hi);border:1px solid var(--border);color:var(--text);cursor:pointer">
           <option value="it">🇮🇹 Italiano</option>
@@ -663,6 +664,7 @@
 
     <!-- ==================== TAB 0: EARNINGS DASHBOARD ==================== -->
     <div id="tab-earnings" class="tab-pane">
+      <div id="hub-launcher-grid" style="display:none;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0.9rem;margin-bottom:1rem"></div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.85rem;padding:0.55rem 0.85rem;border-radius:12px;background:rgba(15,23,42,0.65);border:1px solid var(--border)">
         <div id="earn-scope-banner" style="font-size:0.84rem;color:var(--text);font-weight:600">✨ Dati dalle ultime modifiche (dal 18/12/2026 10:20)</div>
         <div style="display:flex;gap:0.4rem">
@@ -1686,13 +1688,125 @@
         </tr>
       `).join("");
 
+      activeStrategyRules = data.strategy_rules || activeStrategyRules;
+      applyProfileUi(data);
       renderSlotsGrid("fx-slots-section", "fx-slots-title", "fx-slots-grid", plan.slots || [], plan.max_slots || 5, "Wise");
-      renderStockPlan(data.stock_plan);
-      renderExtraT212Tab("tab-us_stocks", data.us_stocks_plan, "🇺🇸", "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Trailing TP · 2 Slot");
-      renderExtraT212Tab("tab-commodities", data.commodities_plan, "🥇", "Materie Prime ETC EUR (Oro, Argento, Rame, Petrolio) · Fee €0.00 · Trailing TP · 2 Slot");
-      renderExtraT212Tab("tab-etfs", data.etfs_plan, "📊", "ETF Indici & Settori EUR (S&P 500, Nasdaq, AI, Difesa) · Fee €0.00 · Trailing TP · 2 Slot");
-      renderBtcPlan(data.btc_plan);
+      if (activeProfile === "all" || activeProfile === "trade") {
+        renderStockPlan(data.stock_plan);
+        renderExtraT212Tab("tab-us_stocks", data.us_stocks_plan, "🇺🇸", "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Trailing TP · 2 Slot");
+        renderExtraT212Tab("tab-commodities", data.commodities_plan, "🥇", "Materie Prime ETC EUR (Oro, Argento, Rame, Petrolio) · Fee €0.00 · Trailing TP · 2 Slot");
+        renderExtraT212Tab("tab-etfs", data.etfs_plan, "📊", "ETF Indici & Settori EUR (S&P 500, Nasdaq, AI, Difesa) · Fee €0.00 · Trailing TP · 2 Slot");
+      }
+      if (activeProfile === "all" || activeProfile === "crypto") {
+        renderBtcPlan(data.btc_plan);
+      }
       renderEarnings(data.earnings);
+    }
+
+    let activeProfile = "all";
+    let activeStrategyRules = { loss_stop_pct: 2, profit_trail_gain_pct: 20 };
+
+    function _monetiseUrls() {
+      const isLocal = window.location.hostname.endsWith(".localhost") || window.location.hostname === "localhost";
+      if (isLocal) {
+        const port = window.location.port ? `:${window.location.port}` : ":8080";
+        return {
+          hub: `http://monetise.localhost${port}`,
+          trade: `http://monetise-trade.localhost${port}`,
+          crypto: `http://monetise-crypto.localhost${port}`,
+        };
+      }
+      return {
+        hub: "https://monetise.danisc4rp4.com",
+        trade: "https://monetise-trade.danisc4rp4.com",
+        crypto: "https://monetise-crypto.danisc4rp4.com",
+      };
+    }
+
+    function applyProfileUi(data) {
+      const prof = String((data && data.profile) || "all").toLowerCase();
+      activeProfile = prof;
+      const urls = _monetiseUrls();
+      const brandEl = document.getElementById("brand-title");
+      const linksEl = document.getElementById("profile-nav-links");
+      const hiddenByProfile = {
+        hub: ["stocks", "commodities", "etfs", "us_stocks", "btc"],
+        trade: ["btc"],
+        crypto: ["stocks", "commodities", "etfs", "us_stocks"],
+        all: [],
+      };
+      const hidden = hiddenByProfile[prof] || [];
+      ["stocks", "commodities", "etfs", "us_stocks", "btc"].forEach((t) => {
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (btn) btn.style.display = hidden.includes(t) ? "none" : "";
+      });
+      if (hidden.includes(activeTab)) {
+        switchTab("earnings");
+      }
+      if (brandEl) {
+        if (prof === "trade") {
+          brandEl.innerHTML = `📈 MONETISE <span style="color:var(--cyan)">· TRADE</span>`;
+          document.title = "Monetise Trade · Trading 212";
+        } else if (prof === "crypto") {
+          brandEl.innerHTML = `🪙 MONETISE <span style="color:var(--amber)">· CRYPTO</span>`;
+          document.title = "Monetise Crypto · Kraken Pro";
+        } else if (prof === "hub") {
+          brandEl.innerHTML = `🌐 MONETISE <span style="color:var(--cyan)">· HUB GLOBALE</span>`;
+          document.title = "Monetise · Dashboard Globale";
+        }
+      }
+      if (linksEl) {
+        if (prof === "trade") {
+          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">🌐 Hub Globale</a><a href="${urls.crypto}" class="btn" style="border-color:rgba(245,158,11,0.45);color:var(--amber)">🪙 Crypto ↗</a>`;
+        } else if (prof === "crypto") {
+          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">🌐 Hub Globale</a><a href="${urls.trade}" class="btn btn-cyan">📈 Trade ↗</a>`;
+        } else if (prof === "hub") {
+          linksEl.innerHTML = `<a href="${urls.trade}" class="btn btn-cyan">📈 Monetise Trade ↗</a><a href="${urls.crypto}" class="btn" style="border-color:rgba(245,158,11,0.45);color:var(--amber)">🪙 Monetise Crypto ↗</a>`;
+        } else {
+          linksEl.innerHTML = "";
+        }
+      }
+
+      const hubGrid = document.getElementById("hub-launcher-grid");
+      if (hubGrid) {
+        if (prof === "hub" && data && data.earnings && data.earnings.hub_summary) {
+          const hs = data.earnings.hub_summary;
+          const fmtS = (n) => `${n >= 0 ? "+" : "-"}€${Math.abs(Number(n || 0)).toFixed(2)}`;
+          const t = hs.trade || {};
+          const c = hs.crypto || {};
+          hubGrid.style.display = "grid";
+          hubGrid.innerHTML = `
+            <a href="${urls.trade}" style="text-decoration:none;color:inherit;display:block;padding:1rem 1.15rem;border-radius:14px;background:linear-gradient(135deg,rgba(14,165,233,0.12),rgba(15,23,42,0.85));border:1px solid rgba(56,189,248,0.4)">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem">
+                <strong style="font-size:1.05rem;color:#7dd3fc">📈 Monetise Trade</strong>
+                <span class="pill live">Trading 212 · 0% fee</span>
+              </div>
+              <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">Azioni EU, Azioni USA, ETF EUR, Materie Prime</div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:0.75rem">
+                <div><div style="font-size:0.7rem;color:var(--muted)">Incasso</div><strong class="mono ${t.realized_recent_eur >= 0 ? "pos" : "neg"}">${fmtS(t.realized_recent_eur)}</strong></div>
+                <div><div style="font-size:0.7rem;color:var(--muted)">Aperti (${t.open_slots || 0})</div><strong class="mono">€${Number(t.open_value_eur || 0).toFixed(2)}</strong></div>
+                <div><div style="font-size:0.7rem;color:var(--muted)">Cassa</div><strong class="mono">${t.cash_eur != null ? `€${Number(t.cash_eur).toFixed(2)}` : "—"}</strong></div>
+              </div>
+              <div style="font-size:0.82rem;font-weight:700;color:#38bdf8">Apri Monetise Trade →</div>
+            </a>
+            <a href="${urls.crypto}" style="text-decoration:none;color:inherit;display:block;padding:1rem 1.15rem;border-radius:14px;background:linear-gradient(135deg,rgba(245,158,11,0.12),rgba(15,23,42,0.85));border:1px solid rgba(245,158,11,0.4)">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem">
+                <strong style="font-size:1.05rem;color:#fbbf24">🪙 Monetise Crypto</strong>
+                <span class="pill live" style="border-color:rgba(245,158,11,0.5);color:#fbbf24">Kraken Pro · 24/7</span>
+              </div>
+              <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">Criptovalute Spot EUR con regole e Gemma dedicati</div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:0.75rem">
+                <div><div style="font-size:0.7rem;color:var(--muted)">Incasso</div><strong class="mono ${c.realized_recent_eur >= 0 ? "pos" : "neg"}">${fmtS(c.realized_recent_eur)}</strong></div>
+                <div><div style="font-size:0.7rem;color:var(--muted)">Aperti (${c.open_slots || 0})</div><strong class="mono">€${Number(c.open_value_eur || 0).toFixed(2)}</strong></div>
+                <div><div style="font-size:0.7rem;color:var(--muted)">Cassa</div><strong class="mono">${c.cash_eur != null ? `€${Number(c.cash_eur).toFixed(2)}` : "—"}</strong></div>
+              </div>
+              <div style="font-size:0.82rem;font-weight:700;color:#fbbf24">Apri Monetise Crypto →</div>
+            </a>
+          `;
+        } else {
+          hubGrid.style.display = "none";
+        }
+      }
     }
 
     let earnScope = localStorage.getItem("monetise_earn_scope") || "recent";
@@ -2260,21 +2374,24 @@
       const maxDiffBadge = Math.abs(maxGainE) >= 0.01
         ? ` (${maxGainE >= 0 ? "+" : "-"}€${Math.abs(maxGainE).toFixed(2)})`
         : "";
+      const lossPctCfg = Number((activeStrategyRules && activeStrategyRules.loss_stop_pct) || 2);
+      const profitGainPctCfg = Number((activeStrategyRules && activeStrategyRules.profit_trail_gain_pct) || 20);
       const isInProfitMode = exactGain > 0.000001;
-      const lossFloorE = Math.max(0, startE - Math.max(0.01, startE * 0.02));
+      const lossFloorE = Math.max(0, startE - Math.max(0.01, startE * (lossPctCfg / 100)));
       const dropStartE = isInProfitMode
         ? Math.max(exactE, Number(s.peak_net_eur || exactE))
         : exactE;
       const minProfitExitE = startE + 0.01;
-      const profitArmAtE = startE + 0.05;
+      const armGainNeedE = 0.01 / Math.max(0.001, profitGainPctCfg / 100);
+      const profitArmAtE = startE + armGainNeedE;
       const peakGainE = Math.max(0, dropStartE - startE);
-      const profitDropE = peakGainE * 0.20;
+      const profitDropE = peakGainE * (profitGainPctCfg / 100);
       const isProfitArmed = profitDropE >= 0.01 - 0.00001;
       const profitFloorE = Math.max(minProfitExitE, dropStartE - profitDropE);
       const floorE = Number(s.trailing_floor_eur || 0) > 0
         ? Number(s.trailing_floor_eur)
         : (isInProfitMode ? profitFloorE : lossFloorE);
-      const activeDropE = isInProfitMode ? profitDropE : Math.max(0.01, startE * 0.02);
+      const activeDropE = isInProfitMode ? profitDropE : Math.max(0.01, startE * (lossPctCfg / 100));
       const dropFmt = activeDropE < 0.01
         ? `€${activeDropE.toFixed(3)}`
         : `€${activeDropE.toFixed(2)}`;
@@ -2355,11 +2472,11 @@
             <span style="color:var(--muted)">Massimo</span>
             <strong class="mono ${maxGainE > 0.0005 ? "pos" : ""}">+€${maxReachedE.toFixed(3)}<span style="font-size:0.75rem;opacity:0.85">${maxDiffBadge}</span></strong>
           </div>
-          <div class="sec-row ${!isProfitArmed ? "stop-active-down" : "stop-muted"}" title="Ribasso in perdita (attivo finché il lotto non raggiunge +€${profitArmAtE.toFixed(3)}): vende se il valore netto scende di -2% sotto Tot. speso (€${startE.toFixed(2)}) → +€${lossFloorE.toFixed(3)}. Da +€${profitArmAtE.toFixed(3)} si attiva Ribasso in guadagno.">
+          <div class="sec-row ${!isProfitArmed ? "stop-active-down" : "stop-muted"}" title="Ribasso in perdita (attivo finché il lotto non raggiunge +€${profitArmAtE.toFixed(3)}): vende se il valore netto scende di -${lossPctCfg}% sotto Tot. speso (€${startE.toFixed(2)}) → +€${lossFloorE.toFixed(3)}. Da +€${profitArmAtE.toFixed(3)} si attiva Ribasso in guadagno.">
             <span style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"};font-weight:${!isProfitArmed ? "700" : "400"}">Ribasso perdita</span>
-            <strong class="mono" style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span></strong>
+            <strong class="mono" style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-${lossPctCfg}%)</span></strong>
           </div>
-          <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: 20% di (picco +€${dropStartE.toFixed(3)} − acq €${startE.toFixed(2)}) = -€${profitDropE.toFixed(3)} → vende a +€${profitFloorE.toFixed(3)}` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(3)} (+€0.05, quando il 20% del guadagno raggiunge €0.01)`}">
+          <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: ${profitGainPctCfg}% di (picco +€${dropStartE.toFixed(3)} − acq €${startE.toFixed(2)}) = -€${profitDropE.toFixed(3)} → vende a +€${profitFloorE.toFixed(3)}` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(3)} (+€${armGainNeedE.toFixed(2)}, quando il ${profitGainPctCfg}% del guadagno raggiunge €0.01)`}">
             <span style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"};font-weight:${isProfitArmed ? "700" : "400"}">Ribasso guad.</span>
             <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-€${profitDropE.toFixed(2)})</span>` : `da +€${profitArmAtE.toFixed(3)}`}</strong>
           </div>
