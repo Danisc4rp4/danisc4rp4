@@ -910,7 +910,7 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
     return {
         "profile": MONETISE_PROFILE,
         "strategy_rules": {
-            "loss_stop_pct": float(os.getenv("LOSS_STOP_PCT", "2.0")),
+            "loss_stop_pct": float(os.getenv("LOSS_STOP_PCT", "1.0")),
             "profit_trail_gain_pct": float(os.getenv("PROFIT_TRAIL_GAIN_PCT", "20.0")),
         },
         "config": {
