@@ -2349,7 +2349,7 @@
           </div>
           <div class="sec-row" title="Totale netto che rientrerebbe sul conto vendendo adesso (Vend. ora − Fee vend.)">
             <span style="color:var(--muted)">Netto ora</span>
-            <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
+            <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${exactE.toFixed(3)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
           </div>
           <div class="sec-row" title="Valore netto massimo raggiunto da questo lotto dall'acquisto (usato per calcolare Ribasso guadagno)">
             <span style="color:var(--muted)">Massimo</span>
@@ -2360,7 +2360,7 @@
             <strong class="mono" style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"}">+€${lossFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-2%)</span></strong>
           </div>
           <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: 20% di (picco +€${dropStartE.toFixed(3)} − acq €${startE.toFixed(2)}) = -€${profitDropE.toFixed(3)} → vende a +€${profitFloorE.toFixed(3)}` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(3)} (+€0.05, quando il 20% del guadagno raggiunge €0.01)`}">
-            <span style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"};font-weight:${isProfitArmed ? "700" : "400"}">Ribasso guadagno</span>
+            <span style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"};font-weight:${isProfitArmed ? "700" : "400"}">Ribasso guad.</span>
             <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-€${profitDropE.toFixed(2)})</span>` : `da +€${profitArmAtE.toFixed(3)}`}</strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
