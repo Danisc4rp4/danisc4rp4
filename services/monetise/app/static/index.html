@@ -2255,6 +2255,11 @@
         ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(3)})`
         : (Math.abs(exactGain) >= 0.01 ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(2)})` : "");
 
+      const maxReachedE = Math.max(exactE, Number(s.peak_net_eur || exactE));
+      const maxGainE = maxReachedE - startE;
+      const maxDiffBadge = Math.abs(maxGainE) >= 0.01
+        ? ` (${maxGainE >= 0 ? "+" : "-"}€${Math.abs(maxGainE).toFixed(2)})`
+        : "";
       const isInProfitMode = exactGain > 0.000001;
       const lossFloorE = Math.max(0, startE - Math.max(0.01, startE * 0.02));
       const dropStartE = isInProfitMode
@@ -2345,6 +2350,10 @@
           <div class="sec-row" title="Totale netto che rientrerebbe sul conto vendendo adesso (Vend. ora − Fee vend.)">
             <span style="color:var(--muted)">Netto ora</span>
             <strong class="mono ${exactGain >= 0 ? "pos" : "neg"}">+€${currE.toFixed(2)}<span style="font-size:0.75rem;opacity:0.85">${diffBadge}</span></strong>
+          </div>
+          <div class="sec-row" title="Valore netto massimo raggiunto da questo lotto dall'acquisto (usato per calcolare Ribasso guadagno)">
+            <span style="color:var(--muted)">Massimo</span>
+            <strong class="mono ${maxGainE > 0.0005 ? "pos" : ""}">+€${maxReachedE.toFixed(3)}<span style="font-size:0.75rem;opacity:0.85">${maxDiffBadge}</span></strong>
           </div>
           <div class="sec-row ${!isProfitArmed ? "stop-active-down" : "stop-muted"}" title="Ribasso in perdita (attivo finché il lotto non raggiunge +€${profitArmAtE.toFixed(3)}): vende se il valore netto scende di -2% sotto Tot. speso (€${startE.toFixed(2)}) → +€${lossFloorE.toFixed(3)}. Da +€${profitArmAtE.toFixed(3)} si attiva Ribasso in guadagno.">
             <span style="color:${!isProfitArmed ? "var(--amber)" : "var(--muted)"};font-weight:${!isProfitArmed ? "700" : "400"}">Ribasso perdita</span>
