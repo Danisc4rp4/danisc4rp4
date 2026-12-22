@@ -1761,11 +1761,11 @@
           document.title = "Monetise · Dashboard Globale";
         }
       }
+      const navCv = document.getElementById("nav-cv");
+      if (navCv) navCv.style.display = (prof === "trade" || prof === "crypto") ? "none" : "";
       if (linksEl) {
-        if (prof === "trade") {
-          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">🌐 Hub Globale</a><a href="${urls.crypto}" target="_blank" rel="noreferrer" class="btn" style="border-color:rgba(245,158,11,0.45);color:var(--amber)">🪙 Crypto ↗</a>`;
-        } else if (prof === "crypto") {
-          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">🌐 Hub Globale</a><a href="${urls.trade}" target="_blank" rel="noreferrer" class="btn btn-cyan">📈 Trade ↗</a>`;
+        if (prof === "trade" || prof === "crypto") {
+          linksEl.innerHTML = `<a href="${urls.hub}" class="btn">← Hub Centrale</a>`;
         } else if (prof === "hub") {
           linksEl.innerHTML = `<a href="${urls.trade}" target="_blank" rel="noreferrer" class="btn btn-cyan">📈 Monetise Trade ↗</a><a href="${urls.crypto}" target="_blank" rel="noreferrer" class="btn" style="border-color:rgba(245,158,11,0.45);color:var(--amber)">🪙 Monetise Crypto ↗</a>`;
         } else {
