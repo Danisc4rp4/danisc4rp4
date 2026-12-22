@@ -100,6 +100,48 @@ spec:
                 name: monetise
                 port:
                   number: 8010
+    # 2a. Monetise Trade (Trading 212 dedicated instance)
+    - host: monetise-trade.danisc4rp4.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: monetise-trade
+                port:
+                  number: 8010
+    - host: monetise-trade.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: monetise-trade
+                port:
+                  number: 8010
+    # 2a-bis. Monetise Crypto (Kraken Pro dedicated instance)
+    - host: monetise-crypto.danisc4rp4.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: monetise-crypto
+                port:
+                  number: 8010
+    - host: monetise-crypto.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: monetise-crypto
+                port:
+                  number: 8010
     # 2b. Coder AI (Google Gemma local-only coding engine — never exposed publicly)
     - host: coder.localhost
       http:

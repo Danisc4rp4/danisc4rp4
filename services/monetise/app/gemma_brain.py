@@ -608,41 +608,48 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
     if pool is None:
         return {**brain_runtime, "decisions": [], "lessons": [], "reflections": []}
     cutoff_utc = dt.datetime(2026, 12, 18, 9, 20, 0, tzinfo=dt.timezone.utc)
+    profile = os.getenv("MONETISE_PROFILE", "all").strip().lower()
+    if profile == "trade":
+        prof_sql = "AND (venue <> 'kraken' AND COALESCE(category, '') <> 'crypto')"
+    elif profile == "crypto":
+        prof_sql = "AND (venue = 'kraken' OR COALESCE(category, '') = 'crypto')"
+    else:
+        prof_sql = ""
     try:
         async with pool.acquire() as conn:
             decisions = await conn.fetch(
-                """
+                f"""
                 SELECT id, created_at, venue, category, symbol, action, confidence, reasoning, gain_eur
                 FROM monetise_gemma_memory
-                WHERE kind = 'decision' AND action IN ('BUY', 'WAIT', 'UNBLOCK')
+                WHERE kind = 'decision' AND action IN ('BUY', 'WAIT', 'UNBLOCK') {prof_sql}
                 ORDER BY created_at DESC
                 LIMIT 16
                 """
             )
             recent_decisions = await conn.fetch(
-                """
+                f"""
                 SELECT id, created_at, venue, category, symbol, action, confidence, reasoning, gain_eur
                 FROM monetise_gemma_memory
-                WHERE kind = 'decision' AND action IN ('BUY', 'WAIT', 'UNBLOCK') AND created_at >= $1
+                WHERE kind = 'decision' AND action IN ('BUY', 'WAIT', 'UNBLOCK') AND created_at >= $1 {prof_sql}
                 ORDER BY created_at DESC
                 LIMIT 16
                 """,
                 cutoff_utc,
             )
             lessons = await conn.fetch(
-                """
+                f"""
                 SELECT id, created_at, venue, category, symbol, gain_eur, reasoning
                 FROM monetise_gemma_memory
-                WHERE kind = 'lesson'
+                WHERE kind = 'lesson' {prof_sql}
                 ORDER BY created_at DESC
                 LIMIT 12
                 """
             )
             recent_lessons = await conn.fetch(
-                """
+                f"""
                 SELECT id, created_at, venue, category, symbol, gain_eur, reasoning
                 FROM monetise_gemma_memory
-                WHERE kind = 'lesson' AND created_at >= $1
+                WHERE kind = 'lesson' AND created_at >= $1 {prof_sql}
                 ORDER BY created_at DESC
                 LIMIT 12
                 """,
@@ -658,20 +665,20 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 """
             )
             counts = await conn.fetchrow(
-                """
+                f"""
                 SELECT
-                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'BUY') AS buys,
-                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'WAIT') AS waits,
-                    COUNT(*) FILTER (WHERE kind = 'lesson') AS lessons_cnt
+                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'BUY' {prof_sql}) AS buys,
+                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'WAIT' {prof_sql}) AS waits,
+                    COUNT(*) FILTER (WHERE kind = 'lesson' {prof_sql}) AS lessons_cnt
                 FROM monetise_gemma_memory
                 """
             )
             recent_counts = await conn.fetchrow(
-                """
+                f"""
                 SELECT
-                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'BUY') AS buys,
-                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'WAIT') AS waits,
-                    COUNT(*) FILTER (WHERE kind = 'lesson') AS lessons_cnt
+                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'BUY' {prof_sql}) AS buys,
+                    COUNT(*) FILTER (WHERE kind = 'decision' AND action = 'WAIT' {prof_sql}) AS waits,
+                    COUNT(*) FILTER (WHERE kind = 'lesson' {prof_sql}) AS lessons_cnt
                 FROM monetise_gemma_memory
                 WHERE created_at >= $1
                 """,

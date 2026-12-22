@@ -100,28 +100,30 @@ async def lifespan(_app: FastAPI):
     assert engine.pool is not None
     await gemma_brain.init_brain_db(engine.pool)
     stop_event = asyncio.Event()
-    leader_task = asyncio.create_task(engine.leader_election_loop(stop_event))
-    worker = asyncio.create_task(engine.background_fx_worker(stop_event))
-    stock_worker = asyncio.create_task(
-        stocks.background_stock_worker(engine.pool, stop_event, engine.broadcast_snapshot)
-    )
-    btc_worker = asyncio.create_task(
-        bitcoin.background_btc_worker(engine.pool, stop_event, engine.broadcast_snapshot)
-    )
-    news_worker = asyncio.create_task(news_sentiment.background_news_worker(stop_event))
-    brain_worker = asyncio.create_task(
-        gemma_brain.background_brain_worker(engine.pool, stop_event, engine.get_portfolio_snapshot)
-    )
+    profile = os.getenv("MONETISE_PROFILE", "all").strip().lower()
+    tasks = []
+    if profile != "hub":
+        tasks.append(asyncio.create_task(engine.leader_election_loop(stop_event)))
+    if profile in ("all", "trade"):
+        tasks.append(asyncio.create_task(engine.background_fx_worker(stop_event)))
+        tasks.append(asyncio.create_task(
+            stocks.background_stock_worker(engine.pool, stop_event, engine.broadcast_snapshot)
+        ))
+    if profile in ("all", "crypto"):
+        tasks.append(asyncio.create_task(
+            bitcoin.background_btc_worker(engine.pool, stop_event, engine.broadcast_snapshot)
+        ))
+    if profile in ("all", "trade", "crypto"):
+        tasks.append(asyncio.create_task(news_sentiment.background_news_worker(stop_event)))
+        tasks.append(asyncio.create_task(
+            gemma_brain.background_brain_worker(engine.pool, stop_event, engine.get_portfolio_snapshot)
+        ))
     try:
         yield
     finally:
         stop_event.set()
-        leader_task.cancel()
-        worker.cancel()
-        stock_worker.cancel()
-        btc_worker.cancel()
-        news_worker.cancel()
-        brain_worker.cancel()
+        for t in tasks:
+            t.cancel()
         await engine.close_db()
 
 

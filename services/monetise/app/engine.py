@@ -49,10 +49,15 @@ FALLBACK_RATES: Dict[str, float] = {
     "AUD": 1.6444,
 }
 
+MONETISE_PROFILE: str = os.getenv("MONETISE_PROFILE", "all").strip().lower()
+TRADE_SERVICE_URL: str = os.getenv("TRADE_SERVICE_URL", "http://monetise-trade:8010").rstrip("/")
+CRYPTO_SERVICE_URL: str = os.getenv("CRYPTO_SERVICE_URL", "http://monetise-crypto:8010").rstrip("/")
+_LOCK_BY_PROFILE = {"all": 884422, "trade": 884423, "crypto": 884424, "hub": 884425}
+
 pool: asyncpg.Pool | None = None
 sse_clients: Set[asyncio.Queue] = set()
 is_trading_leader: bool = False
-LEADER_LOCK_KEY: int = 884422
+LEADER_LOCK_KEY: int = _LOCK_BY_PROFILE.get(MONETISE_PROFILE, 884422)
 
 
 async def leader_election_loop(stop_event: asyncio.Event) -> None:
@@ -866,7 +871,48 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         for r in reversed(eq_rows)
     ]
 
+    gp = await get_guided_plan_snapshot() if MONETISE_PROFILE in ("all", "trade") else {}
+    sp: Dict[str, Any] = {}
+    cp: Dict[str, Any] = {}
+    ep: Dict[str, Any] = {}
+    up: Dict[str, Any] = {}
+    bp: Dict[str, Any] = {}
+    if MONETISE_PROFILE == "hub":
+        # Global Hub fetches live state from monetise-trade & monetise-crypto without running broker loops
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            async def _fetch_child(url: str) -> Dict[str, Any]:
+                try:
+                    resp = await client.get(f"{url}/api/monetise/state")
+                    if resp.status_code == 200:
+                        return resp.json()
+                except Exception:
+                    pass
+                return {}
+            t_snap, c_snap = await asyncio.gather(
+                _fetch_child(TRADE_SERVICE_URL),
+                _fetch_child(CRYPTO_SERVICE_URL),
+            )
+        sp = t_snap.get("stock_plan") or {}
+        cp = t_snap.get("commodities_plan") or {}
+        ep = t_snap.get("etfs_plan") or {}
+        up = t_snap.get("us_stocks_plan") or {}
+        bp = c_snap.get("btc_plan") or {}
+    else:
+        if MONETISE_PROFILE in ("all", "trade"):
+            t212_plans = await _get_t212_all_plans(lot_eur)
+            sp = t212_plans["stocks"]
+            cp = t212_plans["commodities"]
+            ep = t212_plans["etfs"]
+            up = t212_plans["us_stocks"]
+        if MONETISE_PROFILE in ("all", "crypto"):
+            bp = await bitcoin.get_btc_plan_snapshot(pool, lot_eur)
+
     return {
+        "profile": MONETISE_PROFILE,
+        "strategy_rules": {
+            "loss_stop_pct": float(os.getenv("LOSS_STOP_PCT", "2.0")),
+            "profit_trail_gain_pct": float(os.getenv("PROFIT_TRAIL_GAIN_PCT", "20.0")),
+        },
         "config": {
             "auto_pilot": cfg["auto_pilot"],
             "fee_profile": fee_key,
@@ -899,12 +945,12 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         "trades": trades,
         "equity_curve": equity_curve,
         "multihop": multihop_report,
-        "guided_plan": (gp := await get_guided_plan_snapshot()),
-        "stock_plan": (sp := (t212_plans := await _get_t212_all_plans(lot_eur))["stocks"]),
-        "commodities_plan": (cp := t212_plans["commodities"]),
-        "etfs_plan": (ep := t212_plans["etfs"]),
-        "us_stocks_plan": (up := t212_plans["us_stocks"]),
-        "btc_plan": (bp := await bitcoin.get_btc_plan_snapshot(pool, lot_eur)),
+        "guided_plan": gp,
+        "stock_plan": sp,
+        "commodities_plan": cp,
+        "etfs_plan": ep,
+        "us_stocks_plan": up,
+        "btc_plan": bp,
         "earnings": await get_earnings_dashboard(gp, sp, bp, cp=cp, ep=ep, up=up),
         "market_hours": stocks.get_market_hours_summary(),
     }
@@ -927,17 +973,29 @@ async def get_earnings_dashboard(
 ) -> Dict[str, Any]:
     """Unified earnings dashboard across Wise FX, Trading 212 Stocks, and Kraken Pro Crypto."""
     assert pool is not None
+    if MONETISE_PROFILE == "trade":
+        sec_where = "WHERE section IN ('stocks', 'us_stocks', 'etfs', 'commodities')"
+        allowed_sec_keys = {"stocks", "commodities", "etfs", "us_stocks"}
+    elif MONETISE_PROFILE == "crypto":
+        sec_where = "WHERE section = 'crypto'"
+        allowed_sec_keys = {"crypto"}
+    else:
+        sec_where = ""
+        allowed_sec_keys = {"stocks", "commodities", "etfs", "us_stocks", "crypto"}
+
     async with pool.acquire() as conn:
         all_rows = await conn.fetch(
-            """
+            f"""
             SELECT closed_at, section, start_eur, exit_eur, gain_eur, note
             FROM monetise_cycle_history
+            {sec_where}
             """
         )
         hist_rows = await conn.fetch(
-            """
+            f"""
             SELECT id, closed_at, section, venue, asset, start_eur, exit_eur, gain_eur, note
             FROM monetise_cycle_history
+            {sec_where}
             ORDER BY closed_at DESC, id DESC
             LIMIT 100
             """
@@ -1223,6 +1281,7 @@ async def get_earnings_dashboard(
                 "auto_pilot": bool(bp.get("auto_sim_enabled")),
             },
     ]
+    all_sections = [s for s in all_sections if s["key"] in allowed_sec_keys]
     recent_sections = [
         {
             **sec,
@@ -1231,6 +1290,24 @@ async def get_earnings_dashboard(
         }
         for sec in all_sections
     ]
+    hub_summary = {
+        "trade": {
+            "realized_recent_eur": round(sum(recent_sec_gain[k] for k in ("stocks", "commodities", "etfs", "us_stocks")), 2),
+            "cycles_recent": sum(recent_sec_cycles[k] for k in ("stocks", "commodities", "etfs", "us_stocks")),
+            "open_value_eur": round(st_open + cp_open + ep_open + up_open, 2),
+            "unrealized_pnl_eur": round(st_unreal + cp_unreal + ep_unreal + up_unreal, 2),
+            "cash_eur": sp.get("t212_cash_eur"),
+            "open_slots": len(st_slots) + len(cp_slots) + len(ep_slots) + len(up_slots),
+        },
+        "crypto": {
+            "realized_recent_eur": round(recent_sec_gain["crypto"], 2),
+            "cycles_recent": recent_sec_cycles["crypto"],
+            "open_value_eur": round(cr_open, 2),
+            "unrealized_pnl_eur": round(cr_unreal, 2),
+            "cash_eur": bp.get("kraken_eur_cash"),
+            "open_slots": len(cr_slots),
+        },
+    }
 
     return {
         "total_realized_gain_eur": total_realized,
@@ -1253,6 +1330,7 @@ async def get_earnings_dashboard(
         "total_unrealized_pnl_eur": total_unrealized,
         "avg_gain_per_cycle_eur": round(total_realized / total_cycles, 3) if total_cycles > 0 else 0.0,
         "sections": all_sections,
+        "hub_summary": hub_summary,
         "since_changes_label": "18/12/2026 10:20",
         "since_changes": {
             "total_realized_gain_eur": r_net,
