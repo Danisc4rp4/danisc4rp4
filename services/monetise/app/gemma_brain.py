@@ -188,23 +188,39 @@ async def _seed_initial_lessons(conn: asyncpg.Connection) -> None:
         )
 
 
+def _brain_profile() -> str:
+    return os.getenv("MONETISE_PROFILE", "all").strip().lower()
+
+
+def _profile_where_clause(profile: str | None = None, *, include_global: bool = False) -> str:
+    prof = (profile or _brain_profile()).lower()
+    if prof == "trade":
+        return "AND (venue <> 'kraken' AND COALESCE(category, '') <> 'crypto')"
+    if prof == "crypto":
+        if include_global:
+            return "AND (venue IN ('kraken', 'global') OR COALESCE(category, '') = 'crypto')"
+        return "AND (venue = 'kraken' OR COALESCE(category, '') = 'crypto')"
+    return ""
+
+
 async def _fetch_recent_memory(pool: asyncpg.Pool, category: str) -> Dict[str, List[str]]:
+    prof_sql = _profile_where_clause(include_global=False)
     async with pool.acquire() as conn:
         lessons = await conn.fetch(
-            """
+            f"""
             SELECT symbol, category, gain_eur, reasoning
             FROM monetise_gemma_memory
-            WHERE kind = 'lesson'
+            WHERE kind = 'lesson' {prof_sql}
             ORDER BY (CASE WHEN category = $1 THEN 0 ELSE 1 END), created_at DESC
             LIMIT 10
             """,
             category,
         )
         decisions = await conn.fetch(
-            """
+            f"""
             SELECT symbol, action, confidence, reasoning, created_at
             FROM monetise_gemma_memory
-            WHERE kind = 'decision' AND category = $1
+            WHERE kind = 'decision' AND category = $1 {prof_sql}
             ORDER BY created_at DESC
             LIMIT 5
             """,
@@ -284,9 +300,31 @@ async def evaluate_buy_candidates(
         for c in top3
     ]
 
+    is_crypto_brain = (_brain_profile() == "crypto") or (venue == "kraken") or (category == "crypto")
+    if is_crypto_brain:
+        persona_header = (
+            "Sei Crypto-Gemma, la mente quantitativa di Monetise Crypto (Kraken Pro 24/7 · commissioni ~0.65% andata+ritorno).\n"
+        )
+        rules_block = (
+            "REGOLE CRYPTO-GEMMA (SELETTIVA ANTI-FEE):\n"
+            "- Su Kraken Pro paghi ~0.65% di commissioni A/R e hai stop-loss a -2%: ogni ingresso sbagliato costa caro!\n"
+            "- APPROVA (BUY) solo un candidato con rimbalzo verde pulito e convinto (potenziale >= +2%/+3%) e news crypto non negative.\n"
+            "- Dì WAIT se i candidati sono altcoin nervose in laterale/rimbalzo debole (< +0.6%) o se il sentiment news è negativo (<= -5): proteggere la cassa vale più di un trade mediocre.\n"
+        )
+    else:
+        persona_header = (
+            "Sei Trade-Gemma, la mente quantitativa di Monetise Trade (Trading 212: Azioni EU/USA, ETF EUR, Materie Prime · 0% fee EU / 0.15% FX USA).\n"
+        )
+        rules_block = (
+            "REGOLE TRADE-GEMMA (INCASSO ATTIVO A ZERO COMMISSIONI):\n"
+            "- Il tuo obiettivo è FARE INCASSI CONCRETI sfruttando le commissioni €0.00 di Trading 212.\n"
+            "- APPROVA (BUY) il miglior candidato in rimbalzo verde da percentili bassi/medi (<= 55) anche se le news di settore sono leggermente negative (-1..-5): i rimbalzi tecnici producono profitti rapidi con il Trailing TP!\n"
+            "- Dì WAIT SOLO in caso di pericolo grave e immediato (es. crollo in corso, scandalo diretto sulla singola azienda o news <= -9.5). Non sprecare buone opportunità con troppi WAIT!\n"
+        )
+
     prompt = (
-        "Sei Gemma, la mente quantitativa di Monetise focalizzata sull'INCASSO NETTO reale.\n"
-        f"ORARIO & BORSE ADESSO: {_market_clock_line()}\n"
+        persona_header
+        + f"ORARIO & BORSE ADESSO: {_market_clock_line()}\n"
         "Devi decidere se APPROVARE l'acquisto di UNO dei 3 migliori candidati già filtrati dall'algoritmo "
         "(o dire WAIT se il momento è troppo rischioso / pessimo).\n\n"
         f"SEZIONE: {category} ({venue}) · CASSA LIBERA: €{cash_eur:.2f}\n"
@@ -295,11 +333,8 @@ async def evaluate_buy_candidates(
         f"TUE LEZIONI APPRESE DAI TRADE PASSATI:\n"
         + ("\n".join(f"- {l}" for l in mem["lessons"]) or "- Nessuna ancora")
         + "\n\n"
-        "REGOLE (MODALITÀ INCASSO ATTIVO):\n"
-        "- Il tuo obiettivo è FARE INCASSI CONCRETI, non restare ferma ad aspettare la perfezione.\n"
-        "- APPROVA (BUY) il miglior candidato in rimbalzo verde da percentili bassi/medi (<= 55) anche se le news di settore sono leggermente negative (-1..-5): i rimbalzi tecnici producono profitti rapidi con il Trailing TP!\n"
-        "- Dì WAIT SOLO in caso di pericolo grave e immediato (es. crollo in corso, scandalo diretto sulla singola azienda o news <= -9.5). Non sprecare buone opportunità con troppi WAIT!\n"
-        "- Restituisci SOLO JSON valido:\n"
+        + rules_block
+        + "- Restituisci SOLO JSON valido:\n"
         '{"action": "BUY" | "WAIT", "symbol": "<simbolo esatto tra i candidati>", "confidence": 0-100, "reasoning": "spiegazione chiara in italiano max 160 caratteri"}'
     )
 
@@ -543,10 +578,18 @@ async def generate_portfolio_reflection(
     pool: asyncpg.Pool,
     snapshot_summary: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Generate a fresh strategic reflection on the whole portfolio and store it."""
-    mem = await _fetch_recent_memory(pool, "all")
+    """Generate a fresh strategic reflection tailored to the active profile (trade / crypto / all)."""
+    prof = _brain_profile()
+    mem = await _fetch_recent_memory(pool, "crypto" if prof == "crypto" else "all")
+    persona = (
+        "Sei Crypto-Gemma, la mente strategica di Monetise Crypto (Kraken Pro 24/7 · fee ~0.65% A/R)."
+        if prof == "crypto"
+        else ("Sei Trade-Gemma, la mente strategica di Monetise Trade (Trading 212: Azioni EU/USA, ETF, Materie Prime)."
+              if prof == "trade"
+              else "Sei Gemma, la mente strategica di Monetise focalizzata sull'INCASSO NETTO.")
+    )
     prompt = (
-        "Sei Gemma, la mente strategica di Monetise focalizzata sull'INCASSO NETTO.\n"
+        f"{persona}\n"
         f"ORARIO & BORSE ADESSO: {_market_clock_line()}\n"
         "Analizza lo stato attuale del portafoglio reale di Daniela e le tue lezioni passate:\n"
         f"PORTAFOGLIO LIVE:\n{json.dumps(snapshot_summary, ensure_ascii=False)}\n\n"
@@ -565,14 +608,18 @@ async def generate_portfolio_reflection(
         mood = str(parsed.get("mood") or "EQUILIBRATA").strip().upper()
         if mood not in ("OFFENSIVA", "PRUDENTE", "EQUILIBRATA"):
             mood = "EQUILIBRATA"
-        focus = str(parsed.get("focus") or "Multi-Asset").strip()[:60]
+        focus = str(parsed.get("focus") or ("Crypto" if prof == "crypto" else "Trade")).strip()[:60]
         if not thought:
             raise ValueError("empty thought")
     except Exception as exc:
         logger.warning("Gemma reflection fallback: %s", exc)
         mood = "PRUDENTE"
-        focus = "Multi-Asset"
-        thought = "Monitoraggio attivo su tutte le 6 sezioni: privilegio rimbalzi verdi con news positive e proteggo la cassa sui settori in pressione."
+        focus = "Crypto" if prof == "crypto" else "Trade"
+        thought = (
+            "Monitoraggio Crypto 24/7: privilegio solo rimbalzi solidi sopra le fee Kraken e proteggo la cassa sulle altcoin deboli."
+            if prof == "crypto"
+            else "Monitoraggio attivo su Azioni, ETF e Materie Prime: privilegio rimbalzi verdi con news positive e proteggo la cassa."
+        )
 
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
     brain_runtime["last_reflection"] = {
@@ -584,18 +631,22 @@ async def generate_portfolio_reflection(
     brain_runtime["last_thought_at"] = now_iso
     brain_runtime["status"] = "active"
 
+    note_venue = "kraken" if prof == "crypto" else ("t212" if prof == "trade" else "global")
+    note_cat = "crypto" if prof == "crypto" else ("stocks" if prof == "trade" else "all")
     try:
         async with pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO monetise_gemma_memory
                     (kind, venue, category, symbol, action, confidence, reasoning, meta)
-                VALUES ('market_note', 'global', 'all', $1, $2, 80, $3, $4::jsonb)
+                VALUES ('market_note', $1, $2, $3, $4, 80, $5, $6::jsonb)
                 """,
+                note_venue,
+                note_cat,
                 focus,
                 mood,
                 thought,
-                json.dumps({"mood": mood}),
+                json.dumps({"mood": mood, "profile": prof}),
             )
     except Exception as exc:
         logger.warning("Failed to persist Gemma reflection: %s", exc)
@@ -656,10 +707,10 @@ async def get_gemma_brain_state(pool: Optional[asyncpg.Pool]) -> Dict[str, Any]:
                 cutoff_utc,
             )
             reflections = await conn.fetch(
-                """
+                f"""
                 SELECT id, created_at, symbol AS focus, action AS mood, reasoning AS thought
                 FROM monetise_gemma_memory
-                WHERE kind = 'market_note'
+                WHERE kind = 'market_note' {prof_sql}
                 ORDER BY created_at DESC
                 LIMIT 5
                 """
