@@ -1110,8 +1110,8 @@ async def get_earnings_dashboard(
         e_v = float(r["exit_eur"] or 0.0)
         g_v = float(r["gain_eur"] or 0.0)
         bf_v, sf_v = _cycle_fees_split(str(r["section"] or ""), s_v, e_v, str(r["note"] or ""))
-        start_r = round(s_v, 2)
-        exit_r = round(e_v, 2)
+        start_r = round(s_v, 3)
+        exit_r = round(e_v, 3)
         buy_fee_r = round(bf_v, 3)
         sell_fee_r = round(sf_v, 3)
         buy_price_r = round(start_r - buy_fee_r, 3)
@@ -1130,9 +1130,9 @@ async def get_earnings_dashboard(
                 "gross_exit_eur": sell_price_r,
                 "sell_fee_eur": sell_fee_r,
                 "exit_eur": exit_r,
-                "gain_eur": round(g_v, 2),
-                "fee_eur": round(f_v, 2),
-                "price_gain_eur": round(g_v + f_v, 2),
+                "gain_eur": round(g_v, 3),
+                "fee_eur": round(f_v, 3),
+                "price_gain_eur": round(g_v + f_v, 3),
                 "note": r["note"],
             }
         )
@@ -1150,15 +1150,15 @@ async def get_earnings_dashboard(
             "section": item["section"],
         })
 
-    gross_gains_eur = round(gross_gains_acc, 2)
-    gross_losses_eur = round(gross_losses_acc, 2)
-    net_from_history = round(gross_gains_eur + gross_losses_eur, 2)
-    gains_price_eur = round(gains_price_acc, 2)
-    gains_fees_eur = round(gains_fees_acc, 2)
-    losses_price_eur = round(losses_price_acc, 2)
-    losses_fees_eur = round(losses_fees_acc, 2)
-    total_fees_eur = round(total_fees_acc, 2)
-    total_price_gain_eur = round(net_from_history + total_fees_eur, 2)
+    gross_gains_eur = round(gross_gains_acc, 3)
+    gross_losses_eur = round(gross_losses_acc, 3)
+    net_from_history = round(gross_gains_eur + gross_losses_eur, 3)
+    gains_price_eur = round(gains_price_acc, 3)
+    gains_fees_eur = round(gains_fees_acc, 3)
+    losses_price_eur = round(losses_price_acc, 3)
+    losses_fees_eur = round(losses_fees_acc, 3)
+    total_fees_eur = round(total_fees_acc, 3)
+    total_price_gain_eur = round(net_from_history + total_fees_eur, 3)
 
     # Build "since last changes" view (2026-12-22 18:35 CET = 17:35 UTC, when -1% loss + Trade/Crypto split went live)
     cutoff_utc = dt.datetime(2026, 12, 22, 17, 35, 0, tzinfo=dt.timezone.utc)
@@ -1213,10 +1213,10 @@ async def get_earnings_dashboard(
             "gain_eur": item["gain_eur"],
             "section": item["section"],
         })
-    r_gross_gains_r = round(r_gross_gains, 2)
-    r_gross_losses_r = round(r_gross_losses, 2)
-    r_net = round(r_gross_gains_r + r_gross_losses_r, 2)
-    r_total_fees_r = round(r_total_fees, 2)
+    r_gross_gains_r = round(r_gross_gains, 3)
+    r_gross_losses_r = round(r_gross_losses, 3)
+    r_net = round(r_gross_gains_r + r_gross_losses_r, 3)
+    r_total_fees_r = round(r_total_fees, 3)
     r_total_cycles = r_win + r_loss + r_be
 
     all_sections = [
@@ -1338,11 +1338,11 @@ async def get_earnings_dashboard(
             "gross_gains_eur": r_gross_gains_r,
             "gross_losses_eur": r_gross_losses_r,
             "net_history_gain_eur": r_net,
-            "gains_price_eur": round(r_gains_price, 2),
-            "gains_fees_eur": round(r_gains_fees, 2),
-            "losses_price_eur": round(r_losses_price, 2),
-            "losses_fees_eur": round(r_losses_fees, 2),
-            "total_price_gain_eur": round(r_net + r_total_fees_r, 2),
+            "gains_price_eur": round(r_gains_price, 3),
+            "gains_fees_eur": round(r_gains_fees, 3),
+            "losses_price_eur": round(r_losses_price, 3),
+            "losses_fees_eur": round(r_losses_fees, 3),
+            "total_price_gain_eur": round(r_net + r_total_fees_r, 3),
             "total_fees_eur": r_total_fees_r,
             "win_cycles": r_win,
             "loss_cycles": r_loss,
