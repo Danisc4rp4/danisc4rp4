@@ -876,6 +876,9 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
     cp: Dict[str, Any] = {}
     ep: Dict[str, Any] = {}
     up: Dict[str, Any] = {}
+    chp: Dict[str, Any] = {}
+    chep: Dict[str, Any] = {}
+    region_budgets: Dict[str, Any] = {}
     bp: Dict[str, Any] = {}
     if MONETISE_PROFILE == "hub":
         # Global Hub fetches live state from monetise-trade & monetise-crypto without running broker loops
@@ -896,6 +899,9 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         cp = t_snap.get("commodities_plan") or {}
         ep = t_snap.get("etfs_plan") or {}
         up = t_snap.get("us_stocks_plan") or {}
+        chp = t_snap.get("china_plan") or {}
+        chep = t_snap.get("china_etfs_plan") or {}
+        region_budgets = t_snap.get("region_budgets") or {}
         bp = c_snap.get("btc_plan") or {}
     else:
         if MONETISE_PROFILE in ("all", "trade"):
@@ -904,6 +910,9 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
             cp = t212_plans["commodities"]
             ep = t212_plans["etfs"]
             up = t212_plans["us_stocks"]
+            chp = t212_plans["china"]
+            chep = t212_plans["china_etfs"]
+            region_budgets = t212_plans.get("_region_budgets") or {}
         if MONETISE_PROFILE in ("all", "crypto"):
             bp = await bitcoin.get_btc_plan_snapshot(pool, lot_eur)
 
@@ -950,8 +959,11 @@ async def get_portfolio_snapshot() -> Dict[str, Any]:
         "commodities_plan": cp,
         "etfs_plan": ep,
         "us_stocks_plan": up,
+        "china_plan": chp,
+        "china_etfs_plan": chep,
+        "region_budgets": region_budgets,
         "btc_plan": bp,
-        "earnings": await get_earnings_dashboard(gp, sp, bp, cp=cp, ep=ep, up=up),
+        "earnings": await get_earnings_dashboard(gp, sp, bp, cp=cp, ep=ep, up=up, chp=chp, chep=chep),
         "market_hours": stocks.get_market_hours_summary(),
     }
 
@@ -970,18 +982,20 @@ async def get_earnings_dashboard(
     cp: Dict[str, Any] | None = None,
     ep: Dict[str, Any] | None = None,
     up: Dict[str, Any] | None = None,
+    chp: Dict[str, Any] | None = None,
+    chep: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Unified earnings dashboard across Wise FX, Trading 212 Stocks, and Kraken Pro Crypto."""
     assert pool is not None
     if MONETISE_PROFILE == "trade":
-        sec_where = "WHERE section IN ('stocks', 'us_stocks', 'etfs', 'commodities')"
-        allowed_sec_keys = {"stocks", "commodities", "etfs", "us_stocks"}
+        sec_where = "WHERE section IN ('stocks', 'us_stocks', 'etfs', 'commodities', 'china', 'china_etfs')"
+        allowed_sec_keys = {"stocks", "commodities", "etfs", "us_stocks", "china", "china_etfs"}
     elif MONETISE_PROFILE == "crypto":
         sec_where = "WHERE section = 'crypto'"
         allowed_sec_keys = {"crypto"}
     else:
         sec_where = ""
-        allowed_sec_keys = {"stocks", "commodities", "etfs", "us_stocks", "crypto"}
+        allowed_sec_keys = {"stocks", "commodities", "etfs", "us_stocks", "china", "china_etfs", "crypto"}
 
     async with pool.acquire() as conn:
         all_rows = await conn.fetch(
@@ -1008,7 +1022,7 @@ async def get_earnings_dashboard(
             sell_rate = 0.0025 if "LIMIT Maker" in str(note or "") else 0.0040
             sell_f = round(exit_v * sell_rate, 4)
             return buy_f, sell_f
-        if sec == "us_stocks":
+        if sec in ("us_stocks", "china"):
             return round(start_v * 0.0015, 4), round(exit_v * 0.0015, 4)
         return 0.0, 0.0
 
@@ -1021,6 +1035,8 @@ async def get_earnings_dashboard(
     cp_slots = list((cp or {}).get("slots") or []) + list((cp or {}).get("parked_slots") or [])
     ep_slots = list((ep or {}).get("slots") or []) + list((ep or {}).get("parked_slots") or [])
     up_slots = list((up or {}).get("slots") or []) + list((up or {}).get("parked_slots") or [])
+    ch_slots = list((chp or {}).get("slots") or []) + list((chp or {}).get("parked_slots") or [])
+    che_slots = list((chep or {}).get("slots") or []) + list((chep or {}).get("parked_slots") or [])
     cr_slots = list(bp.get("slots") or []) + list(bp.get("parked_slots") or [])
 
     def _fmt_slots(slots_list: List[Dict[str, Any]], max_s: int, use_name: bool = False, empty_txt: str = "Nessuna") -> str:
@@ -1046,11 +1062,12 @@ async def get_earnings_dashboard(
     cp_open, cp_unreal = _cat_open(cp_slots)
     ep_open, ep_unreal = _cat_open(ep_slots)
     up_open, up_unreal = _cat_open(up_slots)
+    ch_open, ch_unreal = _cat_open(ch_slots)
+    che_open, che_unreal = _cat_open(che_slots)
 
-    # Split Trading 212 realized gains & cycles cleanly across EU Stocks, US Stocks, Commodities, and ETFs
-    # so the sum of all 6 section cards ALWAYS equals Total Realized Gain and Total Cycles!
-    cat_hist_gain: Dict[str, float] = {"commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0}
-    cat_hist_cycles: Dict[str, int] = {"commodities": 0, "etfs": 0, "us_stocks": 0}
+    # Split Trading 212 realized gains & cycles cleanly across all T212 categories
+    cat_hist_gain: Dict[str, float] = {"commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0, "china": 0.0, "china_etfs": 0.0}
+    cat_hist_cycles: Dict[str, int] = {"commodities": 0, "etfs": 0, "us_stocks": 0, "china": 0, "china_etfs": 0}
     gross_gains_acc = 0.0
     gross_losses_acc = 0.0
     gains_price_acc = 0.0
@@ -1101,8 +1118,8 @@ async def get_earnings_dashboard(
     real_money_gain = round(fx_gain + cr_gain + (st_total_t212_gain if st_is_real else 0.0), 2)
     demo_gain = 0.0 if st_is_real else st_total_t212_gain
     total_cycles = fx_cycles + st_cycles + other_t212_cycles + cr_cycles
-    total_open_eur = round(fx_open + st_open + cp_open + ep_open + up_open + cr_open, 2)
-    total_unrealized = round(fx_unreal + st_unreal + cp_unreal + ep_unreal + up_unreal + cr_unreal, 2)
+    total_open_eur = round(fx_open + st_open + cp_open + ep_open + up_open + ch_open + che_open + cr_open, 2)
+    total_unrealized = round(fx_unreal + st_unreal + cp_unreal + ep_unreal + up_unreal + ch_unreal + che_unreal + cr_unreal, 2)
 
     history = []
     for r in hist_rows:
@@ -1162,8 +1179,8 @@ async def get_earnings_dashboard(
 
     # Build "since last changes" view (2026-12-22 18:35 CET = 17:35 UTC, when -1% loss + Trade/Crypto split went live)
     cutoff_utc = dt.datetime(2026, 12, 22, 17, 35, 0, tzinfo=dt.timezone.utc)
-    recent_sec_gain: Dict[str, float] = {"stocks": 0.0, "commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0, "crypto": 0.0}
-    recent_sec_cycles: Dict[str, int] = {"stocks": 0, "commodities": 0, "etfs": 0, "us_stocks": 0, "crypto": 0}
+    recent_sec_gain: Dict[str, float] = {"stocks": 0.0, "commodities": 0.0, "etfs": 0.0, "us_stocks": 0.0, "china": 0.0, "china_etfs": 0.0, "crypto": 0.0}
+    recent_sec_cycles: Dict[str, int] = {"stocks": 0, "commodities": 0, "etfs": 0, "us_stocks": 0, "china": 0, "china_etfs": 0, "crypto": 0}
     r_gross_gains = r_gross_losses = r_gains_price = r_gains_fees = r_losses_price = r_losses_fees = r_total_fees = 0.0
     r_win = r_loss = r_be = 0
     for r in all_rows:
@@ -1263,9 +1280,33 @@ async def get_earnings_dashboard(
                 "is_real": st_is_real,
                 "cycles": cat_hist_cycles["us_stocks"],
                 "realized_gain_eur": cat_hist_gain["us_stocks"],
-                "open_asset": _fmt_slots(up_slots, 2, use_name=True, empty_txt="Nessuna"),
+                "open_asset": _fmt_slots(up_slots, 5, use_name=True, empty_txt="Nessuna"),
                 "open_value_eur": up_open,
                 "unrealized_pnl_eur": up_unreal,
+                "auto_pilot": bool(sp.get("auto_trade_enabled")),
+            },
+            {
+                "key": "china",
+                "title": "Azioni Cina (Trading 212)",
+                "badge": "LIVE REALE" if st_is_real else "GUIDATA",
+                "is_real": st_is_real,
+                "cycles": cat_hist_cycles["china"],
+                "realized_gain_eur": cat_hist_gain["china"],
+                "open_asset": _fmt_slots(ch_slots, 5, use_name=True, empty_txt="Nessuna"),
+                "open_value_eur": ch_open,
+                "unrealized_pnl_eur": ch_unreal,
+                "auto_pilot": bool(sp.get("auto_trade_enabled")),
+            },
+            {
+                "key": "china_etfs",
+                "title": "ETF Cina (Trading 212)",
+                "badge": "LIVE REALE" if st_is_real else "GUIDATA",
+                "is_real": st_is_real,
+                "cycles": cat_hist_cycles["china_etfs"],
+                "realized_gain_eur": cat_hist_gain["china_etfs"],
+                "open_asset": _fmt_slots(che_slots, 5, use_name=True, empty_txt="Nessuna"),
+                "open_value_eur": che_open,
+                "unrealized_pnl_eur": che_unreal,
                 "auto_pilot": bool(sp.get("auto_trade_enabled")),
             },
             {
@@ -1292,12 +1333,12 @@ async def get_earnings_dashboard(
     ]
     hub_summary = {
         "trade": {
-            "realized_recent_eur": round(sum(recent_sec_gain[k] for k in ("stocks", "commodities", "etfs", "us_stocks")), 2),
-            "cycles_recent": sum(recent_sec_cycles[k] for k in ("stocks", "commodities", "etfs", "us_stocks")),
-            "open_value_eur": round(st_open + cp_open + ep_open + up_open, 2),
-            "unrealized_pnl_eur": round(st_unreal + cp_unreal + ep_unreal + up_unreal, 2),
+            "realized_recent_eur": round(sum(recent_sec_gain[k] for k in ("stocks", "commodities", "etfs", "us_stocks", "china", "china_etfs")), 2),
+            "cycles_recent": sum(recent_sec_cycles[k] for k in ("stocks", "commodities", "etfs", "us_stocks", "china", "china_etfs")),
+            "open_value_eur": round(st_open + cp_open + ep_open + up_open + ch_open + che_open, 2),
+            "unrealized_pnl_eur": round(st_unreal + cp_unreal + ep_unreal + up_unreal + ch_unreal + che_unreal, 2),
             "cash_eur": sp.get("t212_cash_eur"),
-            "open_slots": len(st_slots) + len(cp_slots) + len(ep_slots) + len(up_slots),
+            "open_slots": len(st_slots) + len(cp_slots) + len(ep_slots) + len(up_slots) + len(ch_slots) + len(che_slots),
         },
         "crypto": {
             "realized_recent_eur": round(recent_sec_gain["crypto"], 2),

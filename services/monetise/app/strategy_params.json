@@ -1,6 +1,6 @@
 {
   "t212": {
-    "target_lot_eur": 2.00,
+    "target_lot_eur": 4.00,
     "trail_drop_pct": 0.05,
     "universal_cent_drop_eur": 0.01,
     "min_green_pct": 0.07,
