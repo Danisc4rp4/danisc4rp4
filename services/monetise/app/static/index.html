@@ -651,10 +651,9 @@
     <!-- MODE TABS -->
     <div class="mode-tabs" role="tablist">
       <button id="tab-btn-earnings" type="button" class="mode-tab active" onclick="switchTab('earnings')">💰 Incassi</button>
-      <button id="tab-btn-stocks" type="button" class="mode-tab" onclick="switchTab('stocks')">📈 Azioni EU</button>
-      <button id="tab-btn-commodities" type="button" class="mode-tab" onclick="switchTab('commodities')">🥇 Materie Prime</button>
-      <button id="tab-btn-etfs" type="button" class="mode-tab" onclick="switchTab('etfs')">📊 ETF EUR</button>
-      <button id="tab-btn-us_stocks" type="button" class="mode-tab" onclick="switchTab('us_stocks')">🇺🇸 Azioni USA</button>
+      <button id="tab-btn-eu" type="button" class="mode-tab" onclick="switchTab('eu')">🇪🇺 EU</button>
+      <button id="tab-btn-usa" type="button" class="mode-tab" onclick="switchTab('usa')">🇺🇸 USA</button>
+      <button id="tab-btn-china" type="button" class="mode-tab" onclick="switchTab('china')">🇨🇳 Cina</button>
       <button id="tab-btn-btc" type="button" class="mode-tab" onclick="switchTab('btc')">🪙 Cripto</button>
       <button id="tab-btn-gemma" type="button" class="mode-tab" onclick="switchTab('gemma')">🧠 Mente di Gemma</button>
     </div>
@@ -1004,10 +1003,10 @@
       </details>
     </div>
 
-    <!-- ==================== TABS 4-6: US STOCKS, COMMODITIES, ETFS (TRADING 212 LIVE) ==================== -->
-    <div id="tab-us_stocks" class="tab-pane"></div>
-    <div id="tab-commodities" class="tab-pane"></div>
-    <div id="tab-etfs" class="tab-pane"></div>
+    <!-- ==================== TABS 4-6: GEOGRAPHIC TRADE TABS (EU, USA, CHINA) ==================== -->
+    <div id="tab-eu" class="tab-pane"></div>
+    <div id="tab-usa" class="tab-pane"></div>
+    <div id="tab-china" class="tab-pane"></div>
     <div id="tab-gemma" class="tab-pane"></div>
   </main>
 
@@ -1172,10 +1171,6 @@
       const setTxt = (id, key) => { const el = document.getElementById(id); if (el) el.textContent = t(key); };
       setTxt("tab-btn-earnings", "tab_earnings");
       setTxt("tab-btn-fx", "tab_fx");
-      setTxt("tab-btn-stocks", "tab_stocks");
-      setTxt("tab-btn-commodities", "tab_commodities");
-      setTxt("tab-btn-etfs", "tab_etfs");
-      setTxt("tab-btn-us_stocks", "tab_us_stocks");
       setTxt("tab-btn-btc", "tab_btc");
       const kpiLabels = document.querySelectorAll("#tab-earnings .kpi-label");
       if (kpiLabels.length >= 5) {
@@ -1206,11 +1201,15 @@
     }
 
     function switchTab(tab) {
-      const valid = ["earnings", "stocks", "us_stocks", "commodities", "etfs", "btc", "gemma"];
-      activeTab = valid.includes(tab) ? tab : "earnings";
+      const valid = ["earnings", "eu", "usa", "china", "btc", "gemma"];
+      const legacyMap = { stocks: "eu", commodities: "eu", etfs: "eu", us_stocks: "usa" };
+      const mapped = legacyMap[tab] || tab;
+      activeTab = valid.includes(mapped) ? mapped : "earnings";
       localStorage.setItem("monetise_active_tab", activeTab);
-      const fxPane = document.getElementById("tab-fx");
-      if (fxPane) fxPane.classList.remove("active");
+      for (const oldId of ["tab-fx", "tab-stocks"]) {
+        const el = document.getElementById(oldId);
+        if (el) el.classList.remove("active");
+      }
       for (const k of valid) {
         const pane = document.getElementById("tab-" + k);
         const btn = document.getElementById("tab-btn-" + k);
@@ -1698,9 +1697,19 @@
       }
       if ((activeProfile === "all" || activeProfile === "trade") && data.stock_plan && Object.keys(data.stock_plan).length) {
         renderStockPlan(data.stock_plan);
-        renderExtraT212Tab("tab-us_stocks", data.us_stocks_plan, "🇺🇸", "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Trailing TP · 2 Slot");
-        renderExtraT212Tab("tab-commodities", data.commodities_plan, "🥇", "Materie Prime ETC EUR (Oro, Argento, Rame, Petrolio) · Fee €0.00 · Trailing TP · 2 Slot");
-        renderExtraT212Tab("tab-etfs", data.etfs_plan, "📊", "ETF Indici & Settori EUR (S&P 500, Nasdaq, AI, Difesa) · Fee €0.00 · Trailing TP · 2 Slot");
+        const rb = data.region_budgets || {};
+        renderRegionTab("tab-eu", "🇪🇺", "Europa", rb.eu, [
+          { plan: data.stock_plan, icon: "📈", subtitle: "Azioni Europee EUR (09:00–17:30 CET) · Fee €0.00 · Lotti fino a €4.00" },
+          { plan: data.commodities_plan, icon: "🥇", subtitle: "Materie Prime ETC EUR (Oro, Argento, Rame, Petrolio) · Fee €0.00" },
+          { plan: data.etfs_plan, icon: "📊", subtitle: "ETF Indici & Settori EUR (S&P 500, Nasdaq, AI, Difesa) · Fee €0.00" },
+        ]);
+        renderRegionTab("tab-usa", "🇺🇸", "USA", rb.usa, [
+          { plan: data.us_stocks_plan, icon: "🇺🇸", subtitle: "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Lotti fino a €4.00" },
+        ]);
+        renderRegionTab("tab-china", "🇨🇳", "Cina", rb.china, [
+          { plan: data.china_plan, icon: "📈", subtitle: "Azioni Cina ADR (NYSE/NASDAQ · 15:30–22:00 CET) · FX 0.15% incluso nel target" },
+          { plan: data.china_etfs_plan, icon: "📊", subtitle: "ETF Cina EUR (MSCI China, CSI 300 · 09:00–17:30 CET) · Fee €0.00" },
+        ]);
       }
       if ((activeProfile === "all" || activeProfile === "crypto") && data.btc_plan && Object.keys(data.btc_plan).length) {
         renderBtcPlan(data.btc_plan);
@@ -1737,13 +1746,13 @@
       const brandEl = document.getElementById("brand-title");
       const linksEl = document.getElementById("profile-nav-links");
       const hiddenByProfile = {
-        hub: ["stocks", "commodities", "etfs", "us_stocks", "btc"],
+        hub: ["eu", "usa", "china", "btc"],
         trade: ["btc"],
-        crypto: ["stocks", "commodities", "etfs", "us_stocks"],
+        crypto: ["eu", "usa", "china"],
         all: [],
       };
       const hidden = hiddenByProfile[prof] || [];
-      ["stocks", "commodities", "etfs", "us_stocks", "btc"].forEach((t) => {
+      ["eu", "usa", "china", "btc"].forEach((t) => {
         const btn = document.getElementById(`tab-btn-${t}`);
         if (btn) btn.style.display = hidden.includes(t) ? "none" : "";
       });
@@ -1788,7 +1797,7 @@
                 <strong style="font-size:1.05rem;color:#7dd3fc">📈 Monetise Trade</strong>
                 <span class="pill live">Trading 212 · 0% fee</span>
               </div>
-              <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">Azioni EU, Azioni USA, ETF EUR, Materie Prime</div>
+              <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">EU (40%) · USA (40%) · Cina (20%) · Lotti fino a €4.00</div>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:0.75rem">
                 <div><div style="font-size:0.7rem;color:var(--muted)">Incasso</div><strong class="mono ${t.realized_recent_eur >= 0 ? "pos" : "neg"}">${fmtS(t.realized_recent_eur)}</strong></div>
                 <div><div style="font-size:0.7rem;color:var(--muted)">Aperti (${t.open_slots || 0})</div><strong class="mono">€${Number(t.open_value_eur || 0).toFixed(3)}</strong></div>
@@ -1896,8 +1905,8 @@
       unEl.textContent = `Non realizzato: ${fmtSigned(e.total_unrealized_pnl_eur)}`;
       unEl.className = "kpi-sub " + (e.total_unrealized_pnl_eur > 0 ? "pos" : (e.total_unrealized_pnl_eur < 0 ? "neg" : ""));
 
-      const iconMap = { crypto: "🪙", stocks: "📈", us_stocks: "🇺🇸", commodities: "🥇", etfs: "📊", fx: "💱" };
-      const shortTitleMap = { crypto: "Cripto", stocks: "Azioni EU", us_stocks: "Azioni USA", commodities: "Materie Prime", etfs: "ETF EUR" };
+      const iconMap = { crypto: "🪙", stocks: "📈", us_stocks: "🇺🇸", commodities: "🥇", etfs: "📊", china: "🇨🇳", china_etfs: "🇨🇳", fx: "💱" };
+      const shortTitleMap = { crypto: "Cripto", stocks: "Azioni EU", us_stocks: "Azioni USA", commodities: "Materie Prime", etfs: "ETF EUR", china: "Azioni Cina", china_etfs: "ETF Cina" };
       document.getElementById("earn-sections-grid").innerHTML = (e.sections || []).map((s) => `
         <div class="sec-card">
           <div class="sec-card-top">
@@ -2407,7 +2416,7 @@
 
       const cat = String(s.category || "crypto");
       const isCrypto = cat === "crypto";
-      const isUs = cat === "us_stocks";
+      const isUs = cat === "us_stocks" || cat === "china";
       const buyFee = isCrypto
         ? Number((startE * 0.0040).toFixed(3))
         : (isUs ? Number((startE * 0.0015).toFixed(3)) : 0);
@@ -2622,13 +2631,39 @@
       }
     }
 
-    function renderExtraT212Tab(paneId, plan, icon, subtitle) {
-      const pane = document.getElementById(paneId);
-      if (!pane || !plan) return;
+    function renderRegionBudgetBanner(regBudget, icon, regionName) {
+      if (!regBudget || !regBudget.cap_eur) return "";
+      const pct = Number(regBudget.pct || 0);
+      const inv = Number(regBudget.invested_eur || 0);
+      const cap = Number(regBudget.cap_eur || 0);
+      const rem = Number(regBudget.remaining_eur || 0);
+      const usedPct = Math.min(100, Math.max(0, Number(regBudget.used_pct || 0)));
+      const barCol = usedPct >= 95 ? "#f59e0b" : "#38bdf8";
+      return `
+        <section class="card" style="padding:0.85rem 1.05rem;margin-bottom:1rem;background:linear-gradient(135deg,rgba(14,165,233,0.08),rgba(15,23,42,0.75))">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.65rem;flex-wrap:wrap;margin-bottom:0.45rem">
+            <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
+              <strong style="font-size:0.95rem">${icon} Budget ${regionName} (${pct}%)</strong>
+              <span class="mono" style="font-size:0.78rem;color:var(--muted)">${regBudget.open_slots || 0} lotti aperti</span>
+            </div>
+            <div class="mono" style="font-size:0.82rem;display:flex;gap:0.75rem;flex-wrap:wrap">
+              <span>Investiti <strong>€${inv.toFixed(3)}</strong> / €${cap.toFixed(3)}</span>
+              <span style="color:${rem >= 1.05 ? "#6ee7b7" : "var(--amber)"}">Disponibili <strong>€${rem.toFixed(3)}</strong></span>
+            </div>
+          </div>
+          <div style="height:7px;border-radius:99px;background:rgba(255,255,255,0.07);overflow:hidden">
+            <div style="height:100%;width:${usedPct}%;background:${barCol};border-radius:99px;transition:width .3s ease"></div>
+          </div>
+        </section>`;
+    }
+
+    function renderT212SectionHtml(plan, icon, subtitle) {
+      if (!plan) return "";
       const isAction = plan.action_status === "ACTION_NOW";
       const slots = plan.slots || [];
       const parked = plan.parked_slots || [];
       const maxSlots = plan.max_slots || 5;
+      const ruleTxt = `Perdita −${activeStrategyRules.loss_stop_pct}% · Guadagno −${activeStrategyRules.profit_trail_gain_pct}% · Automatico`;
       const stepsHtml = (plan.steps || []).map((st) => {
         const badgeCls = st.status === "DONE" ? "done" : (st.status === "ACTION_NOW" ? "live" : "wait");
         const badgeTxt = st.status === "DONE" ? "✅ FATTO" : (st.status === "ACTION_NOW" ? "👉 FAI ORA" : (st.status === "WAITING" ? "⏳ IN ATTESA" : "🔒 LIBERO"));
@@ -2644,15 +2679,6 @@
           </div>`;
       }).join("");
 
-      const activeCards = slots.map(renderUniformSlotCard).join("");
-
-      const parkedHtml = parked.length
-        ? `<div style="grid-column:1/-1;margin-top:0.35rem;padding:0.6rem 0.85rem;border-radius:10px;background:rgba(148,163,184,0.08);border:1px dashed var(--border);font-size:0.8rem;color:var(--muted)">
-            📦 <strong>Tornati nel mucchio</strong> (in portafoglio, rientrano appena tornano a salire):
-            ${parked.map((p) => `<span class="mono" style="margin-left:0.45rem;color:var(--text)">${p.name} (${Number(p.pnl_pct||0).toFixed(2)}%)</span>`).join(" · ")}
-          </div>`
-        : "";
-
       const rowsHtml = (plan.stocks || []).map((s) => `
         <tr>
           <td><strong>${s.name}</strong> <span class="mono" style="color:var(--muted);font-size:0.78rem">${s.symbol}</span> ${s.is_dip ? '<span class="pill live" style="margin-left:0.3rem;padding:0.1rem 0.45rem;font-size:0.66rem">VERDE</span>' : ''}${s.news_score ? `<span class="pill ${s.news_score > 0 ? "live" : "wait"}" title="${(s.news_reason||"").replace(/"/g, "&quot;")}" style="margin-left:0.3rem;padding:0.1rem 0.45rem;font-size:0.66rem">📰 ${s.news_score > 0 ? "+" : ""}${Number(s.news_score).toFixed(0)}</span>` : ""}</td>
@@ -2663,51 +2689,61 @@
           <td class="mono">${s.percentile_90d}%</td>
         </tr>`).join("");
 
-      pane.innerHTML = `
-        <div class="info-note" style="border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.09)">
-          ${icon} <strong>${plan.category_label || ""} — Trading 212 LIVE Auto-Pilot:</strong> ${subtitle}
-        </div>
-        <section class="card hero-move ${isAction ? "state-action" : "state-wait"}">
-          <div class="hero-eyebrow">
-            <span class="pill ${isAction ? "live" : "wait"}"><span class="dot"></span> ${isAction ? "🟢 SEGNALE ATTIVO" : "⏳ MONITORAGGIO LIVE"}</span>
-            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trading 212 LIVE · Auto-Pilot ${plan.auto_trade_enabled ? "ON" : "OFF"}</span>
+      return `
+        <div style="margin-bottom:1.25rem">
+          <div class="info-note tech-only" style="border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.09)">
+            ${icon} <strong>${plan.category_label || ""} — Trading 212 LIVE Auto-Pilot:</strong> ${subtitle}
           </div>
-          ${plan.cash_warning ? `<div class="recalc-banner" style="display:block">${plan.cash_warning}</div>` : ""}
-          <h1 class="hero-title">${plan.headline}</h1>
-          <p class="hero-sub">${plan.subheadline}</p>
-          <div class="hero-footer">
-            <div class="mini-stats">
-              <div class="mini-stat"><span>Slot Attivi</span><strong class="mono">${slots.length}/${maxSlots}</strong></div>
-              <div class="mini-stat"><span>Valore Live</span><strong class="mono">€${Number(plan.current_value_eur||0).toFixed(2)}</strong></div>
-              <div class="mini-stat"><span>Strumenti</span><strong class="mono">${(plan.stocks||[]).length}</strong></div>
+          <section class="card hero-move tech-only ${isAction ? "state-action" : "state-wait"}">
+            <div class="hero-eyebrow">
+              <span class="pill ${isAction ? "live" : "wait"}"><span class="dot"></span> ${isAction ? "🟢 SEGNALE ATTIVO" : "⏳ MONITORAGGIO LIVE"}</span>
+              <span class="mono" style="font-size:0.76rem;color:var(--muted)">Trading 212 LIVE · Auto-Pilot ${plan.auto_trade_enabled ? "ON" : "OFF"}</span>
             </div>
-            <button type="button" class="btn" onclick="refreshStocksNow()">↻ Aggiorna Trading 212</button>
-          </div>
-        </section>
-        <section class="card">
-          <div class="steps-header" style="margin-bottom:0.75rem">
-            <h2>${renderUnifiedSlotsTitle(slots, maxSlots, plan.category_label)}</h2>
-            <span class="mono rule-badge" style="font-size:0.76rem;color:var(--muted)">Perdita −1% · Guadagno −20% · Automatico</span>
-          </div>
-          ${plan.cash_warning ? `<div class="simple-only"><div class="recalc-banner" style="display:block;margin-bottom:0.85rem">${plan.cash_warning}</div></div>` : ""}
-          <div class="sec-grid" style="margin-bottom:0">${renderUnifiedSlotsContent(slots, parked)}</div>
-        </section>
-        <section class="card tech-only">
-          <div class="steps-header">
-            <h2>🗺️ Prospetto ${plan.category_label}</h2>
-            <span class="mono" style="font-size:0.76rem;color:var(--muted)">Solo rimbalzo verde ≥ +0.10%</span>
-          </div>
-          <div class="steps-list">${stepsHtml}</div>
-        </section>
-        <details class="advanced-box">
-          <summary>${icon} Mostra tutti i ${(plan.stocks||[]).length} strumenti monitorati (${plan.category_label})</summary>
-          <div style="overflow-x:auto">
-            <table>
-              <thead><tr><th>Strumento</th><th>Prezzo EUR</th><th>Oggi</th><th>Target ≥ €1.01</th><th>Toccato 90g</th><th>Posizione 90g</th></tr></thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-          </div>
-        </details>`;
+            ${plan.cash_warning ? `<div class="recalc-banner" style="display:block">${plan.cash_warning}</div>` : ""}
+            <h1 class="hero-title">${plan.headline}</h1>
+            <p class="hero-sub">${plan.subheadline}</p>
+            <div class="hero-footer">
+              <div class="mini-stats">
+                <div class="mini-stat"><span>Slot Attivi</span><strong class="mono">${slots.length}/${maxSlots}</strong></div>
+                <div class="mini-stat"><span>Valore Live</span><strong class="mono">€${Number(plan.current_value_eur||0).toFixed(3)}</strong></div>
+                <div class="mini-stat"><span>Strumenti</span><strong class="mono">${(plan.stocks||[]).length}</strong></div>
+              </div>
+              <button type="button" class="btn" onclick="refreshStocksNow()">↻ Aggiorna Trading 212</button>
+            </div>
+          </section>
+          <section class="card">
+            <div class="steps-header" style="margin-bottom:0.75rem">
+              <h2>${icon} ${renderUnifiedSlotsTitle(slots, maxSlots, plan.category_label)}</h2>
+              <span class="mono rule-badge" style="font-size:0.76rem;color:var(--muted)">${ruleTxt}</span>
+            </div>
+            ${plan.cash_warning ? `<div class="simple-only"><div class="recalc-banner" style="display:block;margin-bottom:0.85rem">${plan.cash_warning}</div></div>` : ""}
+            <div class="sec-grid" style="margin-bottom:0">${renderUnifiedSlotsContent(slots, parked)}</div>
+          </section>
+          <section class="card tech-only">
+            <div class="steps-header">
+              <h2>🗺️ Prospetto ${plan.category_label}</h2>
+              <span class="mono" style="font-size:0.76rem;color:var(--muted)">Solo rimbalzo verde ≥ +0.10%</span>
+            </div>
+            <div class="steps-list">${stepsHtml}</div>
+          </section>
+          <details class="advanced-box">
+            <summary>${icon} Mostra tutti i ${(plan.stocks||[]).length} strumenti monitorati (${plan.category_label})</summary>
+            <div style="overflow-x:auto">
+              <table>
+                <thead><tr><th>Strumento</th><th>Prezzo EUR</th><th>Oggi</th><th>Target ≥ €1.01</th><th>Toccato 90g</th><th>Posizione 90g</th></tr></thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </details>
+        </div>`;
+    }
+
+    function renderRegionTab(paneId, icon, regionName, regBudget, sections) {
+      const pane = document.getElementById(paneId);
+      if (!pane) return;
+      const bannerHtml = renderRegionBudgetBanner(regBudget, icon, regionName);
+      const secHtml = (sections || []).map((s) => renderT212SectionHtml(s.plan, s.icon, s.subtitle)).join("");
+      pane.innerHTML = bannerHtml + secHtml;
     }
 
     let gemmaThinking = false;
@@ -2726,6 +2762,8 @@
         stocks: "Azioni EU",
         us_stocks: "Azioni USA",
         commodities: "Materie Prime",
+        china: "Azioni Cina",
+        china_etfs: "ETF Cina",
         crypto: "Cripto",
         fx: "Valute",
         all: "Tutto il portafoglio",
@@ -2742,6 +2780,8 @@
           latestState.commodities_plan && latestState.commodities_plan.stocks,
           latestState.etfs_plan && latestState.etfs_plan.stocks,
           latestState.us_stocks_plan && latestState.us_stocks_plan.stocks,
+          latestState.china_plan && latestState.china_plan.stocks,
+          latestState.china_etfs_plan && latestState.china_etfs_plan.stocks,
           latestState.btc_plan && latestState.btc_plan.coins,
         ];
         for (const arr of lists) {

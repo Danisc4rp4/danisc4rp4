@@ -90,11 +90,14 @@ ETFS_UNIVERSE: List[Dict[str, str]] = [
     {"symbol": "INRG.MI", "t212": "IQQHd_EQ", "name": "Energia Pulita", "exchange": "Francoforte", "sector": "Energia"},
     {"symbol": "EXSA.DE", "t212": "EXSAd_EQ", "name": "STOXX Europe 600", "exchange": "Francoforte", "sector": "Europa"},
     {"symbol": "WTAI.MI", "t212": "WTAIm_EQ", "name": "Intelligenza Artificiale", "exchange": "Milano", "sector": "AI"},
-    # Cina & Asia (EUR · 0% cambio)
-    {"symbol": "ICGA.DE", "t212": "ICGAd_EQ", "name": "Cina (MSCI China)", "exchange": "Francoforte", "sector": "Cina"},
-    {"symbol": "XCHA.DE", "t212": "XCHAd_EQ", "name": "Cina CSI 300", "exchange": "Francoforte", "sector": "Cina"},
+    # Asia non-Cina (EUR · 0% cambio)
     {"symbol": "QDV5.DE", "t212": "QDV5d_EQ", "name": "India (MSCI India)", "exchange": "Francoforte", "sector": "Asia"},
     {"symbol": "XDJP.DE", "t212": "XDJPd_EQ", "name": "Giappone (Nikkei 225)", "exchange": "Francoforte", "sector": "Asia"},
+]
+
+CHINA_ETFS_UNIVERSE: List[Dict[str, str]] = [
+    {"symbol": "ICGA.DE", "t212": "ICGAd_EQ", "name": "Cina (MSCI China)", "exchange": "Francoforte", "sector": "Cina"},
+    {"symbol": "XCHA.DE", "t212": "XCHAd_EQ", "name": "Cina CSI 300", "exchange": "Francoforte", "sector": "Cina"},
 ]
 
 US_STOCKS_UNIVERSE: List[Dict[str, str]] = [
@@ -114,7 +117,10 @@ US_STOCKS_UNIVERSE: List[Dict[str, str]] = [
     {"symbol": "DIS", "t212": "DIS_US_EQ", "name": "Disney", "exchange": "NYSE", "sector": "Media"},
     {"symbol": "F", "t212": "F_US_EQ", "name": "Ford", "exchange": "NYSE", "sector": "Auto"},
     {"symbol": "BAC", "t212": "BAC_US_EQ", "name": "Bank of America", "exchange": "NYSE", "sector": "Banche"},
-    # ADR Cina (NYSE / NASDAQ)
+]
+
+CHINA_STOCKS_UNIVERSE: List[Dict[str, str]] = [
+    # ADR Cina (NYSE / NASDAQ · USD · 15:30–22:00 CET)
     {"symbol": "BABA", "t212": "BABA_US_EQ", "name": "Alibaba", "exchange": "NYSE", "sector": "Cina/Tech"},
     {"symbol": "PDD", "t212": "PDD_US_EQ", "name": "PDD / Temu", "exchange": "NASDAQ", "sector": "Cina/Tech"},
     {"symbol": "JD", "t212": "JD_US_EQ", "name": "JD.com", "exchange": "NASDAQ", "sector": "Cina/Tech"},
@@ -131,18 +137,36 @@ for _item in COMMODITIES_UNIVERSE:
 for _item in ETFS_UNIVERSE:
     _item.setdefault("category", "etfs")
     _item.setdefault("currency", "EUR")
+for _item in CHINA_ETFS_UNIVERSE:
+    _item.setdefault("category", "china_etfs")
+    _item.setdefault("currency", "EUR")
 for _item in US_STOCKS_UNIVERSE:
     _item.setdefault("category", "us_stocks")
     _item.setdefault("currency", "USD")
+for _item in CHINA_STOCKS_UNIVERSE:
+    _item.setdefault("category", "china")
+    _item.setdefault("currency", "USD")
 
 ALL_T212_UNIVERSE: List[Dict[str, str]] = (
-    STOCK_UNIVERSE + COMMODITIES_UNIVERSE + ETFS_UNIVERSE + US_STOCKS_UNIVERSE
+    STOCK_UNIVERSE
+    + COMMODITIES_UNIVERSE
+    + ETFS_UNIVERSE
+    + CHINA_ETFS_UNIVERSE
+    + US_STOCKS_UNIVERSE
+    + CHINA_STOCKS_UNIVERSE
 )
 STOCK_MAP: Dict[str, Dict[str, str]] = {s["symbol"]: s for s in ALL_T212_UNIVERSE}
+
+REGION_BUDGET_PCT: Dict[str, float] = {
+    "eu": 0.40,
+    "usa": 0.40,
+    "china": 0.20,
+}
 
 T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     "stocks": {
         "label": "Azioni EU",
+        "region": "eu",
         "max_slots": 5,
         "max_total_slots": 5,
         "park_pct": 1.0,
@@ -151,6 +175,7 @@ T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     },
     "commodities": {
         "label": "Materie Prime (ETC EUR)",
+        "region": "eu",
         "max_slots": 5,
         "max_total_slots": 5,
         "park_pct": 1.0,
@@ -159,6 +184,7 @@ T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     },
     "etfs": {
         "label": "ETF EUR",
+        "region": "eu",
         "max_slots": 5,
         "max_total_slots": 5,
         "park_pct": 1.0,
@@ -167,11 +193,30 @@ T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     },
     "us_stocks": {
         "label": "Azioni USA (15:30–22:00)",
+        "region": "usa",
         "max_slots": 5,
         "max_total_slots": 5,
         "park_pct": 1.0,
         "fx_fee_pct": 0.15,
         "qty_prec": 4,
+    },
+    "china": {
+        "label": "Azioni Cina (ADR · 15:30–22:00)",
+        "region": "china",
+        "max_slots": 5,
+        "max_total_slots": 5,
+        "park_pct": 1.0,
+        "fx_fee_pct": 0.15,
+        "qty_prec": 4,
+    },
+    "china_etfs": {
+        "label": "ETF Cina (EUR · 09:00–17:30)",
+        "region": "china",
+        "max_slots": 5,
+        "max_total_slots": 5,
+        "park_pct": 1.0,
+        "fx_fee_pct": 0.0,
+        "qty_prec": 2,
     },
 }
 
@@ -229,10 +274,47 @@ def is_market_open(category: str, now_rome: dt.datetime | None = None) -> bool:
     if now.weekday() >= 5:  # Saturday / Sunday
         return False
     hm = now.hour * 60 + now.minute
-    if category == "us_stocks":
+    if category in ("us_stocks", "china"):
         return (15 * 60 + 30) <= hm < (22 * 60)
     # EU exchanges (Milano, Xetra, Parigi, Amsterdam): 09:00 - 17:30 CET/CEST
     return (9 * 60) <= hm < (17 * 60 + 30)
+
+
+def compute_region_budgets(
+    live_slots: List[Dict[str, Any]],
+    total_eur: float | None = None,
+    cash_eur: float | None = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Compute dynamic 40% EU / 40% USA / 20% China budget caps on total Trading 212 equity."""
+    invested_by_reg: Dict[str, float] = {"eu": 0.0, "usa": 0.0, "china": 0.0}
+    slots_by_reg: Dict[str, int] = {"eu": 0, "usa": 0, "china": 0}
+    for s in live_slots:
+        cat = str(s.get("category") or "stocks")
+        reg = str(T212_CATEGORIES.get(cat, T212_CATEGORIES["stocks"]).get("region", "eu"))
+        invested_by_reg[reg] = invested_by_reg.get(reg, 0.0) + float(s.get("start_eur") or 0.0)
+        slots_by_reg[reg] = slots_by_reg.get(reg, 0) + 1
+    total_invested = sum(invested_by_reg.values())
+    if total_eur is not None and float(total_eur) > 0:
+        equity = float(total_eur)
+    else:
+        equity = float(cash_eur or 0.0) + total_invested
+    out: Dict[str, Dict[str, Any]] = {}
+    for reg, pct_frac in REGION_BUDGET_PCT.items():
+        cap = round(equity * pct_frac, 3)
+        inv = round(invested_by_reg.get(reg, 0.0), 3)
+        rem = round(max(0.0, cap - inv), 3)
+        used_pct = round(min(100.0, (inv / cap) * 100.0), 1) if cap > 0 else 0.0
+        out[reg] = {
+            "region": reg,
+            "pct": int(round(pct_frac * 100)),
+            "equity_eur": round(equity, 3),
+            "cap_eur": cap,
+            "invested_eur": inv,
+            "remaining_eur": rem,
+            "used_pct": used_pct,
+            "open_slots": slots_by_reg.get(reg, 0),
+        }
+    return out
 
 
 def get_market_hours_summary(now_rome: dt.datetime | None = None) -> Dict[str, Any]:
@@ -1184,23 +1266,29 @@ async def get_t212_category_plans(pool: asyncpg.Pool, lot_eur: float) -> Dict[st
         }
     out: Dict[str, Dict[str, Any]] = {}
     t212_cash = stock_market_state.get("t212_cash_eur")
+    t212_total = stock_market_state.get("t212_total_eur")
     t212_conn = bool(stock_market_state.get("t212_connected"))
-    for cat in ("stocks", "commodities", "etfs", "us_stocks"):
+    region_budgets = compute_region_budgets(_build_live_slots(), t212_total, t212_cash)
+    for cat in ("stocks", "commodities", "etfs", "us_stocks", "china", "china_etfs"):
         p = build_stock_guided_plan(lot_eur=lot_eur, mission=mission, category=cat)
+        reg = str(T212_CATEGORIES[cat].get("region", "eu"))
+        p["region"] = reg
+        p["region_budget"] = region_budgets[reg]
         p["auto_trade_enabled"] = auto_enabled
         p["t212_cash_eur"] = t212_cash
-        p["t212_total_eur"] = stock_market_state.get("t212_total_eur")
+        p["t212_total_eur"] = t212_total
         p["last_order_error"] = stock_market_state.get("last_order_error", "")
         open_cnt = len(p.get("slots") or [])
         max_s = int(p.get("max_slots") or 5)
         if t212_conn and t212_cash is not None and open_cnt < max_s and float(t212_cash) < 1.20:
             p["cash_warning"] = (
-                f"💳 In attesa di liquidità EUR su Trading 212: €{float(t212_cash):.2f} disponibili "
-                f"(minimo prossimo ordine €1.20). Riparte in automatico appena chiude un lotto."
+                f"💳 In attesa di liquidità EUR su Trading 212: €{float(t212_cash):.3f} disponibili "
+                f"(minimo prossimo ordine €1.200). Riparte in automatico appena chiude un lotto."
             )
         else:
             p["cash_warning"] = ""
         out[cat] = p
+    out["_region_budgets"] = region_budgets
     return out
 
 
@@ -1322,18 +1410,21 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
                 continue
             return {"executed": False, "error": res.get("error", "Errore vendita")}
 
-    # 2. Multi-category Auto-Pilot across US Stocks (15:30-22:00), Commodities, ETFs, and EU Stocks!
+    # 2. Multi-category Auto-Pilot with 40% EU / 40% USA / 20% China regional budget caps!
     cash = stock_market_state.get("t212_cash_eur")
     if cash is not None and cash < 1.20:
         return {"executed": False, "reason": "Cash insufficiente per nuovo slot"}
 
+    region_budgets = compute_region_budgets(live_slots, stock_market_state.get("t212_total_eur"), cash)
     entries_by_sym: Dict[str, List[float]] = {}
     for s in live_slots:
         entries_by_sym.setdefault(s["symbol"], []).append(float(s["entry_price"]))
-    for cat in ("us_stocks", "commodities", "etfs", "stocks"):
+    for cat in ("us_stocks", "china", "china_etfs", "commodities", "etfs", "stocks"):
         if not is_market_open(cat):
             continue
         cat_cfg = T212_CATEGORIES[cat]
+        reg = str(cat_cfg.get("region", "eu"))
+        reg_rem = float(region_budgets.get(reg, {}).get("remaining_eur", 0.0))
         cat_slots = [s for s in live_slots if s.get("category", "stocks") == cat]
         cands = _score_buy_candidates(lot_eur, existing_entries=entries_by_sym, category=cat)
         dip_cands = [c for c in cands if c["is_dip"]]
@@ -1402,10 +1493,13 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
             continue
         if not dip_cands:
             continue
+        if reg_rem < 1.05:
+            continue
         qty_prec = int(cat_cfg["qty_prec"])
         factor = 10 ** qty_prec
         t2_lot = load_strategy_params()["t212"]["target_lot_eur"]
-        max_cap = min(MAX_STOCK_ORDER_EUR, float(cash) - 0.05) if cash is not None else MAX_STOCK_ORDER_EUR
+        cash_cap = (float(cash) - 0.05) if cash is not None else MAX_STOCK_ORDER_EUR
+        max_cap = min(MAX_STOCK_ORDER_EUR, cash_cap, reg_rem)
         lot = min(max_cap, max(1.05, round(max(float(lot_eur), t2_lot), 2)))
 
         # Pre-filter to strictly affordable & officially verified T212 candidates

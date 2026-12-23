@@ -260,6 +260,8 @@ async def metrics():
             ("commodities", snap.get("commodities_plan") or {}),
             ("etfs", snap.get("etfs_plan") or {}),
             ("us_stocks", snap.get("us_stocks_plan") or {}),
+            ("china", snap.get("china_plan") or {}),
+            ("china_etfs", snap.get("china_etfs_plan") or {}),
             ("crypto", snap.get("btc_plan") or {}),
         ]
         for sec_key, pl in plan_map:
