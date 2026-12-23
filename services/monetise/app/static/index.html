@@ -1569,35 +1569,46 @@
       const cnEtfOpen = mh.china_etf_open !== undefined ? Boolean(mh.china_etf_open) : euOpen;
       const cnAdrOpen = mh.china_adr_open !== undefined ? Boolean(mh.china_adr_open) : usOpen;
       const cnOpen = mh.china_open !== undefined ? Boolean(mh.china_open) : (cnEtfOpen || cnAdrOpen);
+      const euReason = mh.eu_reason ? ` · ${mh.eu_reason}` : "";
+      const usReason = mh.us_reason ? ` · ${mh.us_reason}` : "";
+      const usClose = mh.us_close_time || "22:00";
+      const dayTag = mh.day_type ? ` · ${mh.day_type}` : "";
+
+      const euTxt = `🇪🇺 Europa · Lun–Ven 09:00–17:30 · festivi chiusa (${euOpen ? "Aperta" : "Chiusa"}${euReason})`;
+      const usTxt = `🇺🇸 USA · Lun–Ven 15:30–${usClose} · festivi chiusa (${usOpen ? "Aperta" : "Chiusa"}${usReason})`;
+      const cnEtfTxt = `🇨🇳 ETF Cina (EUR) · Lun–Ven 09:00–17:30 · festivi chiusa (${cnEtfOpen ? "Aperta" : "Chiusa"}${euReason})`;
+      const cnAdrTxt = `🇨🇳 Azioni Cina (ADR) · Lun–Ven 15:30–${usClose} · festivi chiusa (${cnAdrOpen ? "Aperta" : "Chiusa"}${usReason})`;
+      const cnAllTxt = `🇨🇳 Cina · Lun–Ven 09:00–${usClose} · festivi chiusa (${cnOpen ? "Aperta" : "Chiusa"})`;
+      const crTxt = `🪙 Cripto · 24/7 · feriali e festivi (Aperta)`;
 
       const pills = [];
       if (activeTab === "eu") {
-        pills.push(pill(euOpen, "🇪🇺 Europa · 09:00–17:30 " + (euOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(euOpen, euTxt));
       } else if (activeTab === "usa") {
-        pills.push(pill(usOpen, "🇺🇸 USA · 15:30–22:00 " + (usOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(usOpen, usTxt));
       } else if (activeTab === "china") {
-        pills.push(pill(cnEtfOpen, "🇨🇳 ETF Cina (EUR) · 09:00–17:30 " + (cnEtfOpen ? "(Aperta)" : "(Chiusa)")));
-        pills.push(pill(cnAdrOpen, "🇨🇳 Azioni Cina (ADR) · 15:30–22:00 " + (cnAdrOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(cnEtfOpen, cnEtfTxt));
+        pills.push(pill(cnAdrOpen, cnAdrTxt));
       } else if (activeTab === "btc") {
-        pills.push(pill(true, "🪙 Cripto · 24/7 (Aperta)"));
+        pills.push(pill(true, crTxt));
       } else if (activeProfile === "crypto") {
-        pills.push(pill(true, "🪙 Cripto · 24/7 (Aperta)"));
+        pills.push(pill(true, crTxt));
       } else if (activeProfile === "trade") {
-        pills.push(pill(euOpen, "🇪🇺 Europa · 09:00–17:30 " + (euOpen ? "(Aperta)" : "(Chiusa)")));
-        pills.push(pill(usOpen, "🇺🇸 USA · 15:30–22:00 " + (usOpen ? "(Aperta)" : "(Chiusa)")));
-        pills.push(pill(cnOpen, "🇨🇳 Cina · 09:00–22:00 " + (cnOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(euOpen, euTxt));
+        pills.push(pill(usOpen, usTxt));
+        pills.push(pill(cnOpen, cnAllTxt));
       } else {
-        pills.push(pill(euOpen, "🇪🇺 Europa · 09:00–17:30 " + (euOpen ? "(Aperta)" : "(Chiusa)")));
-        pills.push(pill(usOpen, "🇺🇸 USA · 15:30–22:00 " + (usOpen ? "(Aperta)" : "(Chiusa)")));
-        pills.push(pill(cnOpen, "🇨🇳 Cina · 09:00–22:00 " + (cnOpen ? "(Aperta)" : "(Chiusa)")));
-        pills.push(pill(true, "🪙 Cripto · 24/7 (Aperta)"));
+        pills.push(pill(euOpen, euTxt));
+        pills.push(pill(usOpen, usTxt));
+        pills.push(pill(cnOpen, cnAllTxt));
+        pills.push(pill(true, crTxt));
       }
 
       bar.innerHTML = `
         <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
           ${pills.join("")}
         </div>
-        <span class="mono" style="font-size:0.75rem;color:var(--muted)">🕒 ${mh.rome_time || ""}</span>`;
+        <span class="mono" style="font-size:0.75rem;color:var(--muted)">🕒 ${mh.rome_time || ""}${dayTag}</span>`;
     }
 
     function renderState(data) {
