@@ -1777,7 +1777,7 @@
       if (hubGrid) {
         if (prof === "hub" && data && data.earnings && data.earnings.hub_summary) {
           const hs = data.earnings.hub_summary;
-          const fmtS = (n) => `${n >= 0 ? "+" : "-"}€${Math.abs(Number(n || 0)).toFixed(2)}`;
+          const fmtS = (n) => `${n >= 0 ? "+" : "-"}€${Math.abs(Number(n || 0)).toFixed(3)}`;
           const t = hs.trade || {};
           const c = hs.crypto || {};
           hubGrid.style.display = "grid";
@@ -1790,8 +1790,8 @@
               <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">Azioni EU, Azioni USA, ETF EUR, Materie Prime</div>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:0.75rem">
                 <div><div style="font-size:0.7rem;color:var(--muted)">Incasso</div><strong class="mono ${t.realized_recent_eur >= 0 ? "pos" : "neg"}">${fmtS(t.realized_recent_eur)}</strong></div>
-                <div><div style="font-size:0.7rem;color:var(--muted)">Aperti (${t.open_slots || 0})</div><strong class="mono">€${Number(t.open_value_eur || 0).toFixed(2)}</strong></div>
-                <div><div style="font-size:0.7rem;color:var(--muted)">Cassa</div><strong class="mono">${t.cash_eur != null ? `€${Number(t.cash_eur).toFixed(2)}` : "—"}</strong></div>
+                <div><div style="font-size:0.7rem;color:var(--muted)">Aperti (${t.open_slots || 0})</div><strong class="mono">€${Number(t.open_value_eur || 0).toFixed(3)}</strong></div>
+                <div><div style="font-size:0.7rem;color:var(--muted)">Cassa</div><strong class="mono">${t.cash_eur != null ? `€${Number(t.cash_eur).toFixed(3)}` : "—"}</strong></div>
               </div>
               <div style="font-size:0.82rem;font-weight:700;color:#38bdf8">Apri Monetise Trade →</div>
             </a>
@@ -1803,8 +1803,8 @@
               <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">Criptovalute Spot EUR con regole e Gemma dedicati</div>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:0.75rem">
                 <div><div style="font-size:0.7rem;color:var(--muted)">Incasso</div><strong class="mono ${c.realized_recent_eur >= 0 ? "pos" : "neg"}">${fmtS(c.realized_recent_eur)}</strong></div>
-                <div><div style="font-size:0.7rem;color:var(--muted)">Aperti (${c.open_slots || 0})</div><strong class="mono">€${Number(c.open_value_eur || 0).toFixed(2)}</strong></div>
-                <div><div style="font-size:0.7rem;color:var(--muted)">Cassa</div><strong class="mono">${c.cash_eur != null ? `€${Number(c.cash_eur).toFixed(2)}` : "—"}</strong></div>
+                <div><div style="font-size:0.7rem;color:var(--muted)">Aperti (${c.open_slots || 0})</div><strong class="mono">€${Number(c.open_value_eur || 0).toFixed(3)}</strong></div>
+                <div><div style="font-size:0.7rem;color:var(--muted)">Cassa</div><strong class="mono">${c.cash_eur != null ? `€${Number(c.cash_eur).toFixed(3)}` : "—"}</strong></div>
               </div>
               <div style="font-size:0.82rem;font-weight:700;color:#fbbf24">Apri Monetise Crypto →</div>
             </a>
@@ -1846,7 +1846,7 @@
         btnAll.style.borderColor = !isRecent ? "#38bdf8" : "";
         btnAll.style.color = !isRecent ? "#7dd3fc" : "";
       }
-      const fmtSigned = (n) => `${n >= 0 ? "+" : "-"}€${Math.abs(Number(n || 0)).toFixed(2)}`;
+      const fmtSigned = (n) => `${n >= 0 ? "+" : "-"}€${Math.abs(Number(n || 0)).toFixed(3)}`;
       const gainsVal = Number(e.gross_gains_eur || 0);
       const lossesVal = Number(e.gross_losses_eur || 0);
       const netVal = Number(e.net_history_gain_eur !== undefined ? e.net_history_gain_eur : e.real_money_gain_eur || 0);
@@ -1860,12 +1860,12 @@
       if (winSub) {
         const gp = Number(e.gains_price_eur || 0);
         const gf = Number(e.gains_fees_eur || 0);
-        winSub.innerHTML = `${e.win_cycles || 0} cicli in profitto<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="pos" style="white-space:nowrap">${fmtSigned(gp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${gf.toFixed(2)}</strong></span></span>`;
+        winSub.innerHTML = `${e.win_cycles || 0} cicli in profitto<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="pos" style="white-space:nowrap">${fmtSigned(gp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${gf.toFixed(3)}</strong></span></span>`;
       }
 
       const lossesEl = document.getElementById("earn-gross-losses");
       if (lossesEl) {
-        lossesEl.textContent = lossesVal < 0 ? fmtSigned(lossesVal) : "€0.00";
+        lossesEl.textContent = lossesVal < 0 ? fmtSigned(lossesVal) : "€0.000";
         lossesEl.className = "kpi-val mono " + (lossesVal < 0 ? "neg" : "");
       }
       const lossSub = document.getElementById("earn-loss-sub");
@@ -1874,7 +1874,7 @@
         const lp = Number(e.losses_price_eur || 0);
         const lf = Number(e.losses_fees_eur || 0);
         lossSub.innerHTML = `${e.loss_cycles || 0} stop-loss` + (beCnt ? ` · ${beCnt} pareggio` : "")
-          + `<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="${lp >= 0 ? "pos" : "neg"}" style="white-space:nowrap">${fmtSigned(lp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${lf.toFixed(2)}</strong></span></span>`;
+          + `<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="${lp >= 0 ? "pos" : "neg"}" style="white-space:nowrap">${fmtSigned(lp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${lf.toFixed(3)}</strong></span></span>`;
       }
 
       const realEl = document.getElementById("earn-real-gain");
@@ -1884,13 +1884,13 @@
       if (demoSub) {
         const tp = Number(e.total_price_gain_eur || 0);
         const tf = Number(e.total_fees_eur || 0);
-        demoSub.innerHTML = `Guadagnati − Persi · Live<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="${tp >= 0 ? "pos" : "neg"}" style="white-space:nowrap">${fmtSigned(tp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${tf.toFixed(2)}</strong></span></span>`;
+        demoSub.innerHTML = `Guadagnati − Persi · Live<br><span class="mono" style="font-size:0.74rem;display:inline-flex;gap:0.45rem;flex-wrap:wrap"><span>Prezzo <strong class="${tp >= 0 ? "pos" : "neg"}" style="white-space:nowrap">${fmtSigned(tp)}</strong></span><span>Fee <strong style="color:var(--amber);white-space:nowrap">-€${tf.toFixed(3)}</strong></span></span>`;
       }
 
       document.getElementById("earn-total-cycles").textContent = String(e.total_cycles || 0);
       document.getElementById("earn-avg-cycle").textContent = `Media: ${fmtSigned(e.avg_gain_per_cycle_eur)} / ciclo`;
 
-      document.getElementById("earn-open-val").textContent = `€${Number(e.total_open_value_eur || 0).toFixed(2)}`;
+      document.getElementById("earn-open-val").textContent = `€${Number(e.total_open_value_eur || 0).toFixed(3)}`;
       const unEl = document.getElementById("earn-open-pnl");
       unEl.textContent = `Non realizzato: ${fmtSigned(e.total_unrealized_pnl_eur)}`;
       unEl.className = "kpi-sub " + (e.total_unrealized_pnl_eur > 0 ? "pos" : (e.total_unrealized_pnl_eur < 0 ? "neg" : ""));
@@ -1917,7 +1917,7 @@
           </div>
           <div class="sec-row">
             <span style="color:var(--muted)">Valore / P&amp;L live</span>
-            <strong class="mono ${s.unrealized_pnl_eur >= 0 ? "pos" : "neg"}">${s.open_value_eur > 0 ? `€${s.open_value_eur.toFixed(2)} (${fmtSigned(s.unrealized_pnl_eur)})` : "—"}</strong>
+            <strong class="mono ${s.unrealized_pnl_eur >= 0 ? "pos" : "neg"}">${s.open_value_eur > 0 ? `€${s.open_value_eur.toFixed(3)} (${fmtSigned(s.unrealized_pnl_eur)})` : "—"}</strong>
           </div>
         </div>
       `).join("");
@@ -1969,12 +1969,12 @@
             <td class="mono" style="color:var(--muted)">${new Date(r.closed_at).toLocaleString("it-IT")}</td>
             <td><strong>${iconMap[r.section] || ""} ${r.venue}</strong></td>
             <td><strong>${r.asset}</strong></td>
-            <td class="mono" style="white-space:nowrap">-€${buyPrice.toFixed(2)}</td>
+            <td class="mono" style="white-space:nowrap">-€${buyPrice.toFixed(3)}</td>
             <td class="mono" style="white-space:nowrap;color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "-€" + buyFee.toFixed(3) : "€0.000"}</td>
-            <td class="mono" style="white-space:nowrap"><strong>-€${r.start_eur.toFixed(2)}</strong></td>
-            <td class="mono" style="white-space:nowrap">+€${sellPrice.toFixed(2)}</td>
+            <td class="mono" style="white-space:nowrap"><strong>-€${r.start_eur.toFixed(3)}</strong></td>
+            <td class="mono" style="white-space:nowrap">+€${sellPrice.toFixed(3)}</td>
             <td class="mono" style="white-space:nowrap;color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(3) : "€0.000"}</td>
-            <td class="mono" style="white-space:nowrap"><strong>+€${r.exit_eur.toFixed(2)}</strong></td>
+            <td class="mono" style="white-space:nowrap"><strong>+€${r.exit_eur.toFixed(3)}</strong></td>
             <td class="mono ${r.gain_eur >= 0 ? "pos" : "neg"}" style="white-space:nowrap"><strong>${fmtSigned(r.gain_eur)}</strong></td>
           </tr>
         `;
@@ -2358,27 +2358,27 @@
       const isCrypto = cat === "crypto";
       const isUs = cat === "us_stocks";
       const buyFee = isCrypto
-        ? Number((startE * 0.0040).toFixed(2))
-        : (isUs ? Number((startE * 0.0015).toFixed(2)) : 0);
+        ? Number((startE * 0.0040).toFixed(3))
+        : (isUs ? Number((startE * 0.0015).toFixed(3)) : 0);
       const sellFee = isCrypto
-        ? Number((currE * 0.0025).toFixed(2))
-        : (isUs ? Number((currE * 0.0015).toFixed(2)) : 0);
-      const buyPriceLot = Math.max(0, Number((startE - buyFee).toFixed(2)));
-      const sellPriceLot = Number((currE + sellFee).toFixed(2));
+        ? Number((exactE * 0.0025).toFixed(3))
+        : (isUs ? Number((exactE * 0.0015).toFixed(3)) : 0);
+      const buyPriceLot = Math.max(0, Number((startE - buyFee).toFixed(3)));
+      const sellPriceLot = Number((exactE + sellFee).toFixed(3));
       const mh = latestState && latestState.market_hours;
       const isMarketOpen = isCrypto
         ? true
         : (isUs ? (!mh || mh.us_open !== false) : (!mh || mh.eu_open !== false));
       const reopenHint = isUs ? "riaprono alle 15:30" : "riaprono alle 09:00";
 
-      const diffBadge = Math.abs(exactGain) < 0.01 && Math.abs(exactGain) >= 0.0005
+      const diffBadge = Math.abs(exactGain) >= 0.0005
         ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(3)})`
-        : (Math.abs(exactGain) >= 0.01 ? ` (${exactGain >= 0 ? "+" : "-"}€${Math.abs(exactGain).toFixed(2)})` : "");
+        : "";
 
       const maxReachedE = Math.max(exactE, Number(s.peak_net_eur || exactE));
       const maxGainE = maxReachedE - startE;
-      const maxDiffBadge = Math.abs(maxGainE) >= 0.01
-        ? ` (${maxGainE >= 0 ? "+" : "-"}€${Math.abs(maxGainE).toFixed(2)})`
+      const maxDiffBadge = Math.abs(maxGainE) >= 0.0005
+        ? ` (${maxGainE >= 0 ? "+" : "-"}€${Math.abs(maxGainE).toFixed(3)})`
         : "";
       const lossPctCfg = Number((activeStrategyRules && activeStrategyRules.loss_stop_pct) || 2);
       const profitGainPctCfg = Number((activeStrategyRules && activeStrategyRules.profit_trail_gain_pct) || 20);
@@ -2415,22 +2415,22 @@
         }
       } else {
         if (isProfitArmed) {
-          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> vende se scende di -€${profitDropE.toFixed(2)} dal picco (a +€${profitFloorE.toFixed(2)}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">🟢 <strong>In guadagno (+€${exactGain.toFixed(3)}):</strong> vende se scende di -€${profitDropE.toFixed(3)} dal picco (a +€${profitFloorE.toFixed(3)}).</div>`;
         } else if (s.has_open_order) {
           simpleMsg = `<div class="simple-only simple-status-line wait">📋 Ordine inviato: aspetto che venga eseguito.</div>`;
         } else if (isInProfitMode) {
-          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>In guadagno (+€${exactGain.toFixed(2)}):</strong> Ribasso guadagno attivo da +€${profitArmAtE.toFixed(3)}.</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>In guadagno (+€${exactGain.toFixed(3)}):</strong> Ribasso guadagno attivo da +€${profitArmAtE.toFixed(3)}.</div>`;
         } else if (priceIsUp) {
           simpleMsg = `<div class="simple-only simple-status-line pos">📈 <strong>Sta salendo:</strong> Ribasso guadagno attivo da +€${profitArmAtE.toFixed(3)}.</div>`;
         } else if (!priceIsDown) {
-          simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo:</strong> vende se scende a -${lossPctCfg}% (+€${lossFloorE.toFixed(2)}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">➖ <strong>Prezzo fermo:</strong> vende se scende a -${lossPctCfg}% (+€${lossFloorE.toFixed(3)}).</div>`;
         } else {
-          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>In calo (-€${Math.abs(exactGain).toFixed(2)}):</strong> vende se scende a -${lossPctCfg}% (+€${lossFloorE.toFixed(2)}).</div>`;
+          simpleMsg = `<div class="simple-only simple-status-line wait">📉 <strong>In calo (-€${Math.abs(exactGain).toFixed(3)}):</strong> vende se scende a -${lossPctCfg}% (+€${lossFloorE.toFixed(3)}).</div>`;
         }
       }
 
       const pillHtml = isTrailingProfit
-        ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 +€${Math.max(0, exactGain).toFixed(2)}</span>`
+        ? `<span class="pill live" style="background:rgba(16,185,129,0.22);border-color:#10b981;color:#6ee7b7">🚀 +€${Math.max(0, exactGain).toFixed(3)}</span>`
         : (s.has_open_order
             ? `<span class="pill wait">📋 In corso</span>`
             : (priceIsUp
@@ -2452,23 +2452,23 @@
           <div class="slot-group-lbl">I tuoi soldi</div>
           <div class="sec-row" title="Valore dell'asset all'acquisto, esclusa la commissione del broker">
             <span style="color:var(--muted)">Acquisto</span>
-            <strong class="mono">-€${buyPriceLot.toFixed(2)}</strong>
+            <strong class="mono">-€${buyPriceLot.toFixed(3)}</strong>
           </div>
           <div class="sec-row" title="Commissione pagata al broker al momento dell'acquisto">
             <span style="color:var(--muted)">Fee acq.</span>
-            <strong class="mono" style="color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "-€" + buyFee.toFixed(2) : "€0.00"}</strong>
+            <strong class="mono" style="color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "-€" + buyFee.toFixed(3) : "€0.000"}</strong>
           </div>
           <div class="sec-row" title="Totale uscito dal conto per aprire questo lotto (Acquisto + Fee acq.)">
             <span style="color:var(--muted)">Tot. speso</span>
-            <strong class="mono">-€${startE.toFixed(2)}</strong>
+            <strong class="mono">-€${startE.toFixed(3)}</strong>
           </div>
           <div class="sec-row" title="Valore lordo di mercato del lotto vendendo adesso (prima della commissione di vendita)">
             <span style="color:var(--muted)">Vend. ora</span>
-            <strong class="mono">+€${sellPriceLot.toFixed(2)}</strong>
+            <strong class="mono">+€${sellPriceLot.toFixed(3)}</strong>
           </div>
           <div class="sec-row" title="Commissione stimata del broker al momento della vendita">
             <span style="color:var(--muted)">Fee vend.</span>
-            <strong class="mono" style="color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(2) : "€0.00"}</strong>
+            <strong class="mono" style="color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(3) : "€0.000"}</strong>
           </div>
           <div class="sec-row" title="Totale netto che rientrerebbe sul conto vendendo adesso (Vend. ora − Fee vend.)">
             <span style="color:var(--muted)">Netto ora</span>
@@ -2484,7 +2484,7 @@
           </div>
           <div class="sec-row ${isProfitArmed ? "stop-active-up" : "stop-muted"}" title="${isProfitArmed ? `Ribasso in guadagno attivo: ${profitGainPctCfg}% di (picco +€${dropStartE.toFixed(3)} − acq €${startE.toFixed(2)}) = -€${profitDropE.toFixed(3)} → vende a +€${profitFloorE.toFixed(3)}` : `Ribasso in guadagno: si arma da +€${profitArmAtE.toFixed(3)} (+€${armGainNeedE.toFixed(2)}, quando il ${profitGainPctCfg}% del guadagno raggiunge €0.01)`}">
             <span style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"};font-weight:${isProfitArmed ? "700" : "400"}">Ribasso guad.</span>
-            <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-€${profitDropE.toFixed(2)})</span>` : `da +€${profitArmAtE.toFixed(3)}`}</strong>
+            <strong class="mono" style="color:${isProfitArmed ? "#6ee7b7" : "var(--muted)"}">${isProfitArmed ? `+€${profitFloorE.toFixed(3)} <span style="font-size:0.72rem;opacity:0.85">(-€${profitDropE.toFixed(3)})</span>` : `da +€${profitArmAtE.toFixed(3)}`}</strong>
           </div>
           <div class="slot-group-lbl">Prezzo unitario</div>
           <div class="sec-row" title="Prezzo di 1 singola unità (azione/ETF/crypto) al momento dell'acquisto">
