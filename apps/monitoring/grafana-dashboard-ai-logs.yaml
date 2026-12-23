@@ -96,7 +96,7 @@ data:
           "gridPos": { "h": 10, "w": 12, "x": 0, "y": 15 },
           "datasource": { "type": "loki", "uid": "loki" },
           "targets": [
-            { "refId": "A", "expr": "{namespace=\"danisc4rp4-apps\", app=\"monetise\"}" }
+            { "refId": "A", "expr": "{namespace=\"danisc4rp4-apps\", app=~\"monetise.*\"}" }
           ],
           "options": {
             "showTime": true,
@@ -113,7 +113,7 @@ data:
           "gridPos": { "h": 10, "w": 12, "x": 12, "y": 15 },
           "datasource": { "type": "loki", "uid": "loki" },
           "targets": [
-            { "refId": "A", "expr": "{namespace=\"danisc4rp4-apps\", app!=\"monetise\"}" }
+            { "refId": "A", "expr": "{namespace=\"danisc4rp4-apps\", app!~\"monetise.*\"}" }
           ],
           "options": {
             "showTime": true,

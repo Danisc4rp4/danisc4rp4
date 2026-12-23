@@ -64,6 +64,26 @@ NEWS_SENTIMENT_GAUGE = Gauge(
     "Live Google News sentiment score (-10..+10) evaluated by local Gemma",
     ["topic"],
 )
+VENUE_PRICE_GAIN_GAUGE = Gauge(
+    "monetise_venue_price_gain_eur",
+    "Cumulative pure price gain (before fees) by venue (trade vs crypto)",
+    ["venue"],
+)
+VENUE_FEES_GAUGE = Gauge(
+    "monetise_venue_fees_eur",
+    "Cumulative fees paid by venue (trade vs crypto)",
+    ["venue"],
+)
+VENUE_NET_GAIN_GAUGE = Gauge(
+    "monetise_venue_net_gain_eur",
+    "Cumulative net gain after fees by venue (trade vs crypto)",
+    ["venue"],
+)
+VENUE_WIN_RATE_GAUGE = Gauge(
+    "monetise_venue_win_rate_pct",
+    "Win rate percentage across closed cycles by venue (trade vs crypto)",
+    ["venue"],
+)
 
 
 class ConfigUpdate(BaseModel):
@@ -213,6 +233,23 @@ async def metrics():
         for sec in (snap.get("earnings") or {}).get("sections", []):
             SECTION_GAIN_GAUGE.labels(section=sec["key"]).set(sec["realized_gain_eur"])
             SECTION_CYCLES_GAUGE.labels(section=sec["key"]).set(sec["cycles"])
+
+        # Export Trade vs Crypto breakdown (Price Gain vs Fees vs Net vs Win Rate)
+        hist_all = (snap.get("earnings") or {}).get("history") or []
+        for v_key in ("trade", "crypto"):
+            v_rows = [
+                r for r in hist_all
+                if (r.get("section") == "crypto") == (v_key == "crypto")
+            ]
+            v_net = sum(float(r.get("gain_eur") or 0.0) for r in v_rows)
+            v_fees = sum(float(r.get("fee_eur") or 0.0) for r in v_rows)
+            v_price = v_net + v_fees
+            v_wins = sum(1 for r in v_rows if float(r.get("gain_eur") or 0.0) > 0)
+            v_wr = (v_wins / len(v_rows) * 100.0) if v_rows else 0.0
+            VENUE_PRICE_GAIN_GAUGE.labels(venue=v_key).set(round(v_price, 4))
+            VENUE_FEES_GAUGE.labels(venue=v_key).set(round(v_fees, 4))
+            VENUE_NET_GAIN_GAUGE.labels(venue=v_key).set(round(v_net, 4))
+            VENUE_WIN_RATE_GAUGE.labels(venue=v_key).set(round(v_wr, 2))
 
         # Clear closed positions so each wave terminates cleanly at the exact moment of sale!
         POSITION_PNL_GAUGE.clear()
