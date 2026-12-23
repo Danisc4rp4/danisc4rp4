@@ -713,6 +713,7 @@
           </div>
         </div>
         <div id="earn-chart-wrap" class="chart-wrap"></div>
+        <div id="earn-extra-charts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0.9rem;margin-top:0.95rem;padding-top:0.85rem;border-top:1px solid var(--border)"></div>
       </section>
 
       <!-- COMPLETED CYCLES LEDGER -->
@@ -1952,6 +1953,56 @@
             ${dots}
           </svg>
         `;
+      }
+
+      const extraWrap = document.getElementById("earn-extra-charts");
+      if (extraWrap) {
+        const tp = Number(e.total_price_gain_eur || 0);
+        const tf = Number(e.total_fees_eur || 0);
+        const maxBar = Math.max(0.01, Math.abs(tp), Math.abs(tf), Math.abs(netVal));
+        const barRow = (lbl, val, color) => {
+          const pct = Math.min(100, Math.round((Math.abs(val) / maxBar) * 100));
+          return `
+            <div style="display:flex;flex-direction:column;gap:0.2rem">
+              <div style="display:flex;justify-content:space-between;font-size:0.78rem">
+                <span style="color:var(--muted)">${lbl}</span>
+                <strong class="mono" style="color:${color}">${fmtSigned(val)}</strong>
+              </div>
+              <div style="height:7px;border-radius:99px;background:rgba(255,255,255,0.06);overflow:hidden">
+                <div style="height:100%;width:${pct}%;background:${color};border-radius:99px"></div>
+              </div>
+            </div>`;
+        };
+        const secs = e.sections || [];
+        const maxSec = Math.max(0.01, ...secs.map((s) => Math.abs(Number(s.realized_gain_eur || 0))));
+        const secBars = secs.map((s) => {
+          const v = Number(s.realized_gain_eur || 0);
+          const pct = Math.min(100, Math.round((Math.abs(v) / maxSec) * 100));
+          const col = v >= 0 ? "#10b981" : "#f43f5e";
+          return `
+            <div style="display:flex;flex-direction:column;gap:0.2rem">
+              <div style="display:flex;justify-content:space-between;font-size:0.78rem">
+                <span style="color:var(--muted)">${iconMap[s.key] || "💰"} ${shortTitleMap[s.key] || s.title} (${s.cycles})</span>
+                <strong class="mono" style="color:${col}">${fmtSigned(v)}</strong>
+              </div>
+              <div style="height:7px;border-radius:99px;background:rgba(255,255,255,0.06);overflow:hidden">
+                <div style="height:100%;width:${pct}%;background:${col};border-radius:99px"></div>
+              </div>
+            </div>`;
+        }).join("");
+        const totClosed = (e.win_cycles || 0) + (e.loss_cycles || 0) + (e.breakeven_cycles || 0);
+        const winPct = totClosed > 0 ? Math.round(((e.win_cycles || 0) / totClosed) * 100) : 0;
+        extraWrap.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:0.55rem">
+            <div style="font-size:0.8rem;font-weight:700;color:var(--text)">📊 Prezzo vs Commissioni · Win Rate ${winPct}%</div>
+            ${barRow("Guadagno sul prezzo", tp, tp >= 0 ? "#10b981" : "#f43f5e")}
+            ${barRow("Commissioni pagate", -tf, "#f59e0b")}
+            ${barRow("Bilancio netto reale", netVal, netVal >= 0 ? "#38bdf8" : "#f43f5e")}
+          </div>
+          <div style="display:flex;flex-direction:column;gap:0.55rem">
+            <div style="font-size:0.8rem;font-weight:700;color:var(--text)">🧭 Bilancio per Sezione</div>
+            ${secBars || '<div style="font-size:0.8rem;color:var(--muted)">Nessun ciclo chiuso nel periodo.</div>'}
+          </div>`;
       }
 
       const tbody = document.getElementById("earn-history-tbody");

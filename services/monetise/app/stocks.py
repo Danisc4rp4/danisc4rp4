@@ -208,6 +208,7 @@ stock_market_state: Dict[str, Any] = {
     "last_auto_attempt_ts": 0.0,
     "last_order_error": "",
     "bad_tickers": set(),       # tickers that returned 400 invalid ticker on T212
+    "recently_sold_ts": {},     # symbol -> unix ts (prevents duplicate sell/log while T212 settles)
 }
 
 
@@ -1253,11 +1254,14 @@ async def run_t212_demo_autopilot(pool: asyncpg.Pool, lot_eur: float = 1.00, for
         if sl["should_sell"]:
             if not is_market_open(str(sl.get("category", "stocks"))):
                 continue
+            if (now_ts - float(stock_market_state["recently_sold_ts"].get(sl["symbol"], 0.0))) < 180.0:
+                continue
             stock_market_state["last_auto_attempt_ts"] = now_ts
             sell_all = bool(sl.get("sell_all_symbol"))
             sell_qty = float(sl.get("total_broker_qty") or sl["shares"]) if sell_all else float(sl["shares"])
             res = await place_t212_market_order(sl["t212_ticker"], -sell_qty)
             if res.get("ok"):
+                stock_market_state["recently_sold_ts"][sl["symbol"]] = now_ts
                 if sell_all:
                     same_sym = [x for x in live_slots if x["symbol"] == sl["symbol"]]
                     for x in same_sym:

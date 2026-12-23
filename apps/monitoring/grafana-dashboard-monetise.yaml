@@ -223,10 +223,51 @@ data:
           }
         },
         {
+          "id": 9,
+          "type": "barchart",
+          "title": "📊 Trade vs Crypto: Prezzo vs Fee vs Netto (EUR)",
+          "gridPos": { "h": 8, "w": 14, "x": 0, "y": 30 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            { "expr": "monetise_venue_price_gain_eur", "legendFormat": "{{venue}} · Prezzo", "refId": "A" },
+            { "expr": "-monetise_venue_fees_eur", "legendFormat": "{{venue}} · Fee", "refId": "B" },
+            { "expr": "monetise_venue_net_gain_eur", "legendFormat": "{{venue}} · Netto", "refId": "C" }
+          ],
+          "fieldConfig": {
+            "defaults": { "unit": "currencyEUR", "decimals": 3 }
+          }
+        },
+        {
+          "id": 10,
+          "type": "gauge",
+          "title": "🎯 Win Rate % · Trade vs Crypto",
+          "gridPos": { "h": 8, "w": 10, "x": 14, "y": 30 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            { "expr": "monetise_venue_win_rate_pct", "legendFormat": "{{venue}}", "refId": "A" }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100,
+              "decimals": 1,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "red", "value": null },
+                  { "color": "yellow", "value": 45 },
+                  { "color": "green", "value": 55 }
+                ]
+              }
+            }
+          }
+        },
+        {
           "id": 8,
           "type": "timeseries",
           "title": "Live EUR FX Rates (Wise / ECB)",
-          "gridPos": { "h": 7, "w": 24, "x": 0, "y": 30 },
+          "gridPos": { "h": 7, "w": 24, "x": 0, "y": 38 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             {
