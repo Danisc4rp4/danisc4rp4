@@ -1112,10 +1112,10 @@ async def get_earnings_dashboard(
         bf_v, sf_v = _cycle_fees_split(str(r["section"] or ""), s_v, e_v, str(r["note"] or ""))
         start_r = round(s_v, 2)
         exit_r = round(e_v, 2)
-        buy_fee_r = round(bf_v, 2)
-        sell_fee_r = round(sf_v, 2)
-        buy_price_r = round(start_r - buy_fee_r, 2)
-        sell_price_r = round(exit_r + sell_fee_r, 2)
+        buy_fee_r = round(bf_v, 3)
+        sell_fee_r = round(sf_v, 3)
+        buy_price_r = round(start_r - buy_fee_r, 3)
+        sell_price_r = round(exit_r + sell_fee_r, 3)
         f_v = bf_v + sf_v
         history.append(
             {

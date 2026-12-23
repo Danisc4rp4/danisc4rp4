@@ -1970,10 +1970,10 @@
             <td><strong>${iconMap[r.section] || ""} ${r.venue}</strong></td>
             <td><strong>${r.asset}</strong></td>
             <td class="mono" style="white-space:nowrap">-€${buyPrice.toFixed(2)}</td>
-            <td class="mono" style="white-space:nowrap;color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "-€" + buyFee.toFixed(2) : "€0.00"}</td>
+            <td class="mono" style="white-space:nowrap;color:${buyFee > 0 ? "var(--amber)" : "var(--muted)"}">${buyFee > 0 ? "-€" + buyFee.toFixed(3) : "€0.000"}</td>
             <td class="mono" style="white-space:nowrap"><strong>-€${r.start_eur.toFixed(2)}</strong></td>
             <td class="mono" style="white-space:nowrap">+€${sellPrice.toFixed(2)}</td>
-            <td class="mono" style="white-space:nowrap;color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(2) : "€0.00"}</td>
+            <td class="mono" style="white-space:nowrap;color:${sellFee > 0 ? "var(--amber)" : "var(--muted)"}">${sellFee > 0 ? "-€" + sellFee.toFixed(3) : "€0.000"}</td>
             <td class="mono" style="white-space:nowrap"><strong>+€${r.exit_eur.toFixed(2)}</strong></td>
             <td class="mono ${r.gain_eur >= 0 ? "pos" : "neg"}" style="white-space:nowrap"><strong>${fmtSigned(r.gain_eur)}</strong></td>
           </tr>
