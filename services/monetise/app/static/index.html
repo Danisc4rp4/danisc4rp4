@@ -1739,12 +1739,12 @@
         renderStockPlan(data.stock_plan);
         const rb = data.region_budgets || {};
         renderRegionTab("tab-eu", "🇪🇺", "Europa", rb.eu, [
-          { plan: data.stock_plan, icon: "📈", subtitle: "Azioni Europee EUR (09:00–17:30 CET) · Fee €0.00 · Lotti fino a €4.00" },
+          { plan: data.stock_plan, icon: "📈", subtitle: "Azioni Europee EUR (09:00–17:30 CET) · Fee €0.00 · Lotti fino a €6.00" },
           { plan: data.commodities_plan, icon: "🥇", subtitle: "Materie Prime ETC EUR (Oro, Argento, Rame, Petrolio) · Fee €0.00" },
           { plan: data.etfs_plan, icon: "📊", subtitle: "ETF Indici & Settori EUR (S&P 500, Nasdaq, AI, Difesa) · Fee €0.00" },
         ]);
         renderRegionTab("tab-usa", "🇺🇸", "USA", rb.usa, [
-          { plan: data.us_stocks_plan, icon: "🇺🇸", subtitle: "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Lotti fino a €4.00" },
+          { plan: data.us_stocks_plan, icon: "🇺🇸", subtitle: "Azioni USA (15:30–22:00 CET) · FX 0.15% incluso nel target · Lotti fino a €6.00" },
         ]);
         renderRegionTab("tab-china", "🇨🇳", "Cina", rb.china, [
           { plan: data.china_plan, icon: "📈", subtitle: "Azioni Cina ADR (NYSE/NASDAQ · 15:30–22:00 CET) · FX 0.15% incluso nel target" },
@@ -1837,7 +1837,7 @@
                 <strong style="font-size:1.05rem;color:#7dd3fc">📈 Monetise Trade</strong>
                 <span class="pill live">Trading 212 · 0% fee</span>
               </div>
-              <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">EU (40%) · USA (40%) · Cina (20%) · Lotti fino a €4.00</div>
+              <div style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">EU (40%) · USA (40%) · Cina (20%) · Lotti fino a €6.00</div>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:0.75rem">
                 <div><div style="font-size:0.7rem;color:var(--muted)">Incasso</div><strong class="mono ${t.realized_recent_eur >= 0 ? "pos" : "neg"}">${fmtS(t.realized_recent_eur)}</strong></div>
                 <div><div style="font-size:0.7rem;color:var(--muted)">Aperti (${t.open_slots || 0})</div><strong class="mono">€${Number(t.open_value_eur || 0).toFixed(3)}</strong></div>
