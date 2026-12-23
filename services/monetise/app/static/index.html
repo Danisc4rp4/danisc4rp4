@@ -989,6 +989,7 @@
             <thead>
               <tr>
                 <th>Cripto Verificata</th>
+                <th>Score</th>
                 <th>Prezzo Live</th>
                 <th>24h</th>
                 <th>Target ≥ €1.01</th>
@@ -2108,11 +2109,14 @@
       const autoBtn = document.getElementById("btc-auto-btn");
       const btcInfo = document.getElementById("btc-info-note");
       if (bp.kraken_connected) {
+        const minSc = Number(bp.sniper_min_score || 80);
+        const topCoin = (bp.coins && bp.coins[0]) || null;
+        const topTxt = topCoin ? ` · Top ora: ${topCoin.symbol} ${Number(topCoin.score || 0).toFixed(1)}/${minSc}` : "";
         btcInfo.style.borderColor = "rgba(16, 185, 129, 0.45)";
         btcInfo.style.background = "rgba(16, 185, 129, 0.09)";
         btcInfo.innerHTML = bp.auto_sim_enabled
-          ? `🤖 <strong>Kraken Pro LIVE connesso — Auto-Pilot ATTIVO!</strong> Ordini LIMIT Maker (fee 0.25%), Trailing Take-Profit e fino a 5 lotti indipendenti (tetto sicurezza max €3.50/ordine, prelievi disabilitati).`
-          : `🟢 <strong>Kraken Pro LIVE connesso!</strong> Ordini LIMIT Maker (0.25% fee) e Trailing TP pronti nell'area privata <code>/admin</code>.`;
+          ? `🎯 <strong>Kraken Pro LIVE — Modalità Sniper All-In ATTIVA!</strong> Investe il <strong>100% del capitale EUR</strong> su <strong>1 sola cripto</strong> solo quando lo Score raggiunge <strong>≥ ${minSc}/100</strong> (ordini LIMIT Maker 0.25%${topTxt}).`
+          : `🟢 <strong>Kraken Pro LIVE connesso (Modalità Sniper All-In · Score ≥ ${minSc}/100).</strong> Auto-Pilot in pausa in <code>/admin</code>.`;
       }
       if (adminToken) {
         autoBtn.style.display = "inline-flex";
@@ -2179,7 +2183,7 @@
         `;
       }).join("");
 
-      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 5, "Kraken Pro", bp.parked_slots || []);
+      renderSlotsGrid("btc-slots-section", "btc-slots-title", "btc-slots-grid", bp.slots || [], bp.max_slots || 1, "Kraken Pro · All-In", bp.parked_slots || []);
 
       const sumEl = document.getElementById("btc-list-summary");
       if (sumEl && bp.coins) {
@@ -2196,13 +2200,18 @@
         ? bp.coins.filter((c) => c.symbol.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))
         : bp.coins;
       const fmtVol = (v) => v >= 1e6 ? `€${(v / 1e6).toFixed(1)}M` : `€${Math.round(v / 1e3)}k`;
-      document.getElementById("btc-tbody").innerHTML = filtered.map((c) => `
+      const minSc = Number(bp.sniper_min_score || 80);
+      document.getElementById("btc-tbody").innerHTML = filtered.map((c) => {
+        const sc = Number(c.score || 0);
+        const scCls = sc >= minSc ? "pos" : (sc >= 60 ? "" : "neg");
+        return `
         <tr>
           <td>
             <strong>${c.name}</strong>
             <span class="mono" style="color:var(--muted);font-size:0.78rem">${c.symbol}</span>
-            ${c.is_dip ? '<span class="pill live" style="margin-left:0.35rem;padding:0.1rem 0.45rem;font-size:0.66rem">SCONTO</span>' : ""}
+            ${c.is_dip ? '<span class="pill live" style="margin-left:0.35rem;padding:0.1rem 0.45rem;font-size:0.66rem">🎯 SNIPER</span>' : ""}
           </td>
+          <td class="mono ${scCls}"><strong>${sc.toFixed(1)}</strong><span style="color:var(--muted);font-size:0.72rem">/${minSc}</span></td>
           <td class="mono">${c.price_fmt}</td>
           <td class="mono ${c.change_24h_pct >= 0 ? "pos" : "neg"}">${c.change_24h_pct >= 0 ? "+" : ""}${c.change_24h_pct.toFixed(2)}%</td>
           <td class="mono" style="color:var(--cyan)">≥ ${c.target_price_fmt}</td>
@@ -2210,7 +2219,8 @@
           <td class="mono" style="color:var(--muted)">${c.spread_pct.toFixed(2)}%</td>
           <td class="mono">${fmtVol(c.vol_eur_24h)}</td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
     }
 
     function renderStockPlan(sp) {
