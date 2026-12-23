@@ -1223,6 +1223,7 @@
         }
       }
       if (activeTab === "gemma") loadGemmaBrain();
+      if (latestState && latestState.market_hours) renderMarketHours(latestState.market_hours);
     }
 
     function showToast(msg, ok = true) {
@@ -1563,11 +1564,38 @@
         const col = open ? "#6ee7b7" : "var(--muted)";
         return `<span style="padding:0.2rem 0.6rem;border-radius:999px;background:${bg};border:1px solid ${bd};color:${col};font-weight:600">${open ? "🟢" : "🔴"} ${label}</span>`;
       };
+      const euOpen = Boolean(mh.eu_open);
+      const usOpen = Boolean(mh.us_open);
+      const cnEtfOpen = mh.china_etf_open !== undefined ? Boolean(mh.china_etf_open) : euOpen;
+      const cnAdrOpen = mh.china_adr_open !== undefined ? Boolean(mh.china_adr_open) : usOpen;
+      const cnOpen = mh.china_open !== undefined ? Boolean(mh.china_open) : (cnEtfOpen || cnAdrOpen);
+
+      const pills = [];
+      if (activeTab === "eu") {
+        pills.push(pill(euOpen, "🇪🇺 Europa · 09:00–17:30 " + (euOpen ? "(Aperta)" : "(Chiusa)")));
+      } else if (activeTab === "usa") {
+        pills.push(pill(usOpen, "🇺🇸 USA · 15:30–22:00 " + (usOpen ? "(Aperta)" : "(Chiusa)")));
+      } else if (activeTab === "china") {
+        pills.push(pill(cnEtfOpen, "🇨🇳 ETF Cina (EUR) · 09:00–17:30 " + (cnEtfOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(cnAdrOpen, "🇨🇳 Azioni Cina (ADR) · 15:30–22:00 " + (cnAdrOpen ? "(Aperta)" : "(Chiusa)")));
+      } else if (activeTab === "btc") {
+        pills.push(pill(true, "🪙 Cripto · 24/7 (Aperta)"));
+      } else if (activeProfile === "crypto") {
+        pills.push(pill(true, "🪙 Cripto · 24/7 (Aperta)"));
+      } else if (activeProfile === "trade") {
+        pills.push(pill(euOpen, "🇪🇺 Europa · 09:00–17:30 " + (euOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(usOpen, "🇺🇸 USA · 15:30–22:00 " + (usOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(cnOpen, "🇨🇳 Cina · 09:00–22:00 " + (cnOpen ? "(Aperta)" : "(Chiusa)")));
+      } else {
+        pills.push(pill(euOpen, "🇪🇺 Europa · 09:00–17:30 " + (euOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(usOpen, "🇺🇸 USA · 15:30–22:00 " + (usOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(cnOpen, "🇨🇳 Cina · 09:00–22:00 " + (cnOpen ? "(Aperta)" : "(Chiusa)")));
+        pills.push(pill(true, "🪙 Cripto · 24/7 (Aperta)"));
+      }
+
       bar.innerHTML = `
         <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
-          ${pill(mh.eu_open, "Europa · 09:00–17:30 " + (mh.eu_open ? "(Aperta)" : "(Chiusa)"))}
-          ${pill(mh.us_open, "USA · 15:30–22:00 " + (mh.us_open ? "(Aperta)" : "(Chiusa)"))}
-          ${pill(true, "Cripto · 24/7 (Aperta)")}
+          ${pills.join("")}
         </div>
         <span class="mono" style="font-size:0.75rem;color:var(--muted)">🕒 ${mh.rome_time || ""}</span>`;
     }

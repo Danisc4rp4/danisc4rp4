@@ -282,15 +282,22 @@ def get_market_hours_summary(now_rome: dt.datetime | None = None) -> Dict[str, A
     days_it = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
     eu_open = is_market_open("stocks", now)
     us_open = is_market_open("us_stocks", now)
+    china_etf_open = is_market_open("china_etfs", now)
+    china_adr_open = is_market_open("china", now)
+    china_open = china_etf_open or china_adr_open
     return {
         "rome_time": f"{days_it[now.weekday()]} {now.strftime('%H:%M')} (ora italiana)",
         "eu_open": eu_open,
         "us_open": us_open,
+        "china_etf_open": china_etf_open,
+        "china_adr_open": china_adr_open,
+        "china_open": china_open,
         "crypto_open": True,
         "summary": (
             f"{days_it[now.weekday()]} {now.strftime('%H:%M')} (IT) · "
             f"Borse EU (09:00-17:30): {'APERTE' if eu_open else 'CHIUSE'} · "
             f"Wall Street USA (15:30-22:00): {'APERTA' if us_open else 'CHIUSA'} · "
+            f"Cina (ETF 09:00-17:30 / ADR 15:30-22:00): {'APERTA' if china_open else 'CHIUSA'} · "
             f"Crypto: APERTE 24/7"
         ),
     }
