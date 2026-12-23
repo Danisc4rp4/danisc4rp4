@@ -263,30 +263,146 @@ def _rome_now() -> dt.datetime:
     return dt.datetime.now(dt.timezone(dt.timedelta(hours=1)))
 
 
+def _easter_sunday(year: int) -> dt.date:
+    """Anonymous Gregorian algorithm (Meeus/Jones/Butcher) for Easter Sunday."""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return dt.date(year, month, day)
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
+    """Return the n-th `weekday` (0=Mon..6=Sun) of `month` in `year` (or last if n == -1)."""
+    if n == -1:
+        nxt = dt.date(year + (1 if month == 12 else 0), 1 if month == 12 else month + 1, 1)
+        d = nxt - dt.timedelta(days=1)
+        while d.weekday() != weekday:
+            d -= dt.timedelta(days=1)
+        return d
+    d = dt.date(year, month, 1)
+    while d.weekday() != weekday:
+        d += dt.timedelta(days=1)
+    return d + dt.timedelta(weeks=n - 1)
+
+
+def _observed_us(d: dt.date) -> dt.date:
+    if d.weekday() == 5:
+        return d - dt.timedelta(days=1)
+    if d.weekday() == 6:
+        return d + dt.timedelta(days=1)
+    return d
+
+
+def get_market_holiday_name(market: str, day: dt.date) -> str | None:
+    """Return holiday name (IT) if `day` is a full exchange holiday for `market` ('eu' or 'us')."""
+    y = day.year
+    easter = _easter_sunday(y)
+    good_friday = easter - dt.timedelta(days=2)
+    easter_monday = easter + dt.timedelta(days=1)
+    if market == "eu":
+        eu_holidays = {
+            dt.date(y, 1, 1): "Capodanno",
+            good_friday: "Venerdì Santo",
+            easter_monday: "Pasquetta",
+            dt.date(y, 5, 1): "Festa dei Lavoratori",
+            dt.date(y, 12, 24): "Vigilia di Natale",
+            dt.date(y, 12, 25): "Natale",
+            dt.date(y, 12, 26): "Santo Stefano",
+            dt.date(y, 12, 31): "San Silvestro",
+        }
+        return eu_holidays.get(day)
+    if market == "us":
+        us_holidays = {
+            _observed_us(dt.date(y, 1, 1)): "Capodanno (USA)",
+            _nth_weekday(y, 1, 0, 3): "MLK Day (USA)",
+            _nth_weekday(y, 2, 0, 3): "Presidents' Day (USA)",
+            good_friday: "Venerdì Santo (USA)",
+            _nth_weekday(y, 5, 0, -1): "Memorial Day (USA)",
+            _observed_us(dt.date(y, 6, 19)): "Juneteenth (USA)",
+            _observed_us(dt.date(y, 7, 4)): "Independence Day (USA)",
+            _nth_weekday(y, 9, 0, 1): "Labor Day (USA)",
+            _nth_weekday(y, 11, 3, 4): "Thanksgiving (USA)",
+            _observed_us(dt.date(y, 12, 25)): "Natale (USA)",
+        }
+        return us_holidays.get(day)
+    return None
+
+
+def _us_early_close_minute(day: dt.date) -> int:
+    """NYSE/NASDAQ close at 19:00 CET (13:00 ET) on Christmas Eve & day after Thanksgiving."""
+    thanksgiving = _nth_weekday(day.year, 11, 3, 4)
+    if day in (dt.date(day.year, 12, 24), thanksgiving + dt.timedelta(days=1)):
+        return 19 * 60
+    return 22 * 60
+
+
 def is_market_open(category: str, now_rome: dt.datetime | None = None) -> bool:
-    """Return True if the exchange for `category` is currently open (Europe/Rome local time)."""
+    """Return True if the exchange for `category` is currently open (Europe/Rome local time, weekdays & holidays)."""
     if category == "crypto":
         return True
     now = now_rome or _rome_now()
     if now.weekday() >= 5:  # Saturday / Sunday
         return False
+    today = now.date()
     hm = now.hour * 60 + now.minute
     if category in ("us_stocks", "china"):
-        return (15 * 60 + 30) <= hm < (22 * 60)
-    # EU exchanges (Milano, Xetra, Parigi, Amsterdam): 09:00 - 17:30 CET/CEST
+        if get_market_holiday_name("us", today):
+            return False
+        return (15 * 60 + 30) <= hm < _us_early_close_minute(today)
+    # EU exchanges (Milano, Xetra, Parigi, Amsterdam): Lun-Ven 09:00 - 17:30 CET/CEST (excl. EU holidays)
+    if get_market_holiday_name("eu", today):
+        return False
     return (9 * 60) <= hm < (17 * 60 + 30)
 
 
 def get_market_hours_summary(now_rome: dt.datetime | None = None) -> Dict[str, Any]:
     now = now_rome or _rome_now()
+    today = now.date()
     days_it = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+    is_weekend = now.weekday() >= 5
+    eu_holiday = get_market_holiday_name("eu", today)
+    us_holiday = get_market_holiday_name("us", today)
+    us_close_m = _us_early_close_minute(today)
+    us_close_str = f"{us_close_m // 60:02d}:{us_close_m % 60:02d}"
+
     eu_open = is_market_open("stocks", now)
     us_open = is_market_open("us_stocks", now)
     china_etf_open = is_market_open("china_etfs", now)
     china_adr_open = is_market_open("china", now)
     china_open = china_etf_open or china_adr_open
+
+    eu_reason = "Fine settimana" if is_weekend else (f"Festivo: {eu_holiday}" if eu_holiday else "")
+    us_reason = (
+        "Fine settimana"
+        if is_weekend
+        else (
+            f"Festivo: {us_holiday}"
+            if us_holiday
+            else (f"Chiusura anticipata {us_close_str}" if us_close_m < 22 * 60 else "")
+        )
+    )
+    day_type = "Fine settimana" if is_weekend else ("Festivo" if (eu_holiday or us_holiday) else "Feriale")
+
     return {
         "rome_time": f"{days_it[now.weekday()]} {now.strftime('%H:%M')} (ora italiana)",
+        "day_type": day_type,
+        "is_weekend": is_weekend,
+        "eu_holiday": eu_holiday or "",
+        "us_holiday": us_holiday or "",
+        "eu_reason": eu_reason,
+        "us_reason": us_reason,
+        "us_close_time": us_close_str,
         "eu_open": eu_open,
         "us_open": us_open,
         "china_etf_open": china_etf_open,
@@ -294,11 +410,11 @@ def get_market_hours_summary(now_rome: dt.datetime | None = None) -> Dict[str, A
         "china_open": china_open,
         "crypto_open": True,
         "summary": (
-            f"{days_it[now.weekday()]} {now.strftime('%H:%M')} (IT) · "
-            f"Borse EU (09:00-17:30): {'APERTE' if eu_open else 'CHIUSE'} · "
-            f"Wall Street USA (15:30-22:00): {'APERTA' if us_open else 'CHIUSA'} · "
-            f"Cina (ETF 09:00-17:30 / ADR 15:30-22:00): {'APERTA' if china_open else 'CHIUSA'} · "
-            f"Crypto: APERTE 24/7"
+            f"{days_it[now.weekday()]} {now.strftime('%H:%M')} (IT · {day_type}) · "
+            f"Borse EU (Lun–Ven 09:00-17:30): {'APERTE' if eu_open else 'CHIUSE'} · "
+            f"Wall Street USA (Lun–Ven 15:30-{us_close_str}): {'APERTA' if us_open else 'CHIUSA'} · "
+            f"Cina (ETF 09:00-17:30 / ADR 15:30-{us_close_str}): {'APERTA' if china_open else 'CHIUSA'} · "
+            f"Crypto: APERTE 24/7 (anche festivi)"
         ),
     }
 
