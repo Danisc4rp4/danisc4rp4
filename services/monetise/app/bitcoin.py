@@ -14,27 +14,29 @@ import asyncpg
 import httpx
 
 from . import gemma_brain
-from .news_sentiment import get_news_signal
-from .quant_core import (
-    can_open_additional_lot,
-    compute_entry_score,
+from .crypto_calc import (
+    CRYPTO_CASH_RESERVE_EUR,
+    CRYPTO_MAKER_FEE_PCT as CRYPTO_FEE_PCT,
+    CRYPTO_MAX_SLOTS as MAX_CRYPTO_SLOTS,
+    CRYPTO_SNIPER_MIN_SCORE,
+    compute_crypto_all_in_order,
+    compute_crypto_sniper_score,
+    compute_crypto_target_sell_price,
     compute_progress_pct,
     compute_rolling_drawdown_bar,
-    compute_target_sell_price,
     empirical_hit_stats as _empirical_hit_stats,
-    evaluate_trailing_take_profit,
-    is_rebound_ready,
+    evaluate_crypto_exit,
+    is_crypto_sniper_ready,
     is_sell_ready,
     load_strategy_params,
     percentile_rank as _percentile_rank,
 )
+from .news_sentiment import get_news_signal
+from .quant_core import compute_target_sell_price, evaluate_trailing_take_profit
 
-# Kraken Pro Maker (post-only LIMIT) fee: 0.25% per leg (vs 0.80% market taker!)
-CRYPTO_FEE_PCT = 0.25
-MAX_KRAKEN_ORDER_EUR = 4.00  # Strict hard safety cap per real Kraken order
-MAX_CRYPTO_SLOTS = 5         # Up to 5 independent crypto lots on Kraken Pro
-MAX_CRYPTO_TOTAL_SLOTS = 5   # Hard total cap on Kraken Pro
-CRYPTO_PARK_THRESHOLD_PCT = 2.0  # Below -2.0%: park slot in recovery & unlock a slot for another dip crypto
+MAX_KRAKEN_ORDER_EUR = 1000.00  # High safety ceiling for 100% All-In Sniper mode on Kraken Pro
+MAX_CRYPTO_TOTAL_SLOTS = MAX_CRYPTO_SLOTS  # Single-shot 100% capital allocation
+CRYPTO_PARK_THRESHOLD_PCT = 2.0
 
 KRAKEN_CREDS = os.getenv("KRAKEN_CREDS", "").strip()
 
@@ -500,6 +502,12 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
     base_lot = max(1.00, round(float(lot_eur), 2))
     fee_mult = 1.0 - (CRYPTO_FEE_PCT / 100.0)
     kraken_live = bool(crypto_market_state.get("kraken_connected"))
+    kraken_cash = crypto_market_state.get("kraken_eur_cash")
+    all_in_lot = (
+        round(max(1.00, float(kraken_cash) - CRYPTO_CASH_RESERVE_EUR), 2)
+        if (kraken_live and kraken_cash is not None and float(kraken_cash) > 1.20)
+        else base_lot
+    )
 
     out: List[Dict[str, Any]] = []
     for c in crypto_market_state["coins"].values():
@@ -507,8 +515,8 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
         if price <= 0:
             continue
         min_eur = float(c.get("min_eur") or 1.00)
-        # When connected to real Kraken Pro, use exact pair minimum (+3% buffer) capped at MAX_KRAKEN_ORDER_EUR
-        eff_lot = round(max(base_lot, min_eur * 1.03), 2) if kraken_live else base_lot
+        # All-In Sniper Mode: target 100% of available Kraken EUR cash on 1 single crypto
+        eff_lot = round(max(all_in_lot, min_eur * 1.03), 2) if kraken_live else base_lot
         eff_goal = round(eff_lot + 0.01, 2)
         net_buy = eff_lot * fee_mult
         qty = net_buy / price
@@ -524,38 +532,31 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
         }
         pct_rank = int(c.get("percentile_90d", 50))
         sma20 = float(c.get("sma20") or price)
-        below_sma_pct = ((price - sma20) / sma20 * 100.0) if sma20 > 0 else 0.0
 
-        # Good verified entry: has 90d history, tight spread (<0.30%), liquid (>€50k/24h), under safety cap,
-        # discounted vs 90d/SMA20, target hit >= 10d, AND actively rebounding in green (no falling knives!)
-        within_cap = (eff_lot <= MAX_KRAKEN_ORDER_EUR) if kraken_live else True
-        kr_params = load_strategy_params()["kraken"]
         news_sig = get_news_signal(c["symbol"], sector="crypto", category="crypto")
         n_score = float(news_sig["score"])
-        is_dip = (
-            has_hist
-            and within_cap
-            and c["vol_eur_24h"] >= 50000
-            and c["spread_pct"] <= 0.30
-            and (pct_rank <= 55 or below_sma_pct <= -1.0)
-            and stats["hits_90d"] >= 10
-            and n_score > -9.5
-            and is_rebound_ready(
-                float(c.get("change_24h_pct") or 0.0),
-                min_green_pct=kr_params["min_green_pct"],
-                max_chase_pct=kr_params["max_chase_pct"],
-            )
-        )
-        score = (
-            compute_entry_score(
-                stats["hits_90d"],
-                pct_rank,
+        sniper = (
+            compute_crypto_sniper_score(
+                hits_90d=stats["hits_90d"],
+                percentile_90d=pct_rank,
                 day_change_pct=float(c.get("change_24h_pct") or 0.0),
                 spread_pct=float(c.get("spread_pct") or 0.0),
+                vol_eur_24h=float(c.get("vol_eur_24h") or 0.0),
                 news_score=n_score,
             )
             if has_hist
-            else 0.0
+            else {"score": 0.0, "min_score": CRYPTO_SNIPER_MIN_SCORE, "breakdown": {}}
+        )
+        score = float(sniper["score"])
+        within_cap = (min_eur * 1.03 <= all_in_lot) if kraken_live else True
+        is_dip = within_cap and is_crypto_sniper_ready(
+            sniper_score=score,
+            has_hist=has_hist,
+            vol_eur_24h=float(c.get("vol_eur_24h") or 0.0),
+            spread_pct=float(c.get("spread_pct") or 0.0),
+            day_change_pct=float(c.get("change_24h_pct") or 0.0),
+            hits_90d=stats["hits_90d"],
+            news_score=n_score,
         )
         out.append({
             "symbol": c["symbol"],
@@ -587,6 +588,8 @@ def _score_crypto_candidates(lot_eur: float) -> List[Dict[str, Any]]:
             "has_hist": has_hist,
             "is_dip": is_dip,
             "score": round(score, 2),
+            "sniper_min_score": CRYPTO_SNIPER_MIN_SCORE,
+            "sniper_breakdown": sniper["breakdown"],
         })
 
     out.sort(key=lambda x: (x["is_dip"], x["has_hist"], x["score"], x["vol_eur_24h"]), reverse=True)
@@ -910,6 +913,8 @@ def build_btc_guided_plan(
         "slots": active_slots,
         "parked_slots": parked_slots,
         "max_slots": MAX_CRYPTO_SLOTS,
+        "sniper_min_score": CRYPTO_SNIPER_MIN_SCORE,
+        "all_in_mode": True,
         "open_orders_count": open_orders_count,
         "trailing_tp_enabled": True,
         "maker_limit_enabled": True,
@@ -1433,24 +1438,18 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
         return {"executed": False, "reason": f"Lotti Cripto pieni ({total_occupied}/{MAX_CRYPTO_SLOTS} attivi)"}
 
     candidates = _score_crypto_candidates(lot_eur)
-    entries_by_sym: Dict[str, List[float]] = {}
-    for s in live_slots:
-        entries_by_sym.setdefault(s["symbol"], []).append(float(s["entry_price_eur"]))
     eligible_cands = [
         c for c in candidates
-        if c["is_dip"]
-        and c["symbol"] not in open_buy_syms
-        and can_open_additional_lot(
-            float(c["price"]),
-            entries_by_sym.get(c["symbol"]) or [],
-            min_drop_pct=load_strategy_params()["kraken"]["additional_lot_drop_pct"],
-            max_lots_per_symbol=2,
-        )
+        if c["is_dip"] and c["symbol"] not in open_buy_syms
     ]
     if not eligible_cands:
-        return {"executed": False, "reason": "Nessuna nuova cripto verificata a sconto"}
+        top_score = float(candidates[0]["score"]) if candidates else 0.0
+        return {
+            "executed": False,
+            "reason": f"Sniper in attesa: miglior score {top_score:.1f}/{CRYPTO_SNIPER_MIN_SCORE:.0f}",
+        }
 
-    # Consult Gemma Trading Brain before opening a real Kraken lot
+    # Consult Crypto-Gemma before committing 100% of Kraken EUR cash on the top sniper candidate
     eur_cash_now = float(crypto_market_state.get("kraken_eur_cash") or 0.0)
     brain_dec = await gemma_brain.evaluate_buy_candidates(
         pool,
@@ -1474,18 +1473,22 @@ async def execute_kraken_order_now(pool: asyncpg.Pool, lot_eur: float = 1.00, fo
     ordermin = float(coin.get("ordermin") or 0.0)
     lot_dec = int(coin.get("lot_decimals") or 4)
     pair_dec = int(coin.get("pair_decimals") or 3)
-    kr_lot = load_strategy_params()["kraken"]["target_lot_eur"]
-    eff_lot = min(MAX_KRAKEN_ORDER_EUR, max(lot_eur, kr_lot, float(coin.get("min_eur") or 1.0) * 1.03))
-    vol = max(ordermin * 1.02, eff_lot / bid_price)
-    factor = 10 ** min(8, lot_dec)
-    vol = math.ceil(vol * factor) / factor
-    est_cost = round(vol * bid_price, 2)
-    if est_cost > MAX_KRAKEN_ORDER_EUR:
-        return {"executed": False, "error": f"Costo €{est_cost:.2f} supera il tetto €{MAX_KRAKEN_ORDER_EUR:.2f}"}
 
     eur_cash = crypto_market_state.get("kraken_eur_cash")
-    if eur_cash is not None and float(eur_cash) < est_cost + 0.10:
-        return {"executed": False, "reason": f"Cash EUR insufficiente su Kraken (€{float(eur_cash):.2f})"}
+    if eur_cash is None or float(eur_cash) < 1.20:
+        return {"executed": False, "reason": f"Cash EUR insufficiente su Kraken (€{float(eur_cash or 0.0):.2f})"}
+
+    sizing = compute_crypto_all_in_order(
+        cash_eur=min(MAX_KRAKEN_ORDER_EUR, float(eur_cash)),
+        bid_price=bid_price,
+        ordermin=ordermin,
+        lot_decimals=lot_dec,
+        min_eur=float(coin.get("min_eur") or 1.0),
+    )
+    if not sizing.get("ok"):
+        return {"executed": False, "reason": sizing.get("reason", "Sizing All-In non valido")}
+    vol = float(sizing["vol"])
+    est_cost = float(sizing["est_cost_eur"])
 
     crypto_market_state["last_auto_attempt_ts"] = now_ts
     # Post-only LIMIT BUY at best bid -> guaranteed 0.25% Maker fee (auto-cancelled if unfilled after 4 min)

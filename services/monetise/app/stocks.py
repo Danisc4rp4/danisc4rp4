@@ -18,19 +18,22 @@ logger = logging.getLogger("monetise.stocks")
 
 from . import gemma_brain
 from .news_sentiment import get_news_signal
-from .quant_core import (
+from .trade_calc import (
+    TRADE_REGION_BUDGET_PCT as REGION_BUDGET_PCT,
     can_open_additional_lot,
-    compute_entry_score,
     compute_progress_pct,
     compute_rolling_drawdown_bar,
-    compute_target_sell_price,
+    compute_trade_entry_score as compute_entry_score,
+    compute_trade_region_budgets as compute_region_budgets,
+    compute_trade_target_sell_price,
     empirical_hit_stats as _empirical_hit_stats,
-    evaluate_trailing_take_profit,
+    evaluate_trade_exit,
     is_rebound_ready,
     is_sell_ready,
     load_strategy_params,
     percentile_rank as _percentile_rank,
 )
+from .quant_core import compute_target_sell_price, evaluate_trailing_take_profit
 
 # Liquid EUR-denominated European blue-chip stocks (€0 commission & €0 FX fee on Trading 212 EUR Invest)
 # Every t212 ticker verified against Trading 212 /equity/metadata/instruments
@@ -157,12 +160,6 @@ ALL_T212_UNIVERSE: List[Dict[str, str]] = (
 )
 STOCK_MAP: Dict[str, Dict[str, str]] = {s["symbol"]: s for s in ALL_T212_UNIVERSE}
 
-REGION_BUDGET_PCT: Dict[str, float] = {
-    "eu": 0.40,
-    "usa": 0.40,
-    "china": 0.20,
-}
-
 T212_CATEGORIES: Dict[str, Dict[str, Any]] = {
     "stocks": {
         "label": "Azioni EU",
@@ -278,43 +275,6 @@ def is_market_open(category: str, now_rome: dt.datetime | None = None) -> bool:
         return (15 * 60 + 30) <= hm < (22 * 60)
     # EU exchanges (Milano, Xetra, Parigi, Amsterdam): 09:00 - 17:30 CET/CEST
     return (9 * 60) <= hm < (17 * 60 + 30)
-
-
-def compute_region_budgets(
-    live_slots: List[Dict[str, Any]],
-    total_eur: float | None = None,
-    cash_eur: float | None = None,
-) -> Dict[str, Dict[str, Any]]:
-    """Compute dynamic 40% EU / 40% USA / 20% China budget caps on total Trading 212 equity."""
-    invested_by_reg: Dict[str, float] = {"eu": 0.0, "usa": 0.0, "china": 0.0}
-    slots_by_reg: Dict[str, int] = {"eu": 0, "usa": 0, "china": 0}
-    for s in live_slots:
-        cat = str(s.get("category") or "stocks")
-        reg = str(T212_CATEGORIES.get(cat, T212_CATEGORIES["stocks"]).get("region", "eu"))
-        invested_by_reg[reg] = invested_by_reg.get(reg, 0.0) + float(s.get("start_eur") or 0.0)
-        slots_by_reg[reg] = slots_by_reg.get(reg, 0) + 1
-    total_invested = sum(invested_by_reg.values())
-    if total_eur is not None and float(total_eur) > 0:
-        equity = float(total_eur)
-    else:
-        equity = float(cash_eur or 0.0) + total_invested
-    out: Dict[str, Dict[str, Any]] = {}
-    for reg, pct_frac in REGION_BUDGET_PCT.items():
-        cap = round(equity * pct_frac, 3)
-        inv = round(invested_by_reg.get(reg, 0.0), 3)
-        rem = round(max(0.0, cap - inv), 3)
-        used_pct = round(min(100.0, (inv / cap) * 100.0), 1) if cap > 0 else 0.0
-        out[reg] = {
-            "region": reg,
-            "pct": int(round(pct_frac * 100)),
-            "equity_eur": round(equity, 3),
-            "cap_eur": cap,
-            "invested_eur": inv,
-            "remaining_eur": rem,
-            "used_pct": used_pct,
-            "open_slots": slots_by_reg.get(reg, 0),
-        }
-    return out
 
 
 def get_market_hours_summary(now_rome: dt.datetime | None = None) -> Dict[str, Any]:

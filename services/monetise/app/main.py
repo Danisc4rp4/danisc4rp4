@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
 from pydantic import BaseModel, Field
 
-from . import bitcoin, engine, gemma_brain, news_sentiment, stocks
+from . import bitcoin, crypto_calc, engine, gemma_brain, news_sentiment, stocks, trade_calc
 
 POD_NAME = os.getenv("HOSTNAME", socket.gethostname())
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
@@ -112,6 +112,35 @@ class StockAutoToggleRequest(BaseModel):
 class BtcBuyRequest(BaseModel):
     symbol: str | None = None
     amount_eur: float = Field(default=1.00, ge=0.50, le=100000.0)
+
+
+class TradeCalcRequest(BaseModel):
+    category: str = Field(default="stocks")
+    entry_price: float = Field(default=10.0, gt=0)
+    live_price: float | None = Field(default=None, gt=0)
+    lot_eur: float = Field(default=4.00, ge=1.0, le=100000.0)
+    prev_peak_eur: float = Field(default=0.0, ge=0.0)
+    hits_90d: int = Field(default=45, ge=0, le=90)
+    percentile_90d: int = Field(default=25, ge=0, le=100)
+    day_change_pct: float = Field(default=0.5)
+    spread_pct: float = Field(default=0.05, ge=0.0)
+    news_score: float = Field(default=0.0, ge=-10.0, le=10.0)
+
+
+class CryptoCalcRequest(BaseModel):
+    entry_price: float = Field(default=100.0, gt=0)
+    live_price: float | None = Field(default=None, gt=0)
+    cash_eur: float = Field(default=15.00, ge=1.0, le=100000.0)
+    prev_peak_eur: float = Field(default=0.0, ge=0.0)
+    buy_fee_pct: float = Field(default=0.25, ge=0.0, le=5.0)
+    sell_fee_pct: float = Field(default=0.25, ge=0.0, le=5.0)
+    hits_90d: int = Field(default=70, ge=0, le=90)
+    percentile_90d: int = Field(default=15, ge=0, le=100)
+    day_change_pct: float = Field(default=2.2)
+    spread_pct: float = Field(default=0.04, ge=0.0)
+    vol_eur_24h: float = Field(default=1500000.0, ge=0.0)
+    news_score: float = Field(default=1.0, ge=-10.0, le=10.0)
+    has_hist: bool = True
 
 
 @asynccontextmanager
@@ -283,6 +312,30 @@ async def metrics():
         for t_item in (news_sentiment.get_news_snapshot().get("topics") or []):
             NEWS_SENTIMENT_GAUGE.labels(topic=str(t_item.get("topic") or "unknown")).set(float(t_item.get("score") or 0.0))
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/api/monetise/calc/trade/rules")
+async def get_trade_calc_rules():
+    """Dedicated Trading 212 calculation rules & regional budget configuration."""
+    return trade_calc.get_trade_rules()
+
+
+@app.post("/api/monetise/calc/trade")
+async def run_trade_calc(body: TradeCalcRequest):
+    """Dedicated Trading 212 calculation API (FX fee, target sell, exit rules, entry score)."""
+    return trade_calc.calculate_trade_simulation(body.model_dump())
+
+
+@app.get("/api/monetise/calc/crypto/rules")
+async def get_crypto_calc_rules():
+    """Dedicated Kraken Pro Sniper All-In calculation rules."""
+    return crypto_calc.get_crypto_rules()
+
+
+@app.post("/api/monetise/calc/crypto")
+async def run_crypto_calc(body: CryptoCalcRequest):
+    """Dedicated Kraken Pro calculation API (Sniper Score 0-100, All-In sizing, Maker/Taker fees, exit rules)."""
+    return crypto_calc.calculate_crypto_simulation(body.model_dump())
 
 
 @app.get("/api/monetise/news")
